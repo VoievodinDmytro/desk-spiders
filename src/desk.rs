@@ -28,6 +28,7 @@ pub fn wants_notice(terminal: bool, words: usize) -> bool {
 fn too_small(w: i32, h: i32) -> bool {
     w < 64 || h < 64
 }
+#[cfg(any(windows, test))]
 pub fn glow(d: &[u8]) -> [u8; 256] {
     std::array::from_fn(|k| {
         (0.114 * d[k * 4] as f32 + 0.587 * d[k * 4 + 1] as f32 + 0.299 * d[k * 4 + 2] as f32) as u8

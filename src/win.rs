@@ -13,6 +13,7 @@ use std::{
     sync::atomic::{AtomicI32, Ordering::Relaxed},
 };
 pub const SYSTEM: &str = "As in Windows";
+pub const BY_ITSELF: &str = "By itself: a dark body on light places";
 type H = *mut c_void;
 type W = usize;
 type L = isize;

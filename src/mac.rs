@@ -1,5 +1,5 @@
 use crate::{
-    desk::{glow, wants_notice, Place, Room},
+    desk::{wants_notice, Place, Room},
     gl::Gl,
     keep::*,
     lang::{by_tag, pick, tr},
@@ -8,18 +8,19 @@ use crate::{
 use std::{
     ffi::{c_char, c_void, CStr, CString},
     ptr::{addr_of, null, null_mut},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use std::{
     fs::TryLockError,
     io::IsTerminal,
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicPtr, Ordering::Relaxed},
-        mpsc::{channel, Sender},
+        mpsc::channel,
         Arc, Mutex, OnceLock,
     },
 };
 pub const SYSTEM: &str = "As in macOS";
+pub const BY_ITSELF: &str = "By itself: a dark body in the light theme";
 type Id = *mut c_void;
 type Sel = *const c_void;
 #[repr(C)]
@@ -87,8 +88,6 @@ extern "C" {
     fn CGEventGetLocation(e: Id) -> Point;
     fn CGEventSourceButtonState(s: i32, b: u32) -> bool;
     fn CGEventSourceCounterForEventType(s: i32, kind: u32) -> u32;
-    fn CGPreflightScreenCaptureAccess() -> bool;
-    fn CGRequestScreenCaptureAccess() -> bool;
     fn CGColorSpaceCreateWithName(n: Id) -> Id;
     fn CGColorSpaceCopyPropertyList(s: Id) -> Id;
     fn CGDataProviderCreateWithData(
@@ -110,16 +109,6 @@ extern "C" {
         soft: bool,
         intent: i32,
     ) -> Id;
-    fn CGBitmapContextCreate(
-        d: *mut u8,
-        w: usize,
-        h: usize,
-        bits: usize,
-        row: usize,
-        space: Id,
-        info: u32,
-    ) -> Id;
-    fn CGContextDrawImage(c: Id, r: Rect, i: Id);
 }
 #[link(name = "IOSurface", kind = "framework")]
 extern "C" {
@@ -161,7 +150,6 @@ extern "C" {
 extern "C" {
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(q: *const c_void, d: Id, f: extern "C" fn(Id));
-    static _NSConcreteStackBlock: c_void;
     fn clock() -> usize;
     fn pthread_set_qos_class_self_np(class: u32, less: i32) -> i32;
     fn kqueue() -> i32;
@@ -691,7 +679,6 @@ unsafe fn show(f: Frame) {
     }
 }
 const BLUE_FIRST: u32 = 2 << 12;
-const PREMULTIPLIED: u32 = 2;
 const STRAIGHT: u32 = 4;
 /// must the window be made as big as the screen
 fn stretches(solid: bool, whole: (i32, i32), was: (i32, i32)) -> bool {
@@ -789,14 +776,6 @@ unsafe fn hand() -> Id {
 }
 fn choose(id: u32) {
     menu::choose(id, ask);
-    unsafe {
-        if must_ask(id, || CGPreflightScreenCaptureAccess()) {
-            CGRequestScreenCaptureAccess();
-        }
-    }
-}
-fn must_ask(id: u32, allowed: impl FnOnce() -> bool) -> bool {
-    looks_at_screen(id) && !allowed()
 }
 unsafe fn empty_menu() -> Id {
     let m = new(c"NSMenu");
@@ -1029,109 +1008,6 @@ impl Tray {
     pub fn gone(self) {}
 }
 
-#[repr(C)]
-struct Block {
-    isa: *const c_void,
-    flags: i32,
-    zero: i32,
-    call: extern "C" fn(*const Block, Id, Id),
-    about: &'static About,
-    to: *const Sender<Owned>,
-}
-#[repr(C)]
-struct About {
-    zero: usize,
-    size: usize,
-    copy: extern "C" fn(*mut Block, *const Block),
-    dispose: extern "C" fn(*const Block),
-}
-const HAS_COPY_AND_DISPOSE: i32 = 1 << 25;
-fn answer_within(limit: Duration, ask: impl FnOnce(Id)) -> Option<Owned> {
-    extern "C" fn got(me: *const Block, what: Id, _bad: Id) {
-        unsafe {
-            let _ = (*(*me).to).send(Owned(if what.is_null() { what } else { CFRetain(what) }));
-        }
-    }
-    extern "C" fn copy(_: *mut Block, from: *const Block) {
-        unsafe { Arc::increment_strong_count((*from).to) }
-    }
-    extern "C" fn dispose(me: *const Block) {
-        unsafe { Arc::decrement_strong_count((*me).to) }
-    }
-    static ABOUT: About = About {
-        zero: 0,
-        size: std::mem::size_of::<Block>(),
-        copy,
-        dispose,
-    };
-    let (to, from) = channel();
-    let to = Arc::new(to);
-    let block = Block {
-        isa: addr_of!(_NSConcreteStackBlock),
-        flags: HAS_COPY_AND_DISPOSE,
-        zero: 0,
-        call: got,
-        about: &ABOUT,
-        to: Arc::as_ptr(&to),
-    };
-    ask(addr_of!(block) as Id);
-    from.recv_timeout(limit).ok().filter(|o| !o.0.is_null())
-}
-const PATIENCE: Duration = Duration::from_secs(2);
-/// a display and its size
-type Of = (u32, (i32, i32));
-pub struct Eye {
-    filter: Option<(Of, Owned)>,
-    leave: Leave,
-}
-#[derive(Default)]
-struct Leave {
-    allowed: bool,
-    failed: bool,
-    asked: Option<Instant>,
-}
-impl Leave {
-    fn asks(&self, now: Instant) -> bool {
-        (!self.allowed || self.failed)
-            && self.asked.is_none_or(|t| now - t > Duration::from_secs(10))
-    }
-    fn answered(allowed: bool, now: Instant) -> Leave {
-        Leave {
-            allowed,
-            failed: false,
-            asked: Some(now),
-        }
-    }
-    fn looked(&mut self, got: bool) {
-        self.failed = !got;
-    }
-}
-fn on_screen(at: Place, screen: (i32, i32)) -> Option<Place> {
-    let (x, y) = (at.0.max(0), at.1.max(0));
-    let (a, b) = (
-        (at.0 + at.2).min(screen.0) - x,
-        (at.1 + at.3).min(screen.1) - y,
-    );
-    if a > 0 && b > 0 {
-        Some((x, y, a, b))
-    } else {
-        None
-    }
-}
-fn spread(seen: &[u8; 256], part: Place, at: Place) -> [u8; 256] {
-    let k = |i: i32, from: i32, all: i32, p: i32, n: i32| {
-        (((from as f32 + (i as f32 + 0.5) * all as f32 / 16. - p as f32) * 16. / n as f32).floor()
-            as i32)
-            .clamp(0, 15)
-    };
-    std::array::from_fn(|i| {
-        let (x, y) = (i as i32 % 16, i as i32 / 16);
-        seen[(k(y, at.1, at.3, part.1, part.3) * 16 + k(x, at.0, at.2, part.0, part.2)) as usize]
-    })
-}
-fn seen_or_theme(seen: Option<[u8; 256]>, dark: bool) -> [u8; 256] {
-    seen.unwrap_or([if dark { 25 } else { 230 }; 256])
-}
 fn theme() -> String {
     let _pool = Pool::new();
     unsafe {
@@ -1142,88 +1018,20 @@ fn theme() -> String {
         string(v.0)
     }
 }
-fn is_dark(theme: &str) -> bool {
-    theme == "Dark"
+fn light_of(theme: &str) -> u8 {
+    if theme == "Dark" {
+        25
+    } else {
+        230
+    }
 }
+pub struct Eye;
 impl Eye {
     pub fn new() -> Eye {
-        unsafe {
-            dlopen(
-                c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(),
-                1,
-            );
-        }
-        Eye {
-            filter: None,
-            leave: Leave::default(),
-        }
+        Eye
     }
-    pub fn look(&mut self, at: Place) -> [u8; 256] {
-        let now = Instant::now();
-        if self.leave.asks(now) {
-            self.leave = Leave::answered(unsafe { CGPreflightScreenCaptureAccess() }, now);
-        }
-        let seen = match on_screen(at, screen()) {
-            Some(part) if self.leave.allowed => {
-                let seen = self.see(at, part);
-                self.leave.looked(seen.is_some());
-                seen
-            }
-            _ => None,
-        };
-        seen_or_theme(seen, is_dark(&theme()))
-    }
-    fn aim(&mut self, now: Of) -> Option<Id> {
-        unsafe {
-            if let Some((of, f)) = &self.filter {
-                if *of == now {
-                    return Some(f.0);
-                }
-            }
-            self.filter = None;
-            let all = answer_within(
-                PATIENCE,
-                |b| send!(class(c"SCShareableContent"), c"getShareableContentWithCompletionHandler:", Id: b),
-            )?;
-            let list = send!(all.0, c"displays" => Id);
-            let d = each(list).find(|d| send!(*d, c"displayID" => u32) == now.0)?;
-            let f = send!(send!(class(c"SCContentFilter"), c"alloc" => Id), c"initWithDisplay:excludingWindows:", Id: d, Id: send!(class(c"NSArray"), c"array" => Id) => Id);
-            self.filter = Some((now, Owned(f)));
-            Some(f)
-        }
-    }
-    fn see(&mut self, at: Place, part: Place) -> Option<[u8; 256]> {
-        unsafe {
-            let _pool = Pool::new();
-            let shots = class(c"SCScreenshotManager");
-            if shots.is_null() {
-                return None;
-            }
-            let f = self.aim((CGMainDisplayID(), screen()))?;
-            let how = Owned(new(c"SCStreamConfiguration"));
-            send!(how.0, c"setWidth:", usize: 16);
-            send!(how.0, c"setHeight:", usize: 16);
-            send!(how.0, c"setPreservesAspectRatio:", bool: false);
-            send!(how.0, c"setShowsCursor:", bool: false);
-            send!(how.0, c"setSourceRect:", Rect: rect(part.0 as f64, part.1 as f64, part.2 as f64, part.3 as f64));
-            let i = answer_within(
-                PATIENCE,
-                |b| send!(shots, c"captureImageWithFilter:configuration:completionHandler:", Id: f, Id: how.0, Id: b),
-            )?;
-            let mut dots = [0u8; 1024];
-            let c = Owned(CGBitmapContextCreate(
-                dots.as_mut_ptr(),
-                16,
-                16,
-                8,
-                64,
-                srgb(),
-                BLUE_FIRST | PREMULTIPLIED,
-            ));
-            CGContextDrawImage(c.0, rect(0., 0., 16., 16.), i.0);
-            drop(c);
-            Some(spread(&glow(&dots), part, at))
-        }
+    pub fn look(&mut self, _: Place) -> [u8; 256] {
+        [light_of(&theme()); 256]
     }
 }
 
@@ -1326,6 +1134,7 @@ pub fn window(test: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
     const S: (i32, i32) = (1512, 982);
     fn win(pid: i32, layer: i32, at: Place) -> Win {
         Win { pid, layer, at }
@@ -1436,71 +1245,10 @@ mod tests {
         }
     }
     #[test]
-    fn the_leave_is_asked_only_for_looking() {
-        for (id, allowed, asks) in [
-            (24, false, true),
-            (24, true, false),
-            (23, false, false),
-            (15, false, false),
-        ] {
-            assert_eq!(must_ask(id, || allowed), asks, "{id} {allowed}");
-        }
-    }
-    #[test]
-    fn a_leave_once_given_is_not_asked_about() {
-        let begin = Instant::now();
-        assert!(Leave::default().asks(begin));
-        for (allowed, looks, secs, asks) in [
-            (true, &[][..], 99, false),
-            (true, &[true], 99, false),
-            (true, &[false], 10, false),
-            (true, &[false], 11, true),
-            (true, &[false, true], 11, false),
-            (false, &[], 10, false),
-            (false, &[], 11, true),
-        ] {
-            let mut leave = Leave::answered(allowed, begin);
-            for got in looks {
-                leave.looked(*got);
-            }
-            let now = begin + Duration::from_secs(secs);
-            assert_eq!(leave.asks(now), asks, "{allowed} {looks:?} {secs}");
-        }
-    }
-    #[test]
     fn a_window_in_the_dock_has_no_place_for_a_picture() {
         let inside = Size { w: 1134.5, h: 736. };
         assert_eq!(field(false, inside), (1134, 736));
         assert_eq!(field(true, inside), (0, 0));
-    }
-    #[test]
-    fn only_what_is_on_the_screen() {
-        for (at, part) in [
-            ((100, 100, 500, 500), Some((100, 100, 500, 500))),
-            ((-100, -50, 500, 500), Some((0, 0, 400, 450))),
-            ((1400, 900, 500, 500), Some((1400, 900, 112, 82))),
-            ((1512, 0, 10, 10), None),
-            ((-10, 0, 10, 10), None),
-        ] {
-            assert_eq!(on_screen(at, S), part, "{at:?}");
-        }
-    }
-    #[test]
-    fn a_part_is_spread_over_the_place() {
-        let seen: [u8; 256] = std::array::from_fn(|i| (i % 16) as u8);
-        let at = (0, 0, 160, 160);
-        assert_eq!(spread(&seen, at, at), seen);
-        let half = spread(&seen, (0, 0, 80, 160), (-80, 0, 160, 160));
-        assert_eq!(
-            half[..16],
-            [0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 5, 7, 9, 11, 13, 15]
-        );
-    }
-    #[test]
-    fn without_the_leave_it_goes_by_the_theme() {
-        assert_eq!(seen_or_theme(Some([90; 256]), true), [90; 256]);
-        assert_eq!(seen_or_theme(None, true), [25; 256]);
-        assert_eq!(seen_or_theme(None, false), [230; 256]);
     }
     #[test]
     fn only_a_timer_that_was_set_rings() {
@@ -1533,9 +1281,9 @@ mod tests {
         }
     }
     #[test]
-    fn the_dark_theme() {
-        for (theme, dark) in [("", false), ("Dark", true), ("Light", false)] {
-            assert_eq!(is_dark(theme), dark, "{theme}");
+    fn it_is_dark_only_in_the_dark_theme() {
+        for (theme, light) in [("", 230), ("Dark", 25), ("Light", 230)] {
+            assert_eq!(light_of(theme), light, "{theme}");
         }
     }
     #[test]
@@ -1575,37 +1323,6 @@ mod tests {
         }
     }
     #[test]
-    fn a_late_answer_is_not_taken_for_the_next() {
-        unsafe {
-            extern "C" {
-                fn _Block_copy(b: Id) -> Id;
-                fn _Block_release(b: Id);
-                fn CFGetRetainCount(o: Id) -> isize;
-            }
-            let reply = |b: Id, what: Id| {
-                let b = b as *const Block;
-                ((*b).call)(b, what, null_mut());
-            };
-            let (old, fresh) = (new(c"NSObject"), new(c"NSObject"));
-            let soon = Duration::from_millis(5);
-            let mut late = null_mut();
-            assert!(answer_within(soon, |b| late = _Block_copy(b)).is_none());
-            assert!(answer_within(soon, |_| reply(late, old)).is_none());
-            let got = answer_within(soon, |b| {
-                let b = _Block_copy(b);
-                reply(late, old);
-                reply(b, fresh);
-                _Block_release(b);
-            })
-            .unwrap();
-            assert_eq!(got.0, fresh);
-            _Block_release(late);
-            assert_eq!(CFGetRetainCount(old), 1);
-            drop(got);
-            assert_eq!(CFGetRetainCount(fresh), 1);
-        }
-    }
-    #[test]
     fn keys() {
         for (s, k) in [
             ("\u{1b}", Some(Key::Quit)),
@@ -1618,14 +1335,5 @@ mod tests {
         ] {
             assert_eq!(key(s), k, "{s}");
         }
-    }
-    #[test]
-    #[ignore = "needs the leave to record the screen"]
-    fn it_sees_the_screen() {
-        let mut e = Eye::new();
-        let mut see = |at| e.see(at, on_screen(at, screen()).unwrap());
-        let l = see((0, 0, S.0, S.1)).expect("the screen was not seen");
-        assert!(l.iter().any(|v| *v != l[0]), "all of one light: {}", l[0]);
-        assert!(see((-200, 300, 546, 546)).is_some());
     }
 }

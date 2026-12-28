@@ -24,13 +24,13 @@ Clicks go through the spider, so it does not get in the way of your work. Everyt
 - **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. Seven characters, from evil to sleepyhead, each with a memory of its own. You can forbid it to sleep, to stalk the mouse, to be frightened or to dance.
 - **Or one thing only:** hunter, shy, asleep, always dancing, meme dances one after another.
 - **Nine colours**, from cobalt blue to bone, three sizes, brightness and transparency.
-- On light places the spider gets a dark body, on dark ones it is only letters.
+- On light places the spider gets a dark body, on dark ones it is only letters; on a Mac it goes by the light or dark theme of the system.
 - **Effects:** it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs.
 - It hides when a game or a video takes the whole screen.
 
-The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`. To know how light the place under the spider is, it looks at the brightness of the screen around it; it keeps no pictures and never goes online.
+The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`. It never goes online.
 
-On a Mac (macOS 14 or later) it may look at the screen only with your leave. It asks for it when you choose *Behind the letters → By itself* in the menu, and never before; the leave works after a restart of the program. Without it the body goes by the light or dark theme of the system.
+To know how light the place under the spider is, on Windows it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and needs no leave for that.
 
 ## What it costs
 
@@ -51,7 +51,7 @@ Rust 1.89 or later, no dependencies, only OpenGL 3.3 and the API of the system:
 cargo build --release
 ```
 
-On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and puts it into `target/desk-spiders.app`. It is signed only for this Mac, so after a new build macOS may ask for the leave to see the screen again.
+On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and puts it into `target/desk-spiders.app`. It is signed only for this Mac.
 
 What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else is common.
 

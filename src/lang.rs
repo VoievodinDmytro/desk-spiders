@@ -118,6 +118,10 @@ const UKRAINIAN: &[(&str, &str)] = &[
         "By itself: a dark body on light places",
         "Сама: на світлому з темним тілом",
     ),
+    (
+        "By itself: a dark body in the light theme",
+        "Сама: у світлій темі з темним тілом",
+    ),
     ("Brightness", "Яскравість"),
     ("Brighter", "Яскравіше"),
     ("Usual", "Звичайна"),
@@ -199,6 +203,8 @@ mod tests {
             "Spider: right click for the menu",
             "As in Windows",
             "As in macOS",
+            "By itself: a dark body on light places",
+            "By itself: a dark body in the light theme",
         ];
         all.extend(flat(tree()).into_iter().filter_map(|i| match i {
             Item::Set(_, s) | Item::Order(_, s, _) | Item::Head(s) => Some(s),

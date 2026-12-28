@@ -13,7 +13,7 @@ pub static CLICK: AtomicI32 = AtomicI32::new(1);
 pub static HIDE: AtomicI32 = AtomicI32::new(0);
 pub static QUIT: AtomicI32 = AtomicI32::new(0);
 pub const ALIVE: i32 = 20;
-/// behind the letters: it looks at the screen and decides for itself
+/// behind the letters: it decides for itself
 pub const ITSELF: i32 = 4;
 /// what it is at heart: 1 a real spider, 0 a cartoon
 pub static JERKS: AtomicI32 = AtomicI32::new(1);
@@ -89,11 +89,6 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         120..=122 => (&NOISE, Bit(i)),
         _ => (&LANG, Is(of_id(id)?)),
     })
-}
-/// does this row let it look at the screen
-#[cfg(any(target_os = "macos", test))]
-pub fn looks_at_screen(id: u32) -> bool {
-    setting(id).is_some_and(|(a, how)| std::ptr::eq(a, &BACK) && how == Is(ITSELF))
 }
 /// what goes with a row: temper is only for the living ones, and a clown is never a real spider
 fn also(id: u32) -> Vec<(&'static AtomicI32, i32)> {

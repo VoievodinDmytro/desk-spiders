@@ -69,7 +69,7 @@ pub fn tree() -> Vec<Item> {
                     "A thin outline",
                     "A dark body",
                     "A coloured body",
-                    "By itself: a dark body on light places",
+                    crate::sys::BY_ITSELF,
                 ],
             ),
         ),
