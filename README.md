@@ -1,6 +1,6 @@
 # desk-spiders
 
-Spiders made of plain characters that live on your Windows desktop, over your windows. They walk, hunt the mouse, get frightened, sleep and dance.
+Spiders made of plain characters that live on your desktop, over your windows. For Windows and macOS. They walk, hunt the mouse, get frightened, sleep and dance.
 
 ![A tarantula drawn with characters walks over a night desktop onto a white window; a black widow comes down on her thread.](docs/walk.gif)
 
@@ -12,9 +12,11 @@ Spiders made of plain characters that live on your Windows desktop, over your wi
 
 ## Run
 
-Take `desk-spiders.exe` from [Releases](../../releases) and start it. There is nothing to install. The program is not signed, so Windows may ask whether you trust it.
+**Windows:** take `desk-spiders.exe` from [Releases](../../releases) and start it. There is nothing to install. The program is not signed, so Windows may ask whether you trust it.
 
-Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock. The menu is in English, Ukrainian and Russian: it follows your Windows, or choose the language in the menu.
+**macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`.
+
+Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock, on a Mac any click on the spider in the menu bar. The menu is in English, Ukrainian and Russian: it follows your system, or choose the language in the menu.
 
 - **Five animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman and a jumping spider.
 - **A real one or a cartoon.** The real one waits like a stone, creeps and dashes. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
@@ -26,15 +28,21 @@ Clicks go through the spider, so it does not get in the way of your work. Everyt
 - **Effects:** it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs.
 - It hides when a game or a video takes the whole screen.
 
-The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`. To know how light the place under the spider is, it looks at the brightness of the screen around it; it keeps no pictures and never goes online.
+The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`. To know how light the place under the spider is, it looks at the brightness of the screen around it; it keeps no pictures and never goes online.
+
+On a Mac (macOS 14 or later) it may look at the screen only with your leave. It asks for it when you choose *Behind the letters → By itself* in the menu, and never before; the leave works after a restart of the program. Without it the body goes by the light or dark theme of the system.
 
 ## Build
 
-Rust, no dependencies, only the Windows API and OpenGL 3.3:
+Rust 1.89 or later, no dependencies, only OpenGL 3.3 and the API of the system:
 
 ```
 cargo build --release
 ```
+
+On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and puts it into `target/desk-spiders.app`.
+
+What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else is common.
 
 The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best. On a laptop with an Intel i3-1115G4 it took 3-5 % of one core on the move and under 1 % at rest.
 
@@ -42,10 +50,10 @@ The film is made by the program itself, without recording the screen: `tools/fil
 
 ## Українською
 
-Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. Завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. Усі налаштування й мова меню за правою кнопкою на значку павука біля годинника, покликати павука можна подвійним клацанням.
+Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. Усі налаштування й мова меню за правою кнопкою на значку павука біля годинника (на Mac за будь-якою, у рядку меню), покликати павука можна подвійним клацанням.
 
 ## По-русски
 
-Пауки из символов, которые живут поверх рабочего стола: гуляют, охотятся за мышкой, пугаются, спят, танцуют и привыкают к тебе. Скачать `desk-spiders.exe` в [Releases](../../releases) и запустить. Все настройки по правой кнопке на значке паука возле часов, позвать паука можно двойным щелчком.
+Пауки из символов, которые живут поверх рабочего стола: гуляют, охотятся за мышкой, пугаются, спят, танцуют и привыкают к тебе. На Windows: скачать `desk-spiders.exe` в [Releases](../../releases) и запустить. На Mac: собрать через `tools/mac-app.sh` и открыть `target/desk-spiders.app`. Все настройки по правой кнопке на значке паука возле часов (на Mac по любой, в строке меню), позвать паука можно двойным щелчком.
 
 MIT
