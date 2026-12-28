@@ -1,6 +1,6 @@
-use crate::{beast::*, desk::{glow, letters, seed, too_small, Place}, gl::Gl, keep::*, lang::{pick, tr}, math::*, menu::{badge, is_setting, order, sure, tree, Item}, stage::Stage};
+use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::{pick, tr}, math::*, menu::{badge, is_setting, order, sure, tree, Item}, stage::Stage};
 use std::{cell::{Cell, RefCell}, ffi::{c_char, c_void, CStr, CString}, ptr::{addr_of, null, null_mut}, time::{Duration, Instant}};
-use std::{fs::TryLockError, io::IsTerminal, sync::{atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed}, mpsc::{channel, Sender}, Arc, Mutex, OnceLock}};
+use std::{fs::TryLockError, io::IsTerminal, sync::{atomic::{AtomicBool, AtomicI32, AtomicPtr, Ordering::Relaxed}, mpsc::{channel, Sender}, Arc, Mutex, OnceLock}};
 type Id = *mut c_void; type Sel = *const c_void;
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Point { x: f64, y: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Size { w: f64, h: f64 }
@@ -57,7 +57,6 @@ fn in_main(f: impl FnOnce() + Send + 'static) {
     unsafe { dispatch_async_f(addr_of!(_dispatch_main_q), Box::into_raw(Box::new(Box::new(f) as Job)) as Id, now) }
 }
 
-fn wants_notice(terminal: bool, words: usize) -> bool { !terminal && words <= 2 }
 pub fn say(s: &str) { println!("{s}"); if wants_notice(std::io::stdout().is_terminal(), std::env::args().len()) { let _pool = Pool::new(); unsafe { CFUserNotificationDisplayNotice(0., 0, null_mut(), null_mut(), null_mut(), text(tr("Паук")), text(s), null_mut()); } } }
 const REGULAR: isize = 0; const ACCESSORY: isize = 1;
 pub fn run(life: impl FnOnce() + Send + 'static) { begin(ACCESSORY, life) }
@@ -73,7 +72,8 @@ pub fn tongue() -> String { let _pool = Pool::new(); unsafe { let all = CFLocale
 pub fn cpu() -> f64 { unsafe { clock() as f64 / 1e6 } }
 pub fn screen() -> (i32, i32) { let r = unsafe { CGDisplayBounds(CGMainDisplayID()) }; (r.size.w as i32, r.size.h as i32) }
 pub fn mouse() -> (i32, i32) { unsafe { let e = CGEventCreate(null_mut()); if e.is_null() { return (0, 0); } let p = CGEventGetLocation(e); CFRelease(e); (p.x as i32, p.y as i32) } }
-pub fn pressed() -> (bool, bool) { static WAS: AtomicU32 = AtomicU32::new(u32::MAX); unsafe { let n = CGEventSourceCounterForEventType(0, 1); let was = WAS.swap(n, Relaxed); (CGEventSourceButtonState(0, 0), was != u32::MAX && was != n) } }
+pub fn pressed() -> (bool, bool) { static WAS: Mutex<Option<u32>> = Mutex::new(None); unsafe { let n = CGEventSourceCounterForEventType(0, 1); let was = WAS.lock().unwrap().replace(n); (CGEventSourceButtonState(0, 0), pressed_since(was, n)) } }
+fn pressed_since(was: Option<u32>, now: u32) -> bool { was.is_some_and(|w| w != now) }
 pub fn pump() {}
 pub fn rest(ms: u32) { std::thread::sleep(Duration::from_millis(ms as u64)); }
 pub fn card() -> Gl { const PROFILE: i32 = 99; const CORE_3_2: i32 = 0x3200; const ACCELERATED: i32 = 73; const MAY_SWITCH_CARDS: i32 = 101; unsafe {
@@ -110,11 +110,11 @@ unsafe fn show(f: Frame) {
     let sheet = SHEET.load(Relaxed); if sheet.is_null() { return; } let win = WINDOW.load(Relaxed); let (w, h) = f.size; let (alpha, fit) = plan(f.solid, f.whole, *FIELD.lock().unwrap());
     let i = Owned(image(f.px, w, h, alpha)); let t = class(c"CATransaction"); send!(t, c"begin"); send!(t, c"setDisableActions:", bool: true);
     send!(sheet, c"setFrame:", Rect: rect(f.at.0 as f64, (f.whole.1 - f.at.1 - h) as f64, w as f64, h as f64)); send!(sheet, c"setContents:", Id: i.0); send!(t, c"commit");
-    match fit { Fit::Measure => measure(win), Fit::Resize => { send!(win, c"setFrame:display:", Rect: rect(0., 0., f.whole.0 as f64, f.whole.1 as f64), bool: true); *FIELD.lock().unwrap() = f.whole; } Fit::Keep => {} }
+    match fit { Fit::Resize => { send!(win, c"setFrame:display:", Rect: rect(0., 0., f.whole.0 as f64, f.whole.1 as f64), bool: true); *FIELD.lock().unwrap() = f.whole; } Fit::Keep => {} }
 }
 const BLUE_FIRST: u32 = 2 << 12; const PREMULTIPLIED: u32 = 2; const STRAIGHT: u32 = 4; const NO_ALPHA: u32 = 6;
-#[derive(PartialEq, Debug)] enum Fit { Measure, Resize, Keep }
-fn plan(solid: bool, whole: (i32, i32), was: (i32, i32)) -> (u32, Fit) { if solid { (NO_ALPHA, Fit::Measure) } else { (PREMULTIPLIED, if whole == was { Fit::Keep } else { Fit::Resize }) } }
+#[derive(PartialEq, Debug)] enum Fit { Resize, Keep }
+fn plan(solid: bool, whole: (i32, i32), was: (i32, i32)) -> (u32, Fit) { if solid { (NO_ALPHA, Fit::Keep) } else { (PREMULTIPLIED, if whole == was { Fit::Keep } else { Fit::Resize }) } }
 static FIELD: Mutex<(i32, i32)> = Mutex::new((0, 0));
 unsafe fn hanger(r: Rect, style: usize, view: Id) -> Id {
     let win = send!(send!(class(c"NSWindow"), c"alloc" => Id), c"initWithContentRect:styleMask:backing:defer:", Rect: r, usize: style, usize: 2, bool: false => Id); send!(win, c"setReleasedWhenClosed:", bool: false);
@@ -139,8 +139,9 @@ unsafe fn hand() -> Id { static ONE: OnceLock<usize> = OnceLock::new(); *ONE.get
     extern "C" fn open(_: Id, _: Sel, menu: Id) { unsafe { send!(menu, c"removeAllItems"); fill(menu, tree()); } }
     extern "C" fn pick(_: Id, _: Sel, item: Id) { unsafe { choose(send!(item, c"tag" => isize) as u32) } }
     extern "C" fn quit(_: Id, _: Sel, _: Id) -> usize { const TERMINATE_LATER: usize = 2; QUIT.store(1, Relaxed); TERMINATE_LATER }
+    extern "C" fn resized(_: Id, _: Sel, note: Id) { unsafe { measure(send!(note, c"object" => Id)) } }
     extern "C" fn closed(_: Id, _: Sel, _: Id) { QUIT.store(1, Relaxed); }
-    send!(kind(c"NSObject", c"SpiderHand", &[(c"menuNeedsUpdate:", open as _, c"v@:@"), (c"pick:", pick as _, c"v@:@"), (c"applicationShouldTerminate:", quit as _, c"Q@:@"), (c"windowWillClose:", closed as _, c"v@:@")]), c"new" => Id) as usize }) as Id }
+    send!(kind(c"NSObject", c"SpiderHand", &[(c"menuNeedsUpdate:", open as _, c"v@:@"), (c"pick:", pick as _, c"v@:@"), (c"applicationShouldTerminate:", quit as _, c"Q@:@"), (c"windowWillClose:", closed as _, c"v@:@"), (c"windowDidResize:", resized as _, c"v@:@")]), c"new" => Id) as usize }) as Id }
 fn choose(id: u32) { if !is_setting(id) { order(id as i32, || ask()); return; } act(id); unsafe { if must_ask(id, CGPreflightScreenCaptureAccess()) { CGRequestScreenCaptureAccess(); } } }
 fn must_ask(id: u32, allowed: bool) -> bool { id == 24 && !allowed }
 unsafe fn menu() -> Id { let m = new(c"NSMenu"); send!(m, c"setAutoenablesItems:", bool: false); m }
@@ -201,10 +202,11 @@ pub struct Eye { filter: RefCell<Option<Owned>>, of: Cell<(u32, i32, i32)> }
 fn on_screen(at: Place, screen: (i32, i32)) -> Option<Place> { let (x, y) = (at.0.max(0), at.1.max(0)); let (a, b) = ((at.0 + at.2).min(screen.0) - x, (at.1 + at.3).min(screen.1) - y); if a > 0 && b > 0 { Some((x, y, a, b)) } else { None } }
 fn spread(seen: &[u8; 256], part: Place, at: Place) -> [u8; 256] { let k = |i: i32, from: i32, all: i32, p: i32, n: i32| (((from as f32 + (i as f32 + 0.5) * all as f32 / 16. - p as f32) * 16. / n as f32).floor() as i32).clamp(0, 15); std::array::from_fn(|i| { let (x, y) = (i as i32 % 16, i as i32 / 16); seen[(k(y, at.1, at.3, part.1, part.3) * 16 + k(x, at.0, at.2, part.0, part.2)) as usize] }) }
 fn seen_or_theme(seen: Option<[u8; 256]>, dark: bool) -> [u8; 256] { seen.unwrap_or([if dark { 25 } else { 230 }; 256]) }
-fn dark() -> bool { let _pool = Pool::new(); unsafe { let v = CFPreferencesCopyAppValue(text("AppleInterfaceStyle"), kCFPreferencesAnyApplication); if v.is_null() { return false; } let d = string(v) == "Dark"; CFRelease(v); d } }
+fn theme() -> Option<String> { let _pool = Pool::new(); unsafe { let v = Owned(CFPreferencesCopyAppValue(text("AppleInterfaceStyle"), kCFPreferencesAnyApplication)); if v.0.is_null() { None } else { Some(string(v.0)) } } }
+fn is_dark(theme: Option<&str>) -> bool { theme == Some("Dark") }
 impl Eye {
     pub fn new() -> Eye { unsafe { dlopen(c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(), 1); } Eye { filter: RefCell::new(None), of: Cell::new((0, 0, 0)) } }
-    pub fn look(&self, at: Place) -> Option<[u8; 256]> { let seen = if unsafe { CGPreflightScreenCaptureAccess() } { self.see(at) } else { None }; Some(seen_or_theme(seen, dark())) }
+    pub fn look(&self, at: Place) -> Option<[u8; 256]> { let seen = if unsafe { CGPreflightScreenCaptureAccess() } { self.see(at) } else { None }; Some(seen_or_theme(seen, is_dark(theme().as_deref()))) }
     fn aim(&self, id: u32, whole: (i32, i32)) -> Option<()> { unsafe {
         let now = (id, whole.0, whole.1); if self.of.get() == now && self.filter.borrow().is_some() { return Some(()); } *self.filter.borrow_mut() = None;
         let all = answer_within(PATIENCE, |b| send!(class(c"SCShareableContent"), c"getShareableContentWithCompletionHandler:", Id: b))?; let list = send!(all.0, c"displays" => Id);
@@ -219,13 +221,13 @@ impl Eye {
 }
 
 static KEY: AtomicI32 = AtomicI32::new(0); static HIT: Mutex<Option<(f32, f32)>> = Mutex::new(None);
-#[derive(PartialEq, Debug)] enum Key { Quit, More, Less }
-fn key(s: &str) -> Option<Key> { match s { "\u{1b}" | "q" | "Q" => Some(Key::Quit), "+" | "=" => Some(Key::More), "-" => Some(Key::Less), _ => None } }
+#[derive(PartialEq, Debug)] enum Key { Quit, Letters(i32) }
+fn key(s: &str) -> Option<Key> { match s { "\u{1b}" | "q" | "Q" => Some(Key::Quit), "+" | "=" => Some(Key::Letters(1)), "-" => Some(Key::Letters(-1)), _ => None } }
 unsafe fn measure(win: Id) { let b = bounds(send!(win, c"contentView" => Id)).size; *FIELD.lock().unwrap() = (b.w as i32, b.h as i32); }
 fn click_at(p: Point, height: i32) -> (f32, f32) { (p.x.max(0.) as f32, (height as f64 - p.y).max(0.) as f32) }
 unsafe fn glass(w: i32, h: i32) {
     extern "C" fn down(_: Id, _: Sel, e: Id) { unsafe { let p = send!(e, c"locationInWindow" => Point); *HIT.lock().unwrap() = Some(click_at(p, FIELD.lock().unwrap().1)); } }
-    extern "C" fn typed(_: Id, _: Sel, e: Id) { match key(&unsafe { string(send!(e, c"charactersIgnoringModifiers" => Id)) }) { Some(Key::Quit) => QUIT.store(1, Relaxed), Some(Key::More) => { KEY.fetch_add(1, Relaxed); } Some(Key::Less) => { KEY.fetch_sub(1, Relaxed); } None => {} } }
+    extern "C" fn typed(_: Id, _: Sel, e: Id) { match key(&unsafe { string(send!(e, c"charactersIgnoringModifiers" => Id)) }) { Some(Key::Quit) => QUIT.store(1, Relaxed), Some(Key::Letters(n)) => { KEY.fetch_add(n, Relaxed); } None => {} } }
     extern "C" fn yes(_: Id, _: Sel) -> bool { true }
     let view = send!(kind(c"NSView", c"SpiderGlass", &[(c"mouseDown:", down as _, c"v@:@"), (c"keyDown:", typed as _, c"v@:@"), (c"acceptsFirstResponder", yes as _, c"B@:")]), c"new" => Id);
     let win = hanger(rect(0., 0., w as f64, h as f64), 15, view); send!(win, c"setTitle:", Id: text(tr("Паук"))); send!(win, c"setBackgroundColor:", Id: send!(class(c"NSColor"), c"blackColor" => Id)); send!(win, c"setDelegate:", Id: hand()); send!(win, c"center");
@@ -257,10 +259,11 @@ pub fn window(test: f32) { begin(REGULAR, move || {
     #[test] fn a_part_is_spread_over_the_place() { let seen: [u8; 256] = std::array::from_fn(|i| (i % 16) as u8); let at = (0, 0, 160, 160); assert_eq!(spread(&seen, at, at), seen);
         let half = spread(&seen, (0, 0, 80, 160), (-80, 0, 160, 160)); assert_eq!(half[..16], [0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 5, 7, 9, 11, 13, 15]); }
     #[test] fn without_the_leave_it_goes_by_the_theme() { assert_eq!(seen_or_theme(Some([90; 256]), true), [90; 256]); assert_eq!(seen_or_theme(None, true), [25; 256]); assert_eq!(seen_or_theme(None, false), [230; 256]); }
-    #[test] fn a_notice_only_when_nobody_reads() { for (terminal, words, wants) in [(false, 1, true), (false, 2, true), (false, 3, false), (true, 1, false)] { assert_eq!(wants_notice(terminal, words), wants, "{terminal} {words}"); } }
+    #[test] fn a_press_between_two_looks() { for (was, now, yes) in [(None, 7, false), (Some(7), 7, false), (Some(7), 8, true), (Some(u32::MAX), 0, true)] { assert_eq!(pressed_since(was, now), yes, "{was:?} {now}"); } }
+    #[test] fn the_dark_theme() { for (theme, dark) in [(None, false), (Some("Dark"), true), (Some("Light"), false)] { assert_eq!(is_dark(theme), dark, "{theme:?}"); } }
     #[test] fn only_a_held_lock_means_a_second_one() { assert!(is_first(&Ok(()))); assert!(!is_first(&Err(TryLockError::WouldBlock))); assert!(is_first(&Err(TryLockError::Error(std::io::ErrorKind::Unsupported.into())))); }
     #[test] fn what_hides_the_menu_bar() { for (options, hides) in [(0, false), (1 << 10, true), (1 << 3, true), (1 << 2, true), (1 << 1, false)] { assert_eq!(hides_menu_bar(options), hides, "{options}"); } }
-    #[test] fn what_a_frame_asks_of_the_window() { assert_eq!(plan(true, S, (0, 0)), (NO_ALPHA, Fit::Measure)); assert_eq!(plan(false, S, (0, 0)), (PREMULTIPLIED, Fit::Resize)); assert_eq!(plan(false, S, S), (PREMULTIPLIED, Fit::Keep)); }
+    #[test] fn what_a_frame_asks_of_the_window() { assert_eq!(plan(true, S, (0, 0)), (NO_ALPHA, Fit::Keep)); assert_eq!(plan(false, S, (0, 0)), (PREMULTIPLIED, Fit::Resize)); assert_eq!(plan(false, S, S), (PREMULTIPLIED, Fit::Keep)); }
     #[test] fn a_click_is_counted_from_the_top() { for (x, y, at) in [(10., 90., (10., 10.)), (0., 0., (0., 100.)), (-3., 120., (0., 0.))] { assert_eq!(click_at(Point { x, y }, 100), at); } }
     #[test] fn a_late_answer_is_not_taken_for_the_next() { unsafe {
         extern "C" { fn _Block_copy(b: Id) -> Id; fn _Block_release(b: Id); fn CFGetRetainCount(o: Id) -> isize; }
@@ -268,6 +271,6 @@ pub fn window(test: f32) { begin(REGULAR, move || {
         let mut late = null_mut(); assert!(answer_within(soon, |b| late = _Block_copy(b)).is_none()); assert!(answer_within(soon, |_| reply(late, old)).is_none());
         let got = answer_within(soon, |b| { let b = _Block_copy(b); reply(late, old); reply(b, fresh); _Block_release(b); }).unwrap(); assert_eq!(got.0, fresh);
         _Block_release(late); assert_eq!(CFGetRetainCount(old), 1); drop(got); assert_eq!(CFGetRetainCount(fresh), 1); } }
-    #[test] fn keys() { for (s, k) in [("\u{1b}", Some(Key::Quit)), ("q", Some(Key::Quit)), ("+", Some(Key::More)), ("=", Some(Key::More)), ("-", Some(Key::Less)), ("a", None), ("", None)] { assert_eq!(key(s), k, "{s}"); } }
+    #[test] fn keys() { for (s, k) in [("\u{1b}", Some(Key::Quit)), ("q", Some(Key::Quit)), ("+", Some(Key::Letters(1))), ("=", Some(Key::Letters(1))), ("-", Some(Key::Letters(-1))), ("a", None), ("", None)] { assert_eq!(key(s), k, "{s}"); } }
     #[test] #[ignore = "needs the leave to record the screen"] fn it_sees_the_screen() { let e = Eye::new(); let l = e.see((0, 0, S.0, S.1)).expect("the screen was not seen"); assert!(l.iter().any(|v| *v != l[0]), "all of one light: {}", l[0]); assert!(e.see((-200, 300, 546, 546)).is_some()); }
 }

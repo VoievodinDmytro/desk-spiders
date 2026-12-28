@@ -2,6 +2,7 @@ use crate::{beast::*, keep::*, math::*, stage::Stage, sys}; use std::{sync::atom
 pub fn seed() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) }
 pub type Place = (i32, i32, i32, i32);
 pub fn letters(cw: i32, steps: i32) -> i32 { (cw + steps).clamp(4, 8) }
+pub fn wants_notice(terminal: bool, words: usize) -> bool { !terminal && words <= 2 }
 pub fn too_small(w: i32, h: i32) -> bool { w < 64 || h < 64 }
 pub fn glow(d: &[u8]) -> [u8; 256] { std::array::from_fn(|k| (0.114 * d[k * 4] as f32 + 0.587 * d[k * 4 + 1] as f32 + 0.299 * d[k * 4 + 2] as f32) as u8) }
 /// points covered by the animal (and their neighbours, it may have moved) take the light of the free ones next to them
@@ -53,5 +54,6 @@ pub fn desk(test: f32, kind: i32, mode: i32) { unsafe {
     #[test] fn the_animal_does_not_count_its_own_light() { let mut raw = [200u8; 256]; let mut me = vec![false; 256]; for y in 6..10 { for x in 6..10 { raw[y * 16 + x] = 10; me[y * 16 + x] = true; } } assert!((light(&raw, &me).unwrap() - 200. / 255.).abs() < 0.01); }
     #[test] fn letters_have_a_smallest_and_a_biggest_size() { for (cw, steps, now) in [(5, 0, 5), (5, 1, 6), (5, -1, 4), (4, -1, 4), (8, 1, 8), (5, 9, 8)] { assert_eq!(letters(cw, steps), now, "{cw} {steps}"); } }
     #[test] fn a_window_too_small_to_draw() { for (w, h, small) in [(63, 500, true), (500, 63, true), (64, 64, false)] { assert_eq!(too_small(w, h), small, "{w} {h}"); } }
+    #[test] fn a_notice_only_when_nobody_reads() { for (terminal, words, wants) in [(false, 1, true), (false, 2, true), (false, 3, false), (true, 1, false)] { assert_eq!(wants_notice(terminal, words), wants, "{terminal} {words}"); } }
     #[test] fn no_points_no_light() { assert_eq!(light(&[9; 256], &vec![false; 256]), None); }
 }

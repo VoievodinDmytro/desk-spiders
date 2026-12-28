@@ -1,6 +1,6 @@
 // Windows: a layered window of the size of the animal, the icon near the clock, the ordinary window.
 #![allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
-use crate::{beast::*, desk::{glow, letters, seed, too_small, Place}, gl::Gl, keep::*, lang::tr, math::*, menu::{badge, order, sure, tree, Item}, stage::Stage};
+use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::tr, math::*, menu::{badge, order, sure, tree, Item}, stage::Stage};
 use std::{ffi::c_void, ptr::{null, null_mut}, sync::atomic::{AtomicI32, Ordering::Relaxed}, time::Instant};
 type H = *mut c_void; type W = usize; type L = isize;
 #[repr(C)] #[derive(Clone, Copy, Default)] struct PT { x: i32, y: i32 }
@@ -21,7 +21,7 @@ type H = *mut c_void; type W = usize; type L = isize;
 #[link(name = "kernel32")] extern "system" { fn CreateMutexW(a: H, o: i32, n: *const u16) -> H; fn GetLastError() -> u32; fn GetCurrentProcess() -> H; fn GetCurrentProcessId() -> u32; fn SetPriorityClass(p: H, c: u32) -> i32; fn GetProcessTimes(p: H, a: *mut u64, b: *mut u64, k: *mut u64, u: *mut u64) -> i32; fn AttachConsole(p: u32) -> i32; }
 #[link(name = "shell32")] extern "system" { fn Shell_NotifyIconW(m: u32, d: *const NID) -> i32; }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
-pub fn say(s: &str) { unsafe { AttachConsole(u32::MAX); } println!("{s}"); let q = std::env::args().len() > 2; if !q { unsafe { MessageBoxW(null_mut(), wide(s).as_ptr(), wide("Паук").as_ptr(), 0x10); } } }
+pub fn say(s: &str) { unsafe { AttachConsole(u32::MAX); } println!("{s}"); if wants_notice(false, std::env::args().len()) { unsafe { MessageBoxW(null_mut(), wide(s).as_ptr(), wide("Паук").as_ptr(), 0x10); } } }
 static KEY: AtomicI32 = AtomicI32::new(0); static HIT: AtomicI32 = AtomicI32::new(-1); static REBORN: AtomicI32 = AtomicI32::new(0);
 unsafe extern "system" fn proc(h: H, m: u32, w: W, l: L) -> L {
     match m {
