@@ -54,6 +54,21 @@ enum Do {
 /// where the claws like to be when she walks: ahead, aside
 const HOME: [(f32, f32); 4] = [(1.62, 0.78), (0.92, 1.22), (-0.02, 1.08), (-1.40, 0.82)];
 pub struct Widow {
+    /** the dances: figures asked, the one asked by its number (-1 none), the one danced, its seconds, the turn about the thread, no dancing for a while, the swing and the drop it adds, how the legs trail */
+    silk: [[(V, V); 2]; 2],
+    tied: bool,
+    /** turned to the corner of the web, where the threads are thick */
+    aimed: bool,
+    seat: Option<V>,
+    figs: bool,
+    req: i32,
+    kd: usize,
+    tm: f32,
+    spin: f32,
+    hush: f32,
+    dsw: f32,
+    deep: f32,
+    trail: (f32, f32),
     strokes: [crate::beast::Stroke<5>; 8],
     quirk: Habit,
     jerks: bool,
@@ -146,6 +161,19 @@ impl Widow {
     pub fn new(seed: u64) -> Widow {
         let z = V(0., 0., 0.);
         Widow {
+            silk: [[(V(0., 0., 0.), V(0., 0., 0.)); 2]; 2],
+            tied: false,
+            aimed: false,
+            seat: None,
+            figs: false,
+            req: -1,
+            kd: 0,
+            tm: 0.,
+            spin: 0.,
+            hush: 0.,
+            dsw: 0.,
+            deep: 0.,
+            trail: (0., 0.),
             quirk: Habit::new(seed.wrapping_mul(2654435761) >> 7),
             strokes: [crate::beast::Stroke::new(); 8],
             jerks: false,
@@ -358,11 +386,15 @@ impl Widow {
     }
     /// how she lies: ahead, left, up (the back)
     fn frame(&self) -> M {
-        let spin = self.dance * 0.95 * (self.beat * PI / 2.).sin()
+        let (fig, sw) = (
+            if self.kd == 0 { self.dance } else { 0. },
+            self.swing + self.dsw,
+        );
+        let spin = fig * 0.95 * (self.beat * PI / 2.).sin()
             + 0.38 * (self.t * 0.43).sin() * (1. - self.side)
-            + self.swing * 1.2;
-        let down = V(self.swing.sin(), -self.swing.cos(), 0.);
-        let f = smooth(self.flip) * PI + self.dance * 0.30 * (self.beat * PI).sin();
+            + sw * 1.2;
+        let down = V(sw.sin(), -sw.cos(), 0.);
+        let f = smooth(self.flip) * PI + fig * 0.30 * (self.beat * PI).sin();
         let hang = down * f.cos() + V(down.1, -down.0, 0.) * -f.sin();
         let away = (V(0., 0., -1.) + V(-down.1, down.0, 0.) * spin.sin()).unit();
         let k = smooth(self.side);
@@ -392,7 +424,7 @@ impl Widow {
         let a = mix(
             a,
             {
-                let h = self.head + self.dance * 0.42 * (self.beat * PI / 2.).sin();
+                let h = self.head + fig * 0.42 * (self.beat * PI / 2.).sin();
                 V(h.cos(), h.sin(), 0.)
             },
             k,
@@ -400,6 +432,14 @@ impl Widow {
         .unit();
         let u = mix(u, V(0., 0., -1.), k);
         let u = (u - a * u.dot(a)).unit();
+        let turn = self.spin * (1. - k); /* the plate of the microwave: all of her round the line of the thread */
+        let (sn, cs) = turn.sin_cos();
+        let round = |v: V| v * cs + down.cross(v) * sn + down * (down.dot(v) * (1. - cs));
+        let (a, u) = if turn != 0. {
+            (round(a), round(u))
+        } else {
+            (a, u)
+        };
         [a, u.cross(a), u]
     }
     fn chain(root: V, tip: V, l: [f32; 5], pole: V) -> [V; 6] {
@@ -435,13 +475,40 @@ impl Animal for Widow {
         self.stays = yes;
     }
     fn dance(&mut self, on: bool) {
+        self.figs = on;
         self.dances = on;
+        self.req = -1;
     }
     fn shake(&mut self, on: bool) {
+        self.figs |= on;
         self.dances |= on;
     }
     fn meme(&mut self, n: i32) {
-        self.dances |= n > 0;
+        self.req = match n {
+            3 => 4,
+            10 => 9,
+            11 => 10,
+            12 => 11,
+            _ => -1,
+        };
+        self.dances = self.figs || n > 0;
+    }
+    /// what she can dance where she is now, as numbers of memes: 3 microwave, 10 yo-yo, 11 swing, 12 harp; a real one only plucks her silk
+    fn repertoire(&self) -> &'static [i32] {
+        /* the harp is played on a cobweb, and macOS has none yet */
+        if !crate::sys::GUESTS {
+            if self.jerks {
+                &[]
+            } else {
+                &[0, 3, 10, 11]
+            }
+        } else if self.jerks {
+            &[12]
+        } else if self.does == Do::Web && !self.onto {
+            &[0, 12]
+        } else {
+            &[0, 3, 10, 11]
+        }
     }
     /* only on the threads of her web can she be led; elsewhere the hunt sends her as with a call */
     fn drive(&mut self, to: V, _: f32, look: V, _: f32) -> bool {
@@ -483,8 +550,159 @@ impl Animal for Widow {
         self.clock += dt;
         let mut was = self.x;
         let there = self.does == Do::Web && !self.onto && self.v < 0.3 && self.limp <= 0.;
-        let on = self.dances && (self.does == Do::Hang || there);
-        self.dance += (on as i32 as f32 - self.dance) * ez(dt, 3.);
+        let asked = if self.jerks {
+            11
+        } else if self.req >= 0 {
+            self.req as usize
+        } else {
+            0
+        };
+        if led.is_some()
+            || self.grab > 0.
+            || self.limp > 0.
+            || touch.is_some()
+            || matches!(self.does, Do::Dead)
+        {
+            self.hush = 2.5;
+        }
+        self.hush -= dt;
+        if asked != self.kd && self.dance < 0.02 && self.dances {
+            self.kd = asked;
+            self.beat = 0.;
+        }
+        let fits = match self.kd {
+            0 => self.does == Do::Hang || there,
+            11 => there || self.does == Do::Hang,
+            _ => self.does == Do::Hang,
+        };
+        let on = self.dances && asked == self.kd && fits && self.hush <= 0.;
+        self.dance += (on as i32 as f32 - self.dance)
+            * ez(
+                dt,
+                if on {
+                    3.
+                } else if self.hush > 0. {
+                    9.
+                } else {
+                    4.
+                },
+            );
+        if self.dance < 0.02 {
+            self.tm = 0.;
+            self.tied = false;
+        } else {
+            self.tm += dt;
+        }
+        // the harp is played on the cobweb: if there is one, she goes there
+        if self.dances
+            && asked == 11
+            && !self.jerks
+            && self.does != Do::Web
+            && self.does != Do::Dead
+            && !self.onto
+            && self.later.is_none()
+        {
+            if let Some((a, b)) = self.nest {
+                let g = self
+                    .seat
+                    .unwrap_or(V((a.0 + b.0) / 2., (a.1 + b.1) / 2., 0.));
+                self.climbs = false;
+                self.later = Some(g);
+                self.along(g);
+            }
+        }
+        /* in the web but with no thread under her claws: she moves in among them */
+        if self.dances
+            && asked == 11
+            && self.does == Do::Web
+            && !self.onto
+            && !self.tied
+            && self.hush <= 0.
+        {
+            if let Some(g) = self.seat {
+                if (g - self.body).flat().len() > 0.8 {
+                    self.goal = V(g.0, g.1, self.body.2);
+                }
+            }
+        }
+        self.aimed = false;
+        if asked == 11 && self.kd == 11 && self.does == Do::Web && !self.onto && self.hush <= 0. {
+            if let (Some((a, b)), Some(g)) = (self.nest, self.seat) {
+                if (g - self.body).flat().len() <= 0.8 {
+                    let near = |p: f32, q: f32, at: f32| {
+                        if (p - at).abs() < (q - at).abs() {
+                            p
+                        } else {
+                            q
+                        }
+                    };
+                    let d = V(near(a.0, b.0, g.0), near(a.1, b.1, g.1), 0.) - self.body;
+                    let turn = around(d.1.atan2(d.0) - self.head);
+                    self.head += turn.clamp(-2.5 * dt, 2.5 * dt);
+                    self.aimed =
+                        turn.abs() < 0.05 && self.v < 0.05 && self.prog.iter().all(|p| *p >= 1.);
+                }
+            }
+        }
+        // yo-yo, swing and turning, all from the seconds of the dance
+        let e = smooth(self.dance.clamp(0., 1.));
+        let (deep, dsw) = match self.kd {
+            9 => {
+                let u = (self.tm / 2.5).fract();
+                let d = if u < 0.35 {
+                    (u / 0.35) * (u / 0.35)
+                } else if u < 0.65 {
+                    let q = (u - 0.35) / 0.3;
+                    1. + 0.16 * (q * PI * 3.).sin() * (1. - q)
+                } else {
+                    1. - smooth((u - 0.65) / 0.35)
+                };
+                (
+                    e * d * (2. * self.room.1 - self.len - 2.4).clamp(0., 4.5),
+                    0.,
+                )
+            }
+            10 => {
+                let p = 1.8;
+                let c = self.tm % (6. * p);
+                let env = smooth((c / (3. * p)).min(1.))
+                    * (1. - smooth(((c - 4. * p) / (2. * p)).clamp(0., 1.)));
+                let most = ((self.room.0 - self.x.abs() - 1.2) / self.len.max(1.))
+                    .clamp(0.1, 0.65)
+                    .asin();
+                (0., e * most * env * (self.tm * 2. * PI / p).sin())
+            }
+            _ => (0., 0.),
+        };
+        let fade = ez(dt, 10.);
+        let (deep, dsw) = if self.kd == 9 || self.kd == 10 {
+            if on {
+                (deep, dsw)
+            } else {
+                (self.deep * (1. - fade * 0.25), self.dsw * (1. - fade * 0.5))
+            }
+        } else {
+            (self.deep * (1. - fade), self.dsw * (1. - fade))
+        };
+        let want = (
+            (-(deep - self.deep) / dt.max(1e-3) * 0.09).clamp(-0.45, 0.45),
+            ((dsw - self.dsw) / dt.max(1e-3) * 0.28).clamp(-0.45, 0.45),
+        );
+        self.trail = (
+            self.trail.0 + (want.0 - self.trail.0) * ez(dt, 9.),
+            self.trail.1 + (want.1 - self.trail.1) * ez(dt, 9.),
+        );
+        self.deep = deep;
+        self.dsw = dsw;
+        if self.kd == 4 && on {
+            self.spin = (self.spin + 2.3 * dt * (self.tm * 1.5).min(1.)) % (2. * PI);
+        } else if self.spin != 0. {
+            self.spin -= around(self.spin) * ez(dt, 5.);
+            if around(self.spin).abs() < 0.01 {
+                self.spin = 0.;
+            }
+        }
+        let fig = if self.kd == 0 { self.dance } else { 0. };
         if self.dances {
             self.beat += dt * 1.9;
             self.clock = self.clock.min(if self.does == Do::Hang { 5. } else { 99. });
@@ -618,7 +836,10 @@ impl Animal for Widow {
                 side = 1.;
                 self.wall = 1.;
                 self.len = near(self.len, 0.95, dt * 2.);
-                if self.dances && !self.climbs {
+                if self.dances
+                    && !self.climbs
+                    && !(asked == 11 && !self.jerks && self.nest.is_some())
+                {
                     self.up(None);
                 }
                 let d = self.way(self.ep, self.aim);
@@ -703,14 +924,14 @@ impl Animal for Widow {
         self.swing += self.sv * dt;
         self.swing = self.swing.clamp(-0.5, 0.5);
         let top = self.room.1;
-        if on {
+        if on && self.kd == 0 {
             self.sv +=
                 dt * 0.55 * (self.t * w).sin().signum() * (0.22 - self.swing.abs()).max(0.) * 4.;
         }
-        let long = self.len + self.dance * 0.32 * (self.beat * PI).sin().abs();
+        let long = self.len + fig * 0.32 * (self.beat * PI).sin().abs() + self.deep;
         let hang = V(
-            self.x + self.swing.sin() * long,
-            top - self.swing.cos() * long,
+            self.x + (self.swing + self.dsw).sin() * long,
+            top - (self.swing + self.dsw).cos() * long,
             0.,
         );
         let line = top - 0.12;
@@ -742,7 +963,7 @@ impl Animal for Widow {
         let m = self.frame();
         let o = self.body
             + V(self.head.cos(), self.head.sin(), 0.)
-                * (self.web * self.dance * 0.20 * (self.beat * PI).sin());
+                * (self.web * fig * 0.20 * (self.beat * PI).sin());
         let k = smooth(self.side);
         let c = self.curl;
         let climb = smooth(self.flip) * (1. - k);
@@ -852,6 +1073,37 @@ impl Animal for Widow {
             .sum::<f32>()
             * qk
             * big;
+        let soft = if real { 0.45 } else { 1. };
+        let harp = if self.kd == 11 { e } else { 0. };
+        let twitch = if harp > 0. && !sits && self.tm > 0.3 {
+            let u = (self.tm - 0.3) % 0.5;
+            harp * soft * 0.7 * (-u * 7.).exp() * (u * 34.).sin()
+        } else {
+            0.
+        };
+        let shiver = shiver + twitch;
+        // the harp: a front claw takes the string by its tip, draws it for six tenths of a beat and lets go; the claws take turns and now and then both pull
+        let (beat, part) = ((self.tm / 0.5) as usize, (self.tm / 0.5).fract());
+        let tied = self.tied && harp > 0.;
+        let drawn = |i: usize| -> f32 {
+            if !(beat % 2 == i || i == 0 && beat % 8 == 7) {
+                0.
+            } else if part < 0.6 {
+                smooth(part / 0.6)
+            } else {
+                (-(part - 0.6) * 22.).exp()
+            }
+        };
+        let silk = self.silk;
+        let play = |i: usize| -> (V, V) {
+            let (a, b) = (
+                silk[i][(beat / 4 + i) % 2],
+                silk[i][((beat + 1) / 4 + i) % 2],
+            );
+            let q = smooth((part / 0.35).min(1.));
+            (mix(a.0, b.0, q), mix(a.1, b.1, q))
+        };
+        let hard = if real { 0.125 } else { 0.25 };
         let jump = if sits {
             V(0., 0., 0.)
         } else {
@@ -871,14 +1123,19 @@ impl Animal for Widow {
                 )
             };
             let mut free = V(g.hang.0, g.hang.1 * s, g.hang.2) + slow;
-            if self.dance > 0. {
-                let a = (self.beat * PI + if (i / 2 + i % 2) % 2 == 0 { 0. } else { PI }).sin()
-                    * self.dance;
+            if fig > 0. {
+                let a =
+                    (self.beat * PI + if (i / 2 + i % 2) % 2 == 0 { 0. } else { PI }).sin() * fig;
                 free = V(
                     free.0 + 0.30 * a,
                     free.1 * (1. + 0.30 * a),
                     free.2 + 0.25 * a,
                 );
+            }
+            if i != 6 {
+                /* the legs come behind the body */
+                let far = [1., 0.8, 0.5, 0.9][i / 2];
+                free = free + V(self.trail.0 * far, self.trail.1 * far, 0.);
             }
             if i == 6 {
                 free = V(-1.95, 0.02, 0.);
@@ -924,12 +1181,20 @@ impl Animal for Widow {
                 )
             } else if sits {
                 let wave = if i < 2 {
-                    self.dance * (0.5 + 0.5 * (self.beat * PI + if i == 0 { 0. } else { PI }).sin())
+                    fig * (0.5 + 0.5 * (self.beat * PI + if i == 0 { 0. } else { PI }).sin())
                 } else {
                     0.
                 };
-                self.hold[i] - V(0., 0., 0.28 * (self.prog[i] * PI).sin())
-                    + (m[0] * 0.35 + m[1] * (0.55 * s) + V(0., 0., 0.35)) * wave
+                {
+                    let t = self.hold[i] - V(0., 0., 0.28 * (self.prog[i] * PI).sin())
+                        + (m[0] * 0.35 + m[1] * (0.55 * s) + V(0., 0., 0.35)) * wave;
+                    if i < 2 && tied {
+                        let (at, n) = play(i);
+                        mix(t, V(at.0, at.1, t.2), harp) + n * (drawn(i) * hard * harp)
+                    } else {
+                        t
+                    }
+                }
             } else {
                 mix(self.feet[i], want, e)
             };
@@ -1084,7 +1349,28 @@ impl Animal for Widow {
         let from = mix(V(self.x, top + 0.4, 0.), tail, smooth(self.reel));
         if k < 0.97 && self.reel < 1. {
             let end = mix(tail, head, smooth(self.flip));
-            if shiver.abs() < 0.02 {
+            let twist = if self.kd == 4 {
+                smooth(self.dance.clamp(0., 1.))
+            } else {
+                0.
+            };
+            if twist > 0.02 {
+                let on = |n: i32| {
+                    let u = n as f32 / 24.;
+                    let a = u * 9. * PI + self.spin;
+                    mix(from, end, u) + V(a.sin(), 0., a.cos()) * (0.09 * twist * (u * PI).sin())
+                };
+                for n in 0..24 {
+                    l.push(Limb {
+                        a: put(on(n)),
+                        ra: 0.012,
+                        b: put(on(n + 1)),
+                        rb: 0.012,
+                        ca: SILK,
+                        cb: SILK,
+                    });
+                }
+            } else if shiver.abs() < 0.02 {
                 l.push(Limb {
                     a: put(from),
                     ra: 0.012,
@@ -1134,7 +1420,12 @@ impl Animal for Widow {
                 kind,
             })
         };
-        add(V(-0.58, 0., 0.10), V(0.68, 0.63, 0.62) * br, INK, 3.);
+        add(
+            V(-0.58, self.trail.1 * 0.3, 0.10),
+            V(0.68, 0.63, 0.62) * br,
+            INK,
+            3.,
+        );
         add(V(0.30, 0., 0.), V(0.38, 0.29, 0.19), INK, 4.);
         add(V(0.02, 0., 0.02), V(0.12, 0.09, 0.09), DEEP, 4.);
         add(V(-1.20, 0., 0.), V(0.12, 0.09, 0.09), DEEP, 4.);
@@ -1155,6 +1446,21 @@ impl Animal for Widow {
     fn place(&self) -> V {
         out(&basis(), self.body)
     }
+    fn planted(&self) -> u8 {
+        (0..8).fold(0, |m, i| m | ((self.prog[i] >= 1.) as u8) << i)
+    }
+    fn dancing(&self) -> Option<(usize, f32)> {
+        (self.dances && self.dance > 0.3).then(|| {
+            (
+                self.kd,
+                if self.kd == 0 {
+                    self.beat / 1.9
+                } else {
+                    self.tm
+                },
+            )
+        })
+    }
     fn limbs(&self) -> &[Limb] {
         &self.limbs
     }
@@ -1166,6 +1472,38 @@ impl Animal for Widow {
     }
     fn nest(&mut self, n: Option<(V, V)>) {
         self.nest = n;
+    }
+    fn harp(&self) -> Option<([V; 2], [(f32, usize); 2])> {
+        if self.kd != 11
+            || self.dance < 0.02
+            || self.does != Do::Web
+            || self.onto
+            || !self.tied && !self.aimed
+        {
+            return None;
+        }
+        let (beat, part) = ((self.tm / 0.5) as usize, (self.tm / 0.5).fract());
+        let hard = if self.jerks { 0.125 } else { 0.25 } * smooth(self.dance.clamp(0., 1.));
+        Some((
+            [self.hold[0], self.hold[1]],
+            [0, 1].map(|i| {
+                (
+                    if (beat % 2 == i || i == 0 && beat % 8 == 7) && part < 0.6 {
+                        smooth(part / 0.6) * hard
+                    } else {
+                        0.
+                    },
+                    ((beat + 1) / 4 + i) % 2,
+                )
+            }),
+        ))
+    }
+    fn harp_seat(&mut self, at: V) {
+        self.seat = Some(at);
+    }
+    fn strung(&mut self, silk: [[(V, V); 2]; 2]) {
+        self.silk = silk;
+        self.tied = true;
     }
     fn wash(&mut self) {
         self.soiled = true;

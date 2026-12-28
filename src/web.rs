@@ -36,11 +36,58 @@ pub struct Web {
     rest: f32,
     called: bool,
     old: Vec<f32>,
+    /** the strings of the harp, two for each claw */
+    strings: Vec<Str>,
     pub again: bool,
     trip: f32,
     out: f32,
     next: f32,
     stroll: f32,
+}
+/// a place on a thread that a claw plays: how far it is drawn, and how it still rings after it was let go
+struct Str {
+    thread: usize,
+    along: f32,
+    at: P,
+    n: P,
+    pull: f32,
+    amp: f32,
+    since: f32,
+    off: f32,
+}
+/// a thread drawn aside at one place; both its ends stay where they are fastened
+fn bent(line: &[P], g: f32, off: P) -> Vec<P> {
+    let mut at = vec![0.];
+    for s in line.windows(2) {
+        at.push(at[at.len() - 1] + far(s[0], s[1]));
+    }
+    let all = at[at.len() - 1];
+    let (lo, hi) = ((g - 70.).max(0.), (g + 70.).min(all));
+    let mut marks = at.clone();
+    marks.extend([lo, g, hi]);
+    marks.sort_by(|a, b| a.total_cmp(b));
+    marks
+        .iter()
+        .map(|&m| {
+            let k = at
+                .windows(2)
+                .position(|w| m <= w[1])
+                .unwrap_or(line.len() - 2);
+            let q = (m - at[k]) / (at[k + 1] - at[k]).max(1e-3);
+            let (a, b) = (line[k], line[k + 1]);
+            let w = if m <= lo || m >= hi {
+                0.
+            } else if m < g {
+                (m - lo) / (g - lo)
+            } else {
+                (hi - m) / (hi - g)
+            };
+            (
+                a.0 + (b.0 - a.0) * q + off.0 * w,
+                a.1 + (b.1 - a.1) * q + off.1 * w,
+            )
+        })
+        .collect()
 }
 fn far(a: P, b: P) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
@@ -139,6 +186,7 @@ impl Web {
             rest: 0.,
             called: false,
             old: vec![0.; w * h],
+            strings: vec![],
             again: true,
             trip: 0.,
             out: 0.,
@@ -364,6 +412,136 @@ impl Web {
         }
         (true, go)
     }
+    /// the one that plays the harp takes the threads nearest to its front claws; they are drawn aside with them and ring when let go
+    pub fn harp(&mut self, b: &mut dyn Animal, s: &Stage, dt: f32) {
+        {
+            let l = &self.threads[5].line;
+            let p = self.flat(l[l.len() / 2]);
+            if let Some(w) = s.world(p.0, p.1) {
+                b.harp_seat(w);
+            }
+        }
+        let Some((rest, pulls)) = b.harp() else {
+            if !self.strings.is_empty() {
+                self.strings.clear();
+                self.again = true;
+            }
+            return;
+        };
+        if self.strings.is_empty() {
+            let body = self.flat(s.pixel(s.world_of(b)));
+            let mut got: Vec<Str> = vec![];
+            for i in 0..2 {
+                let p = self.flat(s.seen(rest[i]));
+                let mut near: Vec<(f32, Str)> = vec![];
+                // any thread that is fastened
+                for (t, th) in self
+                    .threads
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, th)| th.laid >= 0.8)
+                {
+                    let all: f32 = th.line.windows(2).map(|s| far(s[0], s[1])).sum();
+                    let mut gone = 0f32;
+                    let mut best: Option<(f32, Str)> = None;
+                    for seg in th.line.windows(2) {
+                        let (a, c) = (seg[0], seg[1]);
+                        let l = far(a, c);
+                        if l < 0.1 {
+                            continue;
+                        }
+                        let (dx, dy) = ((c.0 - a.0) / l, (c.1 - a.1) / l);
+                        let q = ((p.0 - a.0) * dx + (p.1 - a.1) * dy).clamp(
+                            (14. - gone).max(0.).min(l),
+                            (all - 14. - gone).min(l).max(0.),
+                        );
+                        let at = (a.0 + dx * q, a.1 + dy * q);
+                        let d = far(p, at);
+                        let side = if -dy * (body.0 - at.0) + dx * (body.1 - at.1) < 0. {
+                            -1.
+                        } else {
+                            1.
+                        };
+                        if best.as_ref().map_or(true, |b| d < b.0) {
+                            best = Some((
+                                d,
+                                Str {
+                                    thread: t,
+                                    along: gone + q,
+                                    at,
+                                    n: (-dy * side, dx * side),
+                                    pull: 0.,
+                                    amp: 0.,
+                                    since: 0.,
+                                    off: 0.,
+                                },
+                            ));
+                        }
+                        gone += l;
+                    }
+                    if let Some(x) = best {
+                        if x.0 < s.unit {
+                            near.push(x);
+                        }
+                    }
+                }
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                near.retain(|x| got.iter().all(|g| g.thread != x.1.thread));
+                let mut mine = near.into_iter().map(|x| x.1);
+                let Some(first) = mine.next() else { return };
+                let second = mine.next().unwrap_or(Str { ..first });
+                got.push(first);
+                got.push(second);
+            }
+            self.strings = got;
+        }
+        let mut silk = [[(V(0., 0., 0.), V(0., 0., 0.)); 2]; 2];
+        for (k, x) in self.strings.iter_mut().enumerate() {
+            let (i, j) = (k / 2, k % 2);
+            let was = x.off;
+            let pull = if pulls[i].1 == j {
+                pulls[i].0 * s.unit
+            } else {
+                0.
+            };
+            if pull > 0. {
+                x.pull = pull;
+                x.off = pull;
+                x.amp = 0.;
+            } else {
+                if x.pull > 0. {
+                    x.amp = x.pull * 0.45;
+                    x.since = 0.;
+                    x.pull = 0.;
+                } else {
+                    x.since += dt;
+                }
+                let a = x.amp * (-3.5 * x.since).exp();
+                x.off = if a < 0.3 {
+                    0.
+                } else {
+                    -a * (x.since * 10. * std::f32::consts::TAU).cos()
+                };
+            }
+            if (x.off - was).abs() > 0.2 || x.off == 0. && was != 0. {
+                self.again = true;
+            }
+        }
+        for k in 0..4 {
+            let x = &self.strings[k];
+            let (at, n) = (x.at, x.n);
+            let z = rest[k / 2].2;
+            silk[k / 2][k % 2] = (
+                s.under(self.flat(at), z),
+                V(
+                    if self.right { -n.0 } else { n.0 },
+                    if self.low { n.1 } else { -n.1 },
+                    0.,
+                ),
+            );
+        }
+        b.strung(silk);
+    }
     /// tells whether it has to be drawn again
     pub fn step(&mut self, mouse: P, struggle: bool, dt: f32) -> bool {
         self.out -= dt;
@@ -497,6 +675,14 @@ impl Web {
             } else {
                 t.line.clone()
             };
+            let plain = line.clone();
+            let line = self
+                .strings
+                .iter()
+                .filter(|x| x.thread == i && x.off != 0.)
+                .fold(line, |l, x| {
+                    bent(&l, x.along, (x.n.0 * x.off, x.n.1 * x.off))
+                });
             let sway = |p: P| {
                 let k = self.shake * 3.2 * (-far(p, c) / 190.).exp();
                 let s = (self.t * 47. + p.0 * 0.05 + i as f32).sin() * k;
@@ -552,9 +738,30 @@ impl Web {
                         }
                     }
                 }
-                // glue: small drops on the outer threads
-                let a = sway(s[0]);
-                if t.laid > 0.8 && i < 9 && i > 3 && (i * 7 + (s[0].0 as usize)) % 3 == 0 {
+            }
+            // glue: small drops on the outer threads; a drawn string carries its own along
+            if t.laid > 0.8 && i < 9 && i > 3 {
+                let mut gone = 0f32;
+                let total: f32 = plain.windows(2).map(|s| far(s[0], s[1])).sum();
+                for s in plain.windows(2) {
+                    let g = gone;
+                    gone += far(s[0], s[1]);
+                    if (i * 7 + (s[0].0 as usize)) % 3 != 0 {
+                        continue;
+                    }
+                    let mut p = s[0];
+                    for x in self.strings.iter().filter(|x| x.thread == i) {
+                        let (lo, hi) = ((x.along - 70.).max(0.), (x.along + 70.).min(total));
+                        let k = if g <= lo || g >= hi {
+                            0.
+                        } else if g < x.along {
+                            (g - lo) / (x.along - lo)
+                        } else {
+                            (hi - g) / (hi - x.along)
+                        };
+                        p = (p.0 + x.n.0 * x.off * k, p.1 + x.n.1 * x.off * k);
+                    }
+                    let a = sway(p);
                     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)] {
                         let (px, py) = (a.0 as usize + x, a.1 as usize + y);
                         if px < w && py < h {

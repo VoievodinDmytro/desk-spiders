@@ -656,7 +656,7 @@ impl Mind {
             1 => self.sure <= 0. || self.since > 25.,
             2 => self.since > 6. && self.alarm < 0.75 || self.since > 14.,
             3 => self.tired < 0.05 || self.sure > 0.9 && self.alarm > 0.3,
-            6 => self.since > 14.,
+            6 => self.mode.danced() >= if self.how == 8 { 1 } else { 2 } || self.since > 90.,
             7 => self.reached > 4.5 || self.since > 16.,
             8 => self.reached > 5. || self.since > 18.,
             _ => self.reached > 3. || self.since > 16.,
@@ -879,7 +879,10 @@ impl Mind {
             return c;
         }
         self.again -= dt;
-        if let (Some(p), true) = (self.goal, self.again <= 0. && self.how == 4) {
+        if let (Some(p), true) = (
+            self.goal,
+            self.again <= 0. && self.how == 4 && (!self.mode.rests() || self.want == 8),
+        ) {
             self.again = 1.5;
             if self.reached == 0. && gap(s, p) > 1.3 {
                 return Some(p);

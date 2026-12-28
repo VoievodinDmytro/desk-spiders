@@ -14,7 +14,9 @@ use std::{
 };
 /// there are windows for a fly and for a cobweb
 pub const GUESTS: bool = true;
+pub const SOUNDS: bool = true;
 pub use crate::settings::Ink;
+pub use crate::soundout::Player;
 pub const SYSTEM: &str = "As in Windows";
 pub const BY_ITSELF: &str = "By itself: a dark body on light places";
 type H = *mut c_void;

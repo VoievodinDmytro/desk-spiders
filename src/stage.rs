@@ -379,6 +379,7 @@ impl Stage {
             self.tap = V(p.0, p.1, self.t);
         }
         let from = b.place();
+        b.tempo(self.brisk());
         b.step(dt * self.brisk(), at);
         let bp = b.place();
         self.aged += dt;
@@ -674,6 +675,25 @@ impl Stage {
         }
     }
     /// a point of the screen in the animal's own world: the ground, or the plane of the thread
+    /// where a point of the one that hangs really shows, and back again at a given depth
+    pub fn seen(&self, p: V) -> (f32, f32) {
+        (
+            self.full.0 / 2. + p.dot(self.x) * self.unit,
+            self.full.1 / 2. - p.dot(self.y) * self.unit,
+        )
+    }
+    pub fn under(&self, at: (f32, f32), z: f32) -> V {
+        let (a, b) = (
+            (at.0 - self.full.0 / 2.) / self.unit - self.x.2 * z,
+            (self.full.1 / 2. - at.1) / self.unit - self.y.2 * z,
+        );
+        let d = self.x.0 * self.y.1 - self.x.1 * self.y.0;
+        V(
+            (a * self.y.1 - self.x.1 * b) / d,
+            (self.x.0 * b - a * self.y.0) / d,
+            z,
+        )
+    }
     pub fn world(&self, x: f32, y: f32) -> Option<V> {
         let (u, w) = (self.unit, self.full);
         if self.hangs {

@@ -14,16 +14,18 @@ Spiders made of plain characters that live on your desktop, over your windows. F
 
 [The whole film, 28 seconds](docs/spiders.mp4)
 
-Where they came from: the first one lived in a terminal, next door to [an eye and an abyss](https://github.com/VoievodinDmytro/terminal-scenes). One day somebody left the window open.
+Where they came from: the first one lived in a terminal, next door to [an eye and an abyss](https://github.com/VoievodinDmytro/terminal-scenes). One day somebody left the window open. If spiders frighten you, better not let this one in.
 
 ## New in 0.2.1
 
 - **It hunts flies** (Windows). A fly comes by now and then, or you let one out yourself. The spider watches it, stalks it, catches it, eats and washes.
 - **A cobweb** (Windows). The black widows spin it in a corner of the screen. You can choose how well it is seen, tear it, or do without it.
+- **The widow on a thread** has dances of her own: a yo-yo, a swing and, on Windows, a harp on her cobweb.
 - **A settings window** (Windows), with the spider itself shown alive in it.
 - **Small sizes** (Windows): any size from 14 to 90 on a slider, and every kind keeps its own.
 - **Running and turning** are redone.
 - **Legs in quick strokes.** The real one does not move a leg slowly: it stands, moves it in one quick stroke and stands again.
+- **Sound** (Windows), off by default: digital or natural. All of it is made by the program itself, with no recordings of anyone else.
 - **macOS:** there is a port now, built from source. Flies, the cobweb and the settings window are not on macOS yet.
 
 ## Run
@@ -35,7 +37,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 Clicks go through the spider, so it does not get in the way of your work. On Windows, click the spider near the clock to open the settings window; a right click gives a short menu. On a Mac everything is in the menu: any click on the spider in the menu bar. Both are in English and Ukrainian: they follow your system, or you choose the language there.
 
 - **Five animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman and a jumping spider.
-- **A real one or a cartoon.** The real one waits like a stone, creeps and dashes. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
+- **A real one or a cartoon.** The real ones keep still for long: the tarantula walks evenly and dashes only when frightened or hunting, the others go in short runs. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
 - **It remembers you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It also remembers the places where it was frightened.
 - **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. Seven characters, from evil to sleepyhead, each with a memory of its own. You can forbid it to sleep, to stalk the mouse, to be frightened or to dance.
 - **Or one thing only:** hunter, shy, asleep, always dancing, meme dances one after another.
@@ -79,16 +81,18 @@ The film is made by the program itself, without recording the screen: `tools/fil
 
 Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. На Windows лівий клац по значку павука біля годинника відкриває вікно налаштувань, правий дає коротке меню; на Mac усе в меню, за будь-яким клацанням по павуку в рядку меню. Покликати павука можна подвійним клацанням.
 
-Звідки вони: перший жив у терміналі, по сусідству з [оком і безоднею](https://github.com/VoievodinDmytro/terminal-scenes). Одного разу хтось лишив вікно відчиненим.
+Звідки вони: перший жив у терміналі, по сусідству з [оком і безоднею](https://github.com/VoievodinDmytro/terminal-scenes). Одного разу хтось лишив вікно відчиненим. Якщо боїшся павуків, цього краще не впускай.
 
 **Нове в 0.2.1:**
 
 - **Полює на мух** (Windows): муха прилітає час від часу, або випусти її сам. Павук стежить, підкрадається, ловить, їсть і вмивається.
 - **Павутина** (Windows): чорні вдови плетуть її в кутку екрана. Можна вибрати, наскільки її видно, порвати або обійтися без неї.
+- **Вдова на нитці** має власні танці: йо-йо, гойдалку та, на Windows, арфу на павутині.
 - **Вікно налаштувань** (Windows), у ньому видно самого павука, живого.
 - **Малі розміри** (Windows): повзунком від 14 до 90, у кожного виду свій.
 - **Біг і повороти** перероблені.
 - **Лапи рухаються ривками:** справжній не веде лапу повільно, а стоїть, переставляє її одним швидким рухом і знову стоїть.
+- **Звук** (Windows), за замовчуванням вимкнений: цифровий або натуральний. Увесь синтезований самою програмою, чужих записів немає.
 - **macOS:** тепер є порт, збирається з коду. Мух, павутини та вікна налаштувань на macOS поки немає.
 
 MIT

@@ -37,8 +37,57 @@ pub struct Mode {
     scare: f32,
     called: Option<(f32, f32)>,
     show: f32,
+    /** the dance of the moment, +1 */
+    last: i32,
+    /** seconds it still stands after a dance: the bell of the microwave must not run into what comes next */
+    lull: f32,
+    /** the dance chosen by lot, when it ends, how many there were */
+    pick: i32,
+    until: f32,
+    count: u32,
 }
 impl Mode {
+    pub fn danced(&self) -> u32 {
+        if self.show >= self.until {
+            self.count
+        } else {
+            self.count.saturating_sub(1)
+        }
+    }
+    /// the next dance and its length are drawn by lot, never the same one twice in a row; the film death has its own length
+    fn draw(&mut self, from: &[i32]) -> i32 {
+        if self.count == 0 || self.show >= self.until || !from.contains(&self.pick) {
+            let mut lot = |n: u64| {
+                self.luck = (self.luck * 16807 + 11) % 2147483647;
+                self.luck / 7 % n
+            };
+            let was = self.pick;
+            let mut next = from[lot(from.len() as u64) as usize];
+            while self.count > 0 && from.len() > 1 && next == was {
+                next = from[lot(from.len() as u64) as usize];
+            }
+            /* mostly short, but now and then it gets carried away for up to a minute, most of all as a microwave */
+            /* the yo-yo ends after two or three drops, a swing after whole rounds of growing and dying down */
+            let long = if next == 10 {
+                2.5 * (2 + lot(2)) as f32
+            } else if next == 11 {
+                10.8 * if lot(100) < 25 { 2 + lot(4) } else { 1 } as f32
+            } else if next == 5 {
+                10.6
+            } else if lot(100) < if next == 3 { 45 } else { 18 } {
+                22. + lot(1000) as f32 * 0.040
+            } else {
+                5. + lot(1000) as f32 * 0.010
+            };
+            self.until = self.show + long + if self.count > 0 { 2. } else { 0. };
+            self.pick = next;
+            self.count += 1;
+        }
+        self.pick
+    }
+    pub fn rests(&self) -> bool {
+        self.lull > 0.
+    }
     pub fn step(
         &mut self,
         mode: i32,
@@ -59,6 +108,8 @@ impl Mode {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(5, |d| d.as_micros() as u64 % 2147483647),
                 still: 2.,
+                last: self.last,
+                lull: self.lull,
                 ..Mode::default()
             };
         } // chosen just now: begin at once
@@ -73,18 +124,31 @@ impl Mode {
         b.sleep(mode == 3);
         b.stay(false);
         self.show += dt;
-        let turn = |s: f32| (self.show / s) as u64 + self.luck % 840;
+        let own = b.repertoire(); /* the one on a thread has dances of her own */
         let now = match mode {
-            6 => [0, 1, 6, 3, 0, 5, 2, 9, 7, 4][(turn(10.) % 10) as usize],
+            6 | 8 if !own.is_empty() => self.draw(own),
+            6 => self.draw(&[0, 1, 6, 3, 0, 5, 2, 9, 7, 4]),
             7 => 9,
-            8 => [1, 5, 3, 6, 2, 7, 4][(turn(9.) % 7) as usize],
+            8 => self.draw(&[1, 5, 3, 6, 2, 7, 4]),
             9 => 8,
             10..=17 => mode - 10,
+            21..=23 => mode - 11,
             _ => -1,
         };
+        let now = if own.is_empty() && now >= 10 { 0 } else { now };
+        self.lull -= dt;
+        if self.last > 0 && self.last != now + 1 {
+            self.lull = 2.;
+        }
+        self.last = now + 1;
+        let now = if self.lull > 0. { -1 } else { now };
         b.dance(now == 0);
         b.shake(now == 9);
-        b.meme(if (1..9).contains(&now) { now } else { 0 }); /* 0 figures, 1-7 memes, 9 shaking; the mode 9 is for the living one: it plays dead */
+        b.meme(if (1..9).contains(&now) || now >= 10 {
+            now
+        } else {
+            0
+        }); /* 0 figures, 1-7 memes, 9 shaking; the mode 9 is for the living one: it plays dead */
         b.rush(1.);
         b.fear(if mode == 2 {
             s.world(mouse.0, mouse.1)

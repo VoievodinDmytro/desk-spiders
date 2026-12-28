@@ -73,6 +73,10 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ("Waves a leg", "Махає лапкою"),
     ("Press-ups", "Віджимається"),
     ("Shakes on its legs", "Трясеться на ногах"),
+    ("Yo-yo on the thread", "Йо-йо на нитці"),
+    ("Swing", "Гойдалка"),
+    ("Harp on the cobweb", "Арфа на павутині"),
+    ("Plucks the silk", "Смикає нитки"),
     ("Alive: gets used to you", "Живий: звикає до тебе"),
     (
         "Forget everything and begin a new life",

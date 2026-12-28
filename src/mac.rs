@@ -21,6 +21,20 @@ use std::{
 };
 /// no windows for a fly and a cobweb yet: the loop brings none
 pub const GUESTS: bool = false;
+/// no sound yet: the settings window does not offer it and nothing is made
+pub const SOUNDS: bool = false;
+pub struct Player {
+    pub seen: std::sync::Arc<crate::audio::Counts>,
+}
+impl Player {
+    pub fn new(_: crate::sound::Style, _: f32) -> Player {
+        Player {
+            seen: Default::default(),
+        }
+    }
+    pub fn send(&self, _: crate::audio::Cmd) {}
+    pub fn end(self) {}
+}
 pub const SYSTEM: &str = "As in macOS";
 pub const BY_ITSELF: &str = "By itself: a dark body in the light theme";
 type Id = *mut c_void;

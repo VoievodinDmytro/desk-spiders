@@ -428,6 +428,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
     };
     let mut part = [0f32; 3];
+    let mut sound = crate::audio::Sound::default();
     let begin = Instant::now();
     let (mut last, mut look, mut meter) = (begin, None, Meter::default());
     while QUIT.load(Relaxed) == 0 {
@@ -487,6 +488,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 hunts = false;
                 shown = false;
             }
+            sound.hush();
             sys::rest(250);
             last = Instant::now();
             continue;
@@ -582,7 +584,12 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             }
         }
         // the widow has a cobweb in the corner that is safer for her; it is spun again when she comes back
-        if sys::GUESTS && living && (kind == 1 || kind == 2) && NOISE.load(Relaxed) & 8 == 0 {
+        if sys::GUESTS
+            && (living || kind == 2 && MODE.load(Relaxed) == 23)
+            && (kind == 1 || kind == 2)
+            && NOISE.load(Relaxed) & 8 == 0
+        {
+            /* the harp needs a cobweb: in its own mode one is there at once */
             let q = web.get_or_insert_with(|| {
                 let r = sys::floor(whole);
                 let floor = if r > whole.1 / 2 && r <= whole.1 {
@@ -596,7 +603,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     whole,
                     (corner & 1 == 1, corner & 2 == 2),
                     floor as f32,
-                    std::env::var("OLD").is_ok(),
+                    !living || std::env::var("OLD").is_ok(),
                 );
                 net.canvas(q.w as i32, q.h as i32);
                 q
@@ -663,6 +670,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         hunts = false;
         chase = false;
         b.nest(web.as_ref().and_then(|q| q.area(s)));
+        if let Some(q) = web.as_mut() {
+            q.harp(&mut *b, s, dt);
+        }
         if let Some(q) = web.as_mut() {
             if asked {
                 q.visit();
@@ -794,6 +804,23 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             ALIVE => crate::mind::WANT.load(Relaxed) == 3,
             _ => false,
         };
+        // the checks are always silent
+        if test == 0. {
+            sound.frame(
+                SOUND.load(Relaxed),
+                LOUD.load(Relaxed),
+                crate::audio::World {
+                    kind,
+                    b: &*b,
+                    s,
+                    fly: fly.as_ref(),
+                    web: web.as_ref().map(|q| q.laid()),
+                    whole,
+                    flees,
+                    asleep: nap,
+                },
+            );
+        }
         let due = !shown
             || !b.calm()
             || look_ != looked
@@ -893,6 +920,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             sys::rest(rest as u32);
         }
     }
+    sound.end();
     keeps(&minds);
     tray.gone();
 }

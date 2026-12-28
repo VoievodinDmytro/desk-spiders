@@ -46,7 +46,34 @@ pub fn tree() -> Vec<Item> {
             .filter(|x| x.1 != 37)
             .map(|(n, i)| Set(i, n)),
     );
-    how.push(More("One dance or pose", row(100, &DANCES)));
+    let mut dances = row(100, &DANCES);
+    if KIND.load(Relaxed) == 2 {
+        // figures and the microwave of the common ones, and her own; the harp needs a cobweb
+        let real = JERKS.load(Relaxed) == 1;
+        dances = if real {
+            vec![]
+        } else {
+            vec![
+                Set(100, DANCES[0]),
+                Set(103, DANCES[3]),
+                Set(160, "Yo-yo on the thread"),
+                Set(161, "Swing"),
+            ]
+        };
+        if crate::sys::GUESTS && NOISE.load(Relaxed) & 8 == 0 {
+            dances.push(Set(
+                162,
+                if real {
+                    "Plucks the silk"
+                } else {
+                    "Harp on the cobweb"
+                },
+            ));
+        }
+    }
+    if !dances.is_empty() {
+        how.push(More("One dance or pose", dances));
+    }
     // a fly is for a living one that is on the screen
     let fly = (crate::sys::GUESTS && MODE.load(Relaxed) == ALIVE && HIDE.load(Relaxed) == 0)
         .then_some(Order(5, "Let out a fly", false));

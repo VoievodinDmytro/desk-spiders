@@ -54,7 +54,32 @@ pub struct Kind {
     /// how fast a real one creeps and dashes, in its own units a second
     pub quick: [f32; 2],
 }
+/// outside: how far beyond the part of the screen it keeps to; act: how far into a dance or a pose of one; feet: where they stand, how far into a step, whether held by something else than walking
+#[derive(Default, Clone, Copy)]
+pub struct Probe {
+    pub h: f32,
+    pub p: V,
+    pub hop: f32,
+    pub dash: bool,
+    pub meme: i32,
+    pub act: f32,
+    pub outside: V,
+    pub feet: [(V, f32, bool); 8],
+    pub v: f32,
+}
 pub trait Animal {
+    /// the dances it has where it is now, as numbers of memes; none: all of the common ones
+    fn repertoire(&self) -> &'static [i32] {
+        &[]
+    }
+    /// the harp: where the two front claws rest, how far each has drawn its string now and which of its two strings that is
+    fn harp(&self) -> Option<([V; 2], [(f32, usize); 2])> {
+        None
+    }
+    /// the strings of the web that the claws have got hold of: the point and the way it is pulled
+    fn strung(&mut self, _silk: [[(V, V); 2]; 2]) {}
+    /// a place well inside the web, among its threads
+    fn harp_seat(&mut self, _at: V) {}
     fn step(&mut self, dt: f32, touch: Option<V>);
     fn place(&self) -> V;
     fn limbs(&self) -> &[Limb];
@@ -62,6 +87,23 @@ pub trait Animal {
     fn fur(&self) -> Vec<[f32; 11]>;
     /// nothing moves but the breath
     fn calm(&self) -> bool;
+    /// for the search of breakage (edge.rs)
+    fn probe(&self) -> Probe {
+        Probe::default()
+    }
+    /// for the sounds (audio.rs): which feet stand, one bit each; which dance it is at and how many seconds into its movement; whether it threatens or has something to flee from
+    fn planted(&self) -> u8 {
+        255
+    }
+    fn dancing(&self) -> Option<(usize, f32)> {
+        None
+    }
+    fn threat(&self) -> bool {
+        false
+    }
+    fn afraid(&self) -> bool {
+        false
+    }
     /// corners of the place it may walk to
     fn room(&mut self, a: V, b: V);
     /// lives on a thread in front of the screen, not on the ground
@@ -106,6 +148,12 @@ pub trait Animal {
     }
     /// it only watches, one frame at a time: a small way aside it looks with the body alone, and after a turn it stands a while
     fn patient(&mut self) {}
+    /// how many times quicker than the screen's its own clock goes (the small ones)
+    fn tempo(&mut self, _k: f32) {}
+    /// for --stutter: turning on the spot, led by somebody, and what lifted each foot last
+    fn why(&self) -> (bool, bool, [u8; 8]) {
+        (false, false, [0; 8])
+    }
     /// the strike: all at once to this place
     fn lunge(&mut self, _: V) {}
     fn lunging(&self) -> bool {
@@ -583,6 +631,9 @@ pub struct Stroke<const N: usize> {
     was: V,
     n: u32,
     on: bool,
+    /** since the last stroke began */
+    since: f32,
+    gap: f32,
 }
 impl<const N: usize> Stroke<N> {
     pub fn new() -> Self {
@@ -596,6 +647,8 @@ impl<const N: usize> Stroke<N> {
             was: z[0],
             n: 0,
             on: false,
+            since: 1.,
+            gap: 0.36,
         }
     }
     /// `held`: the limb does something of its own now; else it is the gait's, and goes through unchanged once it is back there. `step`: how far the target gets ahead before a stroke
@@ -617,22 +670,29 @@ impl<const N: usize> Stroke<N> {
         }
         self.on = true;
         self.rest += dt;
+        self.since += dt;
         if self.u >= 1. {
             let d = (to[tip] - self.s[tip]).len();
             let pause = 0.09 + 0.11 * (self.n as f32 * 0.618).fract();
-            if tv > 3. {
-                /* a quick target it simply follows, and catches up with it in a frame or two */
+            if tv > 3. && (self.rest < 0.05 /* already on its way */ || self.since >= self.gap) {
+                if self.rest >= 0.05 {
+                    self.since = 0.;
+                    self.n = self.n.wrapping_add(1);
+                } /* a quick target it simply follows, and catches up with it in a frame or two */
                 let most = (tv * dt * 1.2).max(0.3);
                 let k = (most / d.max(most)).min(1.);
                 for i in 0..N {
                     self.s[i] = self.s[i] + (to[i] - self.s[i]) * k;
                 }
                 self.rest = 0.;
-            } else if !held && d >= 0.015
-                || d > step && self.rest >= pause
-                || d > 3. * step
-                || d > step * 0.3 && (tv < 0.2 && self.rest > 0.1 || self.rest > 0.45)
+            } else if tv <= 3.
+                && self.since >= self.gap
+                && (!held && d >= 0.015
+                    || d > step && self.rest >= pause
+                    || d > 3. * step
+                    || d > step * 0.3 && (tv < 0.2 && self.rest > 0.1 || self.rest > 0.45))
             {
+                self.since = 0.;
                 self.from = self.s;
                 self.u = 0.;
                 self.n = self.n.wrapping_add(1);
@@ -848,8 +908,32 @@ pub struct Beast {
     legs: [Stroke<5>; 8],
     palps: [Stroke<3>; 2],
     dt: f32,
+    cause: [u8; 8],
+    tempo: f32,
+    /** the way the body has gone */
+    gone: f32,
+    prev: V,
+    /** how fast what it watches goes round it, rad/s, and where that was */
+    whirl: f32,
+    bearing: f32,
+    /** when each foot went up the last two times, and how far the body was */
+    ups: [[(f32, f32); 2]; 8],
+    /** when a real one last began to turn on the spot, and when each foot last went up */
+    spun: f32,
 }
 impl Animal for Beast {
+    fn tempo(&mut self, k: f32) {
+        self.tempo = k;
+    }
+    fn why(&self) -> (bool, bool, [u8; 8]) {
+        let mut c = self.cause;
+        for i in 0..8 {
+            if self.legs[i].on {
+                c[i] = 8;
+            }
+        }
+        (self.stepping.is_some(), self.driven, c)
+    }
     fn step(&mut self, dt: f32, touch: Option<V>) {
         self.go_on(dt, touch)
     }
@@ -923,6 +1007,64 @@ impl Animal for Beast {
     }
     fn calm(&self) -> bool {
         self.still()
+    }
+    fn planted(&self) -> u8 {
+        (0..8).fold(0, |m, i| m | ((self.feet[i].u >= 1.) as u8) << i)
+    }
+    fn threat(&self) -> bool {
+        self.mood == Mood::Threat
+    }
+    fn afraid(&self) -> bool {
+        self.afraid.is_some()
+    }
+    fn dancing(&self) -> Option<(usize, f32)> {
+        if (1..8).contains(&self.meme) && self.m > 0.3 {
+            Some((1 + self.meme as usize, self.mt))
+        } else if self.shakes && self.mood == Mood::Rest {
+            Some((1, self.t))
+        } else if self.dances && self.mood == Mood::Rest && self.dance > 0.3 {
+            Some((0, self.beat / 1.9))
+        } else {
+            None
+        }
+    }
+    fn probe(&self) -> Probe {
+        let r = self.room;
+        let (w, h) = (r[1].0 - r[0].0, r[1].1 - r[0].1);
+        let q = V(
+            self.p
+                .0
+                .clamp(r[0].0 - w * 0.158 + 2.0, r[1].0 + w * 0.158 - 2.0),
+            self.p
+                .1
+                .clamp(r[0].1 - h * 0.231 + 1.4, r[1].1 + h * 0.308 - 2.2),
+            self.p.2,
+        );
+        Probe {
+            h: self.h,
+            p: self.p,
+            hop: self.hop,
+            dash: self.dash.is_some(),
+            meme: self.meme,
+            act: self.m.max(self.dance),
+            outside: if w > 8. { self.p - q } else { V(0., 0., 0.) },
+            feet: std::array::from_fn(|i| {
+                (
+                    self.feet[i].at,
+                    self.feet[i].u,
+                    self.arms[i] > 0.01
+                        || self.groom[i] > 0.01
+                        || self.quirk.k > 0. && i < 4
+                        || self.rear > 0.01 && i < 4
+                        || self.upright > 0. && i < 2
+                        || self.coil > 0. && i < 4
+                        || self.grab > 0. && i < 2
+                        || self.over > 0.
+                        || self.k.probe && i / 2 == 1,
+                )
+            }),
+            v: self.v,
+        }
     }
     fn glossy(&self) -> bool {
         self.k.gloss
@@ -1153,6 +1295,14 @@ impl Beast {
             patient: false,
             broad: false,
             poise: 0.,
+            cause: [0; 8],
+            tempo: 1.,
+            gone: 0.,
+            prev: V(0., 0., 0.),
+            whirl: 0.,
+            bearing: 0.,
+            ups: [[(-9., 0.); 2]; 8],
+            spun: -9.,
             legs: [Stroke::new(); 8],
             palps: [Stroke::new(); 2],
             dt: 0.,
@@ -1202,6 +1352,20 @@ impl Beast {
             && self.low.abs() < 0.03 + 0.4 * self.asleep as i32 as f32
             && self.feet.iter().all(|f| f.u >= 1.)
     }
+    /// the nearest place to `v` it is let to stand on
+    fn inside(&self, v: V) -> V {
+        let r = self.room;
+        let (w, h) = (r[1].0 - r[0].0, r[1].1 - r[0].1);
+        if w > 8. {
+            V(
+                v.0.clamp(r[0].0 - w * 0.158 + 2.0, r[1].0 + w * 0.158 - 2.0),
+                v.1.clamp(r[0].1 - h * 0.231 + 1.4, r[1].1 + h * 0.308 - 2.2),
+                v.2,
+            )
+        } else {
+            v
+        }
+    }
     fn go_on(&mut self, dt: f32, touch: Option<V>) {
         self.t += dt;
         self.dt = dt;
@@ -1224,7 +1388,12 @@ impl Beast {
                 self.p = self.p + (q - self.p) * ez(dt, 10.);
             }
         }
-        let led = self.led.take().filter(|_| self.mood != Mood::Threat);
+        // a goal beyond that edge is never reached: it would march on the spot, pushed there and pulled back, so it walks up to the edge and stops
+        let led = self
+            .led
+            .take()
+            .filter(|_| self.mood != Mood::Threat)
+            .map(|l| (self.inside(l.0), l.1, l.2, l.3));
         self.driven = led.is_some() || self.dash.is_some();
         if self.driven {
             self.mood = Mood::Rest;
@@ -1270,6 +1439,7 @@ impl Beast {
                 self.go(m);
             }
         }
+        self.goal = self.inside(self.goal);
         match self.mood {
             Mood::Rest => {
                 if self.k.leap && !self.asleep {
@@ -1600,7 +1770,9 @@ impl Beast {
         // the true pace, by measurements: a tarantula runs 20-50 cm a second and hurries by more steps, not by longer ones. They stand like a stone, creep or dash, and stand again
         if self.jerks && self.hop == 0. && matches!(self.mood, Mood::Walk) {
             let (long, hurried) = (self.k.probe, self.hurry > 1.2);
-            self.rest -= dt;
+            self.rest -= dt; /* the heavy one walks slowly and evenly, with rare short stands; it dashes only when frightened, called or after prey */
+            let calm =
+                !hurried && !self.k.leap && !long && self.k.high > 0.4 && !self.k.coats.is_empty();
             let left = goal.map_or(0., |g| (g - self.p).flat().len());
             let aimed = turn.abs() < 0.12;
             if self.k.leap && self.rest <= 0. && !self.run && !aimed {
@@ -1622,7 +1794,8 @@ impl Beast {
                 self.run = !self.run;
                 if self.run {
                     self.fast = hurried
-                        || self.hurry > 0.5
+                        || !calm
+                            && self.hurry > 0.5
                             && self.dice.one()
                                 < if (self.goal - self.p).flat().len() > 5. {
                                     0.75
@@ -1631,6 +1804,8 @@ impl Beast {
                                 };
                 }
                 self.rest = match (self.run, long) {
+                    (true, _) if calm => self.dice.from(5., 12.),
+                    (false, _) if calm => self.dice.from(0.25, 0.6),
                     (true, true) => self.dice.from(0.7, 2.4),
                     (true, _) if self.k.leap => self.dice.from(0.10, 0.38),
                     (_, false) if self.k.leap => {
@@ -1661,11 +1836,32 @@ impl Beast {
                 if let Some(g) = goal {
                     let l = (g - self.p).flat().len();
                     want = if self.run {
-                        self.k.quick[self.fast as usize].min(l * 8.) * turn.cos().max(0.).powi(2)
+                        self.k.quick[self.fast as usize].min(l * 8.)
+                            * turn.cos().max(0.).powi(2)
+                            * if calm {
+                                /* brisk over a long way, slower towards the end of it; stealing up to the mouse it is quicker than a creep too */
+                                (if self.hurry < 0.5 {
+                                    1.7
+                                } else {
+                                    1.7 + 0.9 * ((l - 1.5) / 4.).clamp(0., 1.)
+                                }) * (0.95 + 0.10 * (self.t * 0.9).sin())
+                            } else {
+                                1.
+                            }
                     } else {
                         0.
                     };
-                    brake = if self.run { 11. } else { 15. };
+                    brake = if calm {
+                        if self.run {
+                            7.
+                        } else {
+                            9.
+                        }
+                    } else if self.run {
+                        11.
+                    } else {
+                        15.
+                    };
                 }
             }
             if !self.run && !self.k.leap {
@@ -1757,6 +1953,20 @@ impl Beast {
         }
         let patient = std::mem::take(&mut self.patient);
         self.poise -= dt;
+        /* wound up by something going round and round it, a harvestman spins without a stop, as it always did: that is its trick */
+        {
+            let a = if led.is_some() {
+                self.h + turn
+            } else {
+                self.bearing
+            };
+            let rate = around(a - self.bearing).clamp(
+                -0.5, 0.5, /* a jump to something else is not going round */
+            ) * self.tempo
+                / dt.max(1e-4);
+            self.bearing = a;
+            self.whirl += (rate - self.whirl) * ez(dt / self.tempo, 2.);
+        }
         match led {
             Some((_, speed, _, _))
                 if self.jerks && speed < 2.0 && self.hop == 0. && self.dash.is_none() =>
@@ -1766,7 +1976,11 @@ impl Beast {
                 } else {
                     self.broad = false;
                     let most = if patient { 0.45 } else { 0.36 };
-                    if turn.abs() <= most || patient && self.poise > 0. {
+                    if turn.abs() <= most
+                        || patient && self.poise > 0.
+                        || !self.whirls() && self.t - self.spun < 0.65 * self.tempo
+                    /* just turned: it leans and waits */
+                    {
                         let to = turn.clamp(-most, most);
                         if (to - self.twist).abs() > 0.05 {
                             self.twist += (to - self.twist) * ez(dt, 30.);
@@ -1789,7 +2003,9 @@ impl Beast {
             }
         }
         let was_at = self.p;
-        let was_low = self.low;
+        let was_low = self.low; /* by where it really got, a frame late: at the edge it may be held */
+        self.gone += (was_at - self.prev).flat().len();
+        self.prev = was_at;
         /* nothing drives it any more: a real one stands at once, its legs as they are, and only the body swings on them; the cartoon one brakes softer */
         if want == 0. && led.is_none() && self.dash.is_none() {
             brake = if self.jerks { 40. } else { 12. };
@@ -1882,7 +2098,9 @@ impl Beast {
                     let whole = 0.45 * self.k.legs.iter().map(|q| q.reach).fold(9., f32::min);
                     let long = if l < 0.3 * whole { l } else { whole };
                     self.lope = d * (long / l);
-                    self.then = (long / speed - long / 3.5).clamp(0.15, 0.5);
+                    self.then = (long / speed - long / 3.5).clamp(0.15, 0.5).max(
+                        0.38 * self.tempo - long / 3.5, /* or the same leg is up again too soon */
+                    );
                     if long > 0.25 {
                         self.plan = Some(was_at + self.lope);
                         self.lifted = 0;
@@ -1925,6 +2143,11 @@ impl Beast {
         }
         if stride {
             self.pivot(dt, turn, true);
+            for i in 0..8 {
+                if self.feet[i].u < 1. && self.stepping.is_some() {
+                    self.cause[i] = 6;
+                }
+            }
             if self.broad && self.stepping.is_none() {
                 self.broad = false;
                 self.poise = self.dice.from(0.65, 0.95);
@@ -2047,6 +2270,17 @@ impl Beast {
                 self.last.0 = 10.;
             }
             if let Some(n) = lift {
+                let code = if self.plan.is_some() {
+                    5
+                } else if !going {
+                    4
+                } else if self.last.0 > 9. {
+                    1
+                } else if miss[worst] > 0.62 * reach {
+                    2
+                } else {
+                    3
+                };
                 if going {
                     self.last = (0., n);
                 }
@@ -2067,6 +2301,13 @@ impl Beast {
                     {
                         continue;
                     }
+                    if !self.may_lift(i)
+                        || code == 4 && self.t - self.ups[i][0].0 < 0.5 * self.tempo
+                    {
+                        continue;
+                    }
+                    self.went_up(i);
+                    self.cause[i] = code;
                     let f = &mut self.feet[i];
                     f.old = f.at;
                     /* the four are not quite together: some start a hair later and all land at once */
@@ -2143,8 +2384,11 @@ impl Beast {
             if self.feet[i].u >= 1.
                 && miss > self.k.stride * if rush > 0.12 { 0.24 } else { 0.30 }
                 && !near
+                && self.may_lift(i)
                 && self.feet.iter().filter(|f| f.u < 1.).count() < self.k.up
             {
+                self.cause[i] = 7;
+                self.went_up(i);
                 let new = self.home(i, pace * 1.6)
                     + V(self.dice.from(-0.05, 0.05), self.dice.from(-0.05, 0.05), 0.);
                 let f = &mut self.feet[i];
@@ -2178,6 +2422,30 @@ impl Beast {
         self.bend +=
             (up * 0.035 + 0.13 * self.dance * (self.beat * PI).sin() - self.bend) * ez(dt, 6.);
         self.pose();
+    }
+    /// a real one does not patter: no foot goes up a third time in 0.7 s unless the body gets on a step with each, nor twice at once when it hardly moves
+    fn may_lift(&self, i: usize) -> bool {
+        let [a, b] = self.ups[i];
+        let reach = self.k.legs.iter().map(|l| l.reach).fold(9., f32::min);
+        !self.jerks
+            || !self.slow()
+            || (self.t - b.0 >= 0.8 * self.tempo || self.gone - b.1 >= 1.8 * reach)
+                && self.t - a.0 >= 0.25 * self.tempo
+    }
+    fn whirls(&self) -> bool {
+        self.k.probe && self.whirl.abs() > 1.7
+    }
+    /// a real one that goes slowly or stands: the rules against pattering hold
+    fn slow(&self) -> bool {
+        self.v.abs() * self.tempo < 1.5
+            && self.mood != Mood::Threat
+            && self.hurry <= 1.2
+            && self.dash.is_none()
+            && !self.lunging()
+            && !self.whirls()
+    }
+    fn went_up(&mut self, i: usize) {
+        self.ups[i] = [(self.t, self.gone), self.ups[i][0]];
     }
     /// turning where it stands, as real ones do: two sets of legs by turns. The standing set holds its points on the floor while the body swings round over it,
     /// the other goes by an arc a little ahead of the turn. The body turns only as far as the step goes, so no foot has to leap after it.
@@ -2219,8 +2487,18 @@ impl Beast {
             }
             return;
         }
-        let (wide, most) = if self.broad {
-            (0.85, 11.)
+        let big = self.broad || self.jerks && self.slow();
+        let (wide, most) = if big {
+            (
+                if self.k.leap && !self.broad {
+                    0.52
+                } else if self.broad {
+                    0.85
+                } else {
+                    0.60
+                },
+                11.,
+            )
         } else if self.jerks {
             (0.46, 11.)
         } else {
@@ -2239,9 +2517,12 @@ impl Beast {
         let mut s = match self.stepping {
             Some(s) => s,
             None => {
-                if !want {
+                if !want || self.jerks && self.slow() && self.t - self.spun < 0.65 * self.tempo
+                /* a real one turns in one go, then stands */
+                {
                     return;
                 }
+                self.spun = self.t;
                 let up = |set_: usize| {
                     (0..8)
                         .filter(|i| set(probe, *i) == set_ && self.feet[*i].u < 1.)
@@ -2264,6 +2545,11 @@ impl Beast {
             }
         };
         if s.u >= 1. {
+            let turn = if self.jerks && self.slow() && self.t - self.spun > 0.34 * self.tempo {
+                0. /* time is up: put the feet down */
+            } else {
+                turn
+            };
             let split = |a: f32, wide: f32| a / (a.abs() / wide).ceil().max(1.);
             let first = if self.broad { 1. } else { 0.55 };
             let by = split(turn, wide).clamp(
@@ -2287,12 +2573,21 @@ impl Beast {
                     .fold(0., f32::max)
             };
             let next = s.set ^ 1;
-            let near = if self.broad {
-                0.30 * self.k.legs.iter().map(|l| l.reach).fold(9., f32::min)
+            let near = if self.broad
+                || !self.k.probe
+                    && self.jerks
+                    && self.slow()
+                    && self.t - self.spun > 0.28 * self.tempo
+            {
+                (if self.k.leap { 0.30 } else { 0.45 })
+                    * self.k.legs.iter().map(|l| l.reach).fold(9., f32::min)
             } else {
                 0.16
             };
-            if by == 0. && off(0, self) < near && off(1, self) < near {
+            if by == 0.
+                && (off(0, self) < near && off(1, self) < near
+                    || self.jerks && s.begun && self.v.abs() > 0.3/* turned and off it goes: that is the walking gait's work, this one would patter after it for ever */)
+            {
                 self.stepping = None;
                 return;
             }
@@ -2321,6 +2616,7 @@ impl Beast {
                 / 60.;
             for i in 0..8 {
                 if free[i] && set(probe, i) == s.set {
+                    self.went_up(i);
                     let new = ahead(i, self, s.long, lead);
                     let z = self.height(i);
                     let f = &mut self.feet[i];
@@ -2815,6 +3111,61 @@ impl Beast {
         let way = out(m, V(0.52, -0.80 * sd, -0.10 + 0.05 * (self.t * 11.).sin())).unit();
         (o + out(m, self.mouth()) + way * left, way)
     }
+    /// the harvestman washes one long leg at a time: a high loop, the knee up on its own side, the end comes to the mouth from above and in front and is drawn through from the middle to the claw.
+    /// Only the directions of the joints go over from standing to this, the lengths stay, so no joint stretches or jumps across
+    fn looped(&self, i: usize, _o: V, m: &M, stand: [V; 6], s: f32) -> [V; 6] {
+        let (sd, l) = (side(i), &self.k.legs[i / 2]);
+        let [a, b, c, d, e] = l.bones;
+        let u = if self.act >= 0 && self.act != i as i32 {
+            1.
+        } else {
+            (self.acted / self.long.max(0.1)).clamp(0., 1.)
+        };
+        let bites = (self.long * 2.6).floor().max(1.);
+        let u = ((u * bites).floor()
+            + smooth(((u * bites).fract() * if self.jerks { 2. } else { 1. }).min(1.)))
+            / bites;
+        let way = V(0.85, -0.42 * sd, -0.16).unit();
+        let left = e * 0.9 + (l.reach * 0.34 - e * 0.9).max(0.) * (1. - u);
+        let ankle = self.mouth() + way * (left - e);
+        let top = ankle + V(0.45, 0.35 * sd, 0.82).unit() * d; // above and in front of the mouth
+        let root = V(l.root.0, l.root.1 * sd, l.root.2);
+        let g = top - root;
+        let (la, lb) = (a + b, c);
+        let len = g.len().clamp((la - lb).abs() + 0.15, (la + lb) * 0.97);
+        let g = g.unit();
+        let x = (la * la - lb * lb + len * len) / (2. * len);
+        let y = (la * la - x * x).max(0.).sqrt();
+        let n = V(0.15, 0.55 * sd, 1.6);
+        let n = (n - g * n.dot(g)).unit();
+        let thigh = (g * x + n * y).unit();
+        let knee = root + thigh * la;
+        let dirs = [
+            thigh + n * 0.03,
+            thigh - n * 0.12,
+            (top - knee).unit(),
+            (ankle - top).unit(),
+            way,
+        ];
+        let mut at = [stand[0]; 6];
+        let lift = V(0., 0., 0.45 * (PI * s).sin());
+        let aside = out(m, V(0., sd * 0.45 * (PI * s).sin(), 0.)); /* the shin goes round by its own side: straight across it would have no direction half way */
+        for j in 0..5 {
+            let was = stand[j + 1] - stand[j];
+            let to = out(m, dirs[j]).unit();
+            let dir = was.unit() * (1. - s) + to * s + if j < 2 { lift } else { aside };
+            let (mut dir, long) = (dir.unit(), was.len());
+            let floor = ((0.05 - at[j].2) / long.max(0.01)).min(0.9);
+            if dir.2 < floor
+            /* on the way there the shin would sweep under the ground */
+            {
+                let flat = dir.flat().unit() * (1. - floor * floor).sqrt();
+                dir = V(flat.0, flat.1, floor);
+            }
+            at[j + 1] = at[j] + dir * long;
+        }
+        at
+    }
     fn chain(&self, i: usize, o: V, m: &M) -> [V; 6] {
         let (k, sd, f) = (i / 2, side(i), &self.feet[i]);
         let l = &self.k.legs[k];
@@ -2882,7 +3233,8 @@ impl Beast {
             );
             tip = tip + (up - tip) * dead;
         } // legs in the air, folded over the belly
-        let at_mouth = smooth(self.groom[i]);
+        let wash = smooth(self.groom[i]);
+        let at_mouth = if self.k.probe { 0. } else { wash };
         let (clean, way) = if at_mouth > 0. {
             let c = self.threaded(i, o, m);
             (c.0, c.1)
@@ -2947,14 +3299,19 @@ impl Beast {
         let knee = root + g * x + n * y;
         let ankle = root + g * len;
         let (up, dn) = ((knee - root).unit(), (ankle - knee).unit());
-        [
+        let stand = [
             root,
             root + up * a + n * 0.05,
             knee,
             knee + dn * c + (n + flat * 0.6).unit() * 0.075,
             ankle,
             ankle + toe * e,
-        ]
+        ];
+        if self.k.probe && wash > 0. {
+            self.looped(i, o, m, stand, wash)
+        } else {
+            stand
+        }
     }
     /// the death from a film: flat on its back, the legs thrown out like a star; one leg jerks, a fit takes all of them, one rises slowly, trembles and drops
     fn thrown(&self, i: usize) -> V {
@@ -3100,8 +3457,9 @@ impl Beast {
                 }
                 + 0.20 * self.rear
                 + 0.30 * self.k.high * self.upright
-                + self.sky,
-        );
+                + self.sky
+                - if self.k.probe { 0.3 * self.wipe } else { 0. },
+        ); // it squats a little while it washes a leg
         if self.rock[0] != 0. {
             o = o + V(self.rock[0], 0., 0.).turn(self.h);
         }
@@ -3181,7 +3539,18 @@ impl Beast {
                     || self.k.probe && k == 1 && (self.reach > 0.01 || self.idle[i % 2] > 0.));
             /* the feeling pair of a harvestman stands on nothing, so a slow turn of the body would drag it round: held by the world, not by the body */
             let free = self.k.probe && k == 1;
+            let base = if free {
+                base - V(0., 0., 0.3 * self.wipe)
+            } else {
+                base
+            }; /* and goes down with the squat, or its thigh would be drawn out */
             let was = [1, 2, 3, 4, 5].map(|n| if free { j[n] - base } else { inside(j[n]) });
+            self.legs[i].gap = if self.may_lift(i) {
+                0.25 * self.tempo
+            } else {
+                f32::MAX
+            };
+            let strokes = self.legs[i].n;
             let now = self.legs[i].run(
                 was,
                 4,
@@ -3189,6 +3558,9 @@ impl Beast {
                 if self.k.probe { 0.32 } else { 0.22 },
                 held || own && free,
             );
+            if self.legs[i].n != strokes {
+                self.ups[i] = [(self.t, self.gone), self.ups[i][0]];
+            }
             if let Some(now) = now {
                 for n in 0..5 {
                     j[n + 1] = if free { base + now[n] } else { back(now[n]) };
@@ -3278,6 +3650,7 @@ impl Beast {
                 };
                 let back = |v: V| o + out(&m, v);
                 let was = [1, 2, 3].map(|n| inside(p[n]));
+                self.palps[(q < 0.) as usize].gap = 0.36 * self.tempo;
                 let now = self.palps[(q < 0.) as usize].run(
                     was,
                     2,

@@ -85,7 +85,7 @@ pub struct Spot {
 }
 static SPOTS: Mutex<Vec<Spot>> = Mutex::new(vec![]);
 /// size, brightness, visibility
-static SLIDE: [&AtomicI32; 3] = [&SIZE, &LIGHT, &CLEAR];
+static SLIDE: [&AtomicI32; 4] = [&SIZE, &LIGHT, &CLEAR, &LOUD];
 pub const WIDE: i32 = 980;
 pub const TALL: i32 = 640;
 const NIGHT: [u8; 3] = [13, 13, 15];
@@ -94,7 +94,7 @@ const DIM: [u8; 3] = [122, 116, 112];
 const PLAIN: [u8; 3] = [232, 226, 216];
 const FIRE: [u8; 3] = [255, 146, 64];
 /// ends of the sliders
-const ENDS: [(i32, i32); 3] = [(14, 90), (25, 140), (25, 100)];
+const ENDS: [(i32, i32); 4] = [(14, 90), (25, 140), (25, 100), (0, 100)];
 const FACES: &[u8] = include_bytes!("../data/faces.bin");
 pub const FACE: (usize, usize) = (96, 80);
 
@@ -665,6 +665,31 @@ fn paint(s: &mut Sheet<'_>) {
                     ("English".into(), id_of(3)),
                 ],
             );
+            if crate::sys::SOUNDS {
+                s.head(x, 374., say("звук", "sound"));
+                s.words(
+                    x,
+                    394.,
+                    &[
+                        (say("вимкнено", "off").into(), 150),
+                        (say("цифровий", "digital").into(), 151),
+                        (say("натуральний", "natural").into(), 152),
+                    ],
+                );
+                let y = 442.;
+                let v = SLIDE[3].load(Relaxed);
+                let q = v as f32 / 100.;
+                s.head(x, y, say("гучність", "volume"));
+                let hot =
+                    s.spot(668., y - 8., 236., 32., Does::Slide(3)) || DRAG.load(Relaxed) == 3;
+                s.fill(676., y + 8., 220., 2., LINE);
+                s.fill(676., y + 8., 220. * q, 2., PLAIN);
+                let r = if hot { 7. } else { 5. };
+                s.fill(676. + 220. * q - r, y + 9. - r, r * 2., r * 2., FIRE);
+                let t = v.to_string();
+                let w = s.long(0, &t);
+                s.text(952. - w, y, 0, PLAIN, &t);
+            }
         }
         _ => {
             s.head(
@@ -672,29 +697,52 @@ fn paint(s: &mut Sheet<'_>) {
                 80.,
                 say("хай робить лише одне", "one thing and nothing else"),
             );
-            let y = s.words(
-                x,
-                100.,
-                &set(
-                    &[
-                        say("танець із фігурами", "dance with figures"),
-                        say("паличник", "stick bug"),
-                        say("крабовий рейв", "crab rave"),
-                        say("мікрохвильовка", "microwave"),
-                        say("кіт, що киває", "nodding cat"),
-                        say("смерть як у кіно", "film death"),
-                        say("махає лапкою", "waves"),
-                        say("віджимається", "press-ups"),
-                        say("трясеться на ногах", "shakes"),
-                    ],
-                    100,
-                ),
+            let hung = kind == 2;
+            let real = hung && on(15); /* the one on a thread has dances of her own, and a real one only plucks */
+            let mut own = set(
+                &[
+                    say("танець із фігурами", "dance with figures"),
+                    say("паличник", "stick bug"),
+                    say("крабовий рейв", "crab rave"),
+                    say("мікрохвильовка", "microwave"),
+                    say("кіт, що киває", "nodding cat"),
+                    say("смерть як у кіно", "film death"),
+                    say("махає лапкою", "waves"),
+                    say("віджимається", "press-ups"),
+                    say("трясеться на ногах", "shakes"),
+                ],
+                100,
             );
-            let y = s.words(
-                x,
-                y,
-                &[(say("усі танці поспіль", "all the dances").into(), 38)],
-            );
+            if hung {
+                // figures and the microwave of the common ones
+                own = vec![own.swap_remove(0), own.swap_remove(3)];
+                // the harp needs a cobweb, and there is none on macOS
+                let harp = crate::sys::GUESTS;
+                if real {
+                    own.clear();
+                    if harp {
+                        own.push((say("смикає нитки", "plucks the silk").into(), 162));
+                    }
+                } else {
+                    own.extend([
+                        (say("йо-йо на нитці", "yo-yo on the thread").into(), 160),
+                        (say("гойдалка", "swing").into(), 161),
+                    ]);
+                    if harp && !on(143) {
+                        own.push((say("арфа на павутині", "harp on the cobweb").into(), 162));
+                    }
+                }
+            }
+            let y = s.words(x, 100., &own);
+            let y = if real {
+                y
+            } else {
+                s.words(
+                    x,
+                    y,
+                    &[(say("усі танці поспіль", "all the dances").into(), 38)],
+                )
+            };
             s.head(x, y + 16., say("або", "or"));
             let y = s.words(
                 x,

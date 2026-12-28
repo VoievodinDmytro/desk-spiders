@@ -1,6 +1,8 @@
 // Spiders made of characters. Without words: over the desktop. --window: a window with ground and light.
 // --shot file.bmp desk|widow|thread|window seconds [second,x,y ...]   --test desk|widow|thread|window seconds [mode 0-3]   --trial: what every mode does about a mouse that is not there
 #![windows_subsystem = "windows"]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod audio;
 mod beast;
 mod debut;
 mod desk;
@@ -15,6 +17,10 @@ mod mode;
 mod panel;
 #[cfg(windows)]
 mod settings;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod sound;
+#[cfg(windows)]
+mod soundout;
 mod stage;
 mod trial;
 mod web;
@@ -99,6 +105,9 @@ fn main() {
         "--hunter" => trial::hunter(w(1)),
         "--run" => trial::runs(w(1)),
         "--stop" => trial::stops(w(1)),
+        "--sound" => audio::check(w(1)),
+        "--stutter" => trial::stutter(w(1)),
+        "--edge" => trial::edge::run(w(1), w(2), w(3), w(4)),
         "--switch" => trial::switches(),
         "--snap" => trial::snap(w(1)),
         "--turn" => trial::turns(w(1)),

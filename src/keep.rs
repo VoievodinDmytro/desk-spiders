@@ -37,9 +37,9 @@ pub fn sized() {
     }
 }
 /// what is saved, in its order in the file, and what may come back from there
-static KEPT: [(&AtomicI32, fn(i32) -> i32); 15] = [
+static KEPT: [(&AtomicI32, fn(i32) -> i32); 17] = [
     (&KIND, |v| v.clamp(0, 4)),
-    (&MODE, |v| if v <= 0 { ALIVE } else { v.min(ALIVE) }),
+    (&MODE, |v| if v <= 0 { ALIVE } else { v.min(HARP) }),
     (&SIZE, |v| v.clamp(14, 90)),
     (&BACK, |v| v.clamp(0, 4)),
     (&CLICK, |v| v.clamp(0, 1)),
@@ -53,7 +53,14 @@ static KEPT: [(&AtomicI32, fn(i32) -> i32); 15] = [
     (&JERKS, |v| v.clamp(0, 1)),
     (&LANG, kept),
     (&FLIES, |v| v.clamp(0, 1)),
+    (&SOUND, |v| v.clamp(0, 2)),
+    (&LOUD, |v| v.clamp(0, 100)),
 ];
+/// the sound: 0 off, 1 digital, 2 natural; and how loud
+/// the last of the dances of the one on a thread: the modes 21-23
+const HARP: i32 = 23;
+pub static SOUND: AtomicI32 = AtomicI32::new(0);
+pub static LOUD: AtomicI32 = AtomicI32::new(60);
 /// flies come by themselves
 pub static FLIES: AtomicI32 = AtomicI32::new(1);
 /// one was let out from the menu
@@ -121,9 +128,11 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         80..=83 => (&MAY, Bit(i)),
         100..=108 => (&MODE, Or(if i == 8 { 7 } else { 10 + i }, ALIVE)),
         110..=116 => (&OWN, Is(i)),
+        160..=162 => (&MODE, Or(21 + i, ALIVE)),
         120..=122 => (&NOISE, Bit(i)),
         140..=142 => (&NOISE, Web(i)),
         143 => (&NOISE, NoWeb),
+        150..=152 => (&SOUND, Is(i)),
         _ => (&LANG, Is(of_id(id)?)),
     })
 }
@@ -340,12 +349,22 @@ mod tests {
             }
         }
     }
-    /// the file as it is written now has 15 numbers; all of them come back
+    /// a file of 15 numbers says nothing of the sound: it stays off and at its volume
+    #[test]
+    fn a_file_without_the_sound_leaves_it_off() {
+        let read = saved("4 20 90 4 1 2 100 75 15 0 3 1 1 3 1");
+        assert_eq!(read.len(), 15);
+        assert!(read
+            .iter()
+            .all(|(a, _)| !std::ptr::eq(*a, &SOUND) && !std::ptr::eq(*a, &LOUD)));
+        assert_eq!(KEPT[15].0.load(Relaxed), 0);
+    }
+    /// the file as it is written now has 17 numbers; all of them come back
     #[test]
     fn the_settings_of_now_are_read_as_they_were() {
         for values in [
-            [2, 20, 14, 4, 0, 3, 140, 25, 7, 0, 5, 43, 0, 3, 0],
-            [4, 18, 90, 0, 1, 8, 25, 100, 15, 4, 6, 8, 1, 0, 1],
+            [2, 20, 14, 4, 0, 3, 140, 25, 7, 0, 5, 43, 0, 3, 0, 2, 0],
+            [4, 18, 90, 0, 1, 8, 25, 100, 15, 4, 6, 8, 1, 0, 1, 1, 100],
         ] {
             let read = saved(&line(values.into_iter()));
             assert_eq!(read.iter().map(|x| x.1).collect::<Vec<_>>(), values);
@@ -361,8 +380,8 @@ mod tests {
             let (a, how) = setting(id).unwrap();
             let slot = KEPT.iter().position(|k| std::ptr::eq(k.0, a)).unwrap();
             for was in [
-                [0, 20, 42, 4, 1, 0, 100, 100, 15, 0, 0, 1, 1, 0, 1],
-                [4, 4, 90, 0, 0, 8, 25, 25, 0, 4, 6, 47, 0, 3, 0],
+                [0, 20, 42, 4, 1, 0, 100, 100, 15, 0, 0, 1, 1, 0, 1, 0, 60],
+                [4, 4, 90, 0, 0, 8, 25, 25, 0, 4, 6, 47, 0, 3, 0, 2, 0],
             ] {
                 let mut now = was;
                 now[slot] = how.next(was[slot]);
@@ -382,7 +401,12 @@ mod tests {
     /// the sliders: their ends are within what the file gives back
     #[test]
     fn the_ends_of_the_sliders_are_kept() {
-        for (slot, ends) in [(2, [14, 90]), (6, [25, 140]), (7, [25, 100])] {
+        for (slot, ends) in [
+            (2, [14, 90]),
+            (6, [25, 140]),
+            (7, [25, 100]),
+            (16, [0, 100]),
+        ] {
             for v in ends {
                 assert_eq!((KEPT[slot].1)(v), v);
             }
@@ -451,11 +475,11 @@ mod tests {
             ),
             (
                 "9 99 999 9 9 99 999 999 99 9 9 99 9 1 9",
-                &[4, 20, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
+                &[4, 23, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
             ),
             (
                 "-1 0 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 5 5",
-                &[0, 20, 14, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0, 1],
+                &[0, 20, 14, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0, 1, 2],
             ),
             ("1 2", &[1, 2]),
             ("", &[]),
