@@ -9,17 +9,16 @@ type H = *mut c_void;
     fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, r: i32, h: H, rc: *const c_void) -> i32; fn DestroyMenu(m: H) -> i32; fn SetForegroundWindow(h: H) -> i32; fn GetCursorPos(p: *mut P) -> i32; fn GetMessageW(m: *mut M, h: H, a: u32, b: u32) -> i32; fn TranslateMessage(m: *const M) -> i32; fn DispatchMessageW(m: *const M) -> isize;
 }
 #[link(name = "kernel32")] extern "system" { fn GetCurrentThreadId() -> u32; }
-/// ids from FIRST on are settings; below are orders, after which the menu closes
-const FIRST: u32 = 10;
+use crate::menu::is_setting;
 static ROOT: AtomicIsize = AtomicIsize::new(0); static DO: AtomicIsize = AtomicIsize::new(0); static ON: AtomicIsize = AtomicIsize::new(0); static TRY: [AtomicI32; 2] = [AtomicI32::new(-1), AtomicI32::new(-1)];
 /// the open windows of menus of this thread
 unsafe fn open() -> Vec<H> { let c = [35u16, 51, 50, 55, 54, 56, 0]; let me = GetWindowThreadProcessId(DO_WINDOW.load(Relaxed) as H, null_mut()); let mut v = vec![]; let mut h = null_mut(); loop { h = FindWindowExW(null_mut(), h, c.as_ptr(), null()); if h.is_null() { return v; } if GetWindowThreadProcessId(h, null_mut()) == me { v.push(h); } } }
 static DO_WINDOW: AtomicIsize = AtomicIsize::new(0);
-unsafe fn ticks(m: H, on: fn(u32) -> bool) { for i in 0..GetMenuItemCount(m) { let s = GetSubMenu(m, i); if !s.is_null() { ticks(s, on); } else { let id = GetMenuItemID(m, i); if id >= FIRST { CheckMenuItem(m, i as u32, 0x400 | if on(id) { 8 } else { 0 }); } } } }
+unsafe fn ticks(m: H, on: fn(u32) -> bool) { for i in 0..GetMenuItemCount(m) { let s = GetSubMenu(m, i); if !s.is_null() { ticks(s, on); } else { let id = GetMenuItemID(m, i); if is_setting(id) { CheckMenuItem(m, i as u32, 0x400 | if on(id) { 8 } else { 0 }); } } } }
 unsafe extern "system" fn seen(code: i32, w: usize, l: isize) -> isize {
     let m = &*(l as *const M); if code == 2 && m.m == 0x202 {
         let mut p = m.p; if TRY[0].load(Relaxed) >= 0 { p = P { x: TRY[0].load(Relaxed), y: TRY[1].load(Relaxed) }; }
-        for h in open() { let menu = SendMessageW(h, 0x1E1, 0, 0) as H; let i = MenuItemFromPoint(null_mut(), menu, p); if i < 0 || TRY[0].load(Relaxed) < 0 && WindowFromPoint(p) != h { continue; } let id = GetMenuItemID(menu, i); if id == u32::MAX || id < FIRST { continue; }
+        for h in open() { let menu = SendMessageW(h, 0x1E1, 0, 0) as H; let i = MenuItemFromPoint(null_mut(), menu, p); if i < 0 || TRY[0].load(Relaxed) < 0 && WindowFromPoint(p) != h { continue; } let id = GetMenuItemID(menu, i); if id == u32::MAX || !is_setting(id) { continue; }
             let (act, on): (fn(u32), fn(u32) -> bool) = (std::mem::transmute(DO.load(Relaxed)), std::mem::transmute(ON.load(Relaxed))); act(id); ticks(ROOT.load(Relaxed) as H, on); for q in open() { InvalidateRect(q, null(), 0); } return 1; }
     }
     CallNextHookEx(null_mut(), code, w, l)
@@ -27,7 +26,7 @@ unsafe extern "system" fn seen(code: i32, w: usize, l: isize) -> isize {
 /// shows the menu at the mouse; settings are done inside, the answer is an order or 0
 pub unsafe fn show(h: H, menu: H, act: fn(u32), on: fn(u32) -> bool) -> i32 {
     ROOT.store(menu as isize, Relaxed); DO.store(act as usize as isize, Relaxed); ON.store(on as usize as isize, Relaxed); DO_WINDOW.store(h as isize, Relaxed); ticks(menu, on); let hook = SetWindowsHookExW(-1, seen, null_mut(), GetCurrentThreadId());
-    let mut p = P::default(); GetCursorPos(&mut p); SetForegroundWindow(h); let c = TrackPopupMenu(menu, 0x182, p.x, p.y, 0, h, null()); UnhookWindowsHookEx(hook); DestroyMenu(menu); if c as u32 >= FIRST { act(c as u32); 0 } else { c } // by the keyboard a setting comes out here
+    let mut p = P::default(); GetCursorPos(&mut p); SetForegroundWindow(h); let c = TrackPopupMenu(menu, 0x182, p.x, p.y, 0, h, null()); UnhookWindowsHookEx(hook); DestroyMenu(menu); if is_setting(c as u32) { act(c as u32); 0 } else { c } // by the keyboard a setting comes out here
 }
 pub unsafe fn listen() { let mut m: M = std::mem::zeroed(); while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
 /// with no mouse: opens the menu, goes into the submenu number `sub`, clicks two of its settings; tells whether it is still open after each

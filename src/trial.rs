@@ -1,4 +1,3 @@
-// Pictures, films and measurements: everything that needs no desktop, only the video card.
 use crate::{desk::{beast, WHO}, keep::*, lang::LANG, math::*, stage::Stage, sys}; use std::{sync::atomic::Ordering::Relaxed, time::Instant};
 /// a picture into a file, no window: over the desktop it lies on a half light, half dark wall
 pub fn shot(file: &str, over: bool, kind: i32, back: Option<i32>, secs: f32, clicks: &[(f32, f32, f32)]) {

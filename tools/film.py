@@ -3,7 +3,7 @@
 import os, struct, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-LOW = 0x4000 if os.name == 'nt' else 0  # on Windows: below the normal priority
+LOW_PRIORITY = 0x4000 if os.name == 'nt' else 0
 EXE, FF, OUT = sys.argv[1:4]; W, H = 1920, 1080; VW, VH = 1280, 720; FPS = 30
 # title, animal, skin, seed, seconds, corner of the view, events
 SCENES = [
@@ -35,7 +35,7 @@ def cursor(im, t, clicks):
         if 0 <= t - c[0] < .45: r = 6 + (t - c[0]) * 60; q.ellipse([c[1] - r, c[2] - r, c[1] + r, c[2] + r], outline=(255, 170, 90, int(230 * (1 - (t - c[0]) / .45))), width=3)
     p = [(x + u, y + v) for u, v in ARROW]; q.polygon(p, (250, 250, 250, 255), (20, 20, 20, 255))
 def frames(s, base):
-    name, kind, skin, seed, secs, (vx, vy), ev = s; p = subprocess.Popen([EXE, '--film', kind, str(secs), str(skin), str(seed), *ev], stdout=subprocess.PIPE, creationflags=LOW); clicks = [(float(a), float(b) * W, float(c) * H) for a, b, c in (e[1:].split(',') for e in ev if e[0] == 'c')] if name in ('walk', 'thread', 'widow') else []; i = 0
+    name, kind, skin, seed, secs, (vx, vy), ev = s; p = subprocess.Popen([EXE, '--film', kind, str(secs), str(skin), str(seed), *ev], stdout=subprocess.PIPE, creationflags=LOW_PRIORITY); clicks = [(float(a), float(b) * W, float(c) * H) for a, b, c in (e[1:].split(',') for e in ev if e[0] == 'c')] if name in ('walk', 'thread', 'widow') else []; i = 0
     while len(h := p.stdout.read(16)) == 16:
         x, y, a, b = struct.unpack('<4i', h); px = np.frombuffer(p.stdout.read(a * b * 4), 'u1').reshape(b, a, 4)[::-1]; t = i / FPS; i += 1
         if t < SKIP.get(name, 0): continue
@@ -47,10 +47,10 @@ if __name__ == '__main__':
         for s in SCENES:
             if s[0] == sys.argv[4]: f = list(frames(s, base)); n = len(f); print(s[0], n); im = Image.new('RGB', (VW, VH)); [im.paste(f[min(n - 1, int(n * k))].resize((VW // 2, VH // 2), 3), (j % 2 * VW // 2, j // 2 * VH // 2)) for j, k in enumerate((.12, .4, .65, .97))]; im.save(os.path.join(OUT, s[0] + '.png'))
     else:
-        v = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{VW}x{VH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', os.path.join(OUT, 'spiders.mp4')], stdin=subprocess.PIPE, creationflags=LOW)
+        v = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{VW}x{VH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', os.path.join(OUT, 'spiders.mp4')], stdin=subprocess.PIPE, creationflags=LOW_PRIORITY)
         small = []
         for s in SCENES:
             for i, f in enumerate(frames(s, base)):
                 if s[0] in SKIP and i % 2 == 0: small.append(f)  # the dances, letter for letter
                 v.stdin.write((f.resize((VW, VH), 0) if s[0] in SKIP else f).tobytes())
-        v.stdin.close(); v.wait(); g = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{VW // 2}x{VH // 2}', '-r', '15', '-i', '-', '-filter_complex', 'split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', os.path.join(OUT, 'dances.gif')], stdin=subprocess.PIPE, creationflags=LOW); [g.stdin.write(f.tobytes()) for f in small]; g.stdin.close(); g.wait()
+        v.stdin.close(); v.wait(); g = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{VW // 2}x{VH // 2}', '-r', '15', '-i', '-', '-filter_complex', 'split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', os.path.join(OUT, 'dances.gif')], stdin=subprocess.PIPE, creationflags=LOW_PRIORITY); [g.stdin.write(f.tobytes()) for f in small]; g.stdin.close(); g.wait()

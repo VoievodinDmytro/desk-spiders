@@ -1,8 +1,8 @@
-// The life over the desktop: one loop for every system. What the system itself has to do is in win.rs or mac.rs, here it is called sys.
 use crate::{beast::*, keep::*, math::*, stage::Stage, sys}; use std::{sync::atomic::Ordering::Relaxed, time::Instant};
 pub fn seed() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) }
 pub type Place = (i32, i32, i32, i32);
-/// the brightness of 16 x 16 points, blue first
+pub fn letters(cw: i32, steps: i32) -> i32 { (cw + steps).clamp(4, 8) }
+pub fn too_small(w: i32, h: i32) -> bool { w < 64 || h < 64 }
 pub fn glow(d: &[u8]) -> [u8; 256] { std::array::from_fn(|k| (0.114 * d[k * 4] as f32 + 0.587 * d[k * 4 + 1] as f32 + 0.299 * d[k * 4 + 2] as f32) as u8) }
 /// points covered by the animal (and their neighbours, it may have moved) take the light of the free ones next to them
 fn around_me(raw: &[u8; 256], me: &[bool]) -> [u8; 256] {
@@ -16,7 +16,6 @@ fn around_me(raw: &[u8; 256], me: &[bool]) -> [u8; 256] {
 fn watch(wall: &std::sync::Mutex<Wall>, tell: bool) {
     let eye = sys::Eye::new(); loop { let (want, calm, me) = { let w = wall.lock().unwrap(); (w.want, w.calm, w.me.clone()) };
         if let (Some(at), 256) = (want, me.len()) { if let Some(light) = eye.look(at).and_then(|raw| light(&raw, &me)) { if tell { sys::say(&format!("light behind {light:.2}")); } wall.lock().unwrap().seen = Some(light); } } std::thread::sleep(std::time::Duration::from_millis(if calm { 1200 } else { 350 })); } }
-/// the mean light under the animal, 0..1; nothing if it covers no point
 fn light(raw: &[u8; 256], me: &[bool]) -> Option<f32> { let l = around_me(raw, me); let (sum, n) = (0..256).filter(|i| me[*i]).fold((0f32, 0f32), |a, i| (a.0 + l[i] as f32, a.1 + 1.)); if n > 0. { Some(sum / n / 255.) } else { None } }
 pub const WHO: [&str; 5] = ["Тарантул", "Чёрная вдова: бегает", "Чёрная вдова: висит на нитке", "Сенокосец", "Скакун"];
 pub fn beast(kind: i32, seed: u64) -> Box<dyn Animal> { if kind == 2 { Box::new(crate::widow::Widow::new(seed)) } else { let mut b = Beast::new(match kind { 1 => widow(), 3 => harvestman(), 4 => jumper(), _ => tarantula() }, V(0., 0., 0.), -1.1, seed); b.hurry = 1.; Box::new(b) } }
@@ -52,5 +51,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) { unsafe {
 #[cfg(test)] mod tests { use super::*;
     #[test] fn brightness_of_a_point() { let mut d = [0u8; 1024]; d[4..8].copy_from_slice(&[255; 4]); d[8] = 255; d[13] = 255; d[18] = 255; let l = glow(&d); assert_eq!(l[..5], [0, 255, 29, 149, 76]); }
     #[test] fn the_animal_does_not_count_its_own_light() { let mut raw = [200u8; 256]; let mut me = vec![false; 256]; for y in 6..10 { for x in 6..10 { raw[y * 16 + x] = 10; me[y * 16 + x] = true; } } assert!((light(&raw, &me).unwrap() - 200. / 255.).abs() < 0.01); }
+    #[test] fn letters_have_a_smallest_and_a_biggest_size() { for (cw, steps, now) in [(5, 0, 5), (5, 1, 6), (5, -1, 4), (4, -1, 4), (8, 1, 8), (5, 9, 8)] { assert_eq!(letters(cw, steps), now, "{cw} {steps}"); } }
+    #[test] fn a_window_too_small_to_draw() { for (w, h, small) in [(63, 500, true), (500, 63, true), (64, 64, false)] { assert_eq!(too_small(w, h), small, "{w} {h}"); } }
     #[test] fn no_points_no_light() { assert_eq!(light(&[9; 256], &vec![false; 256]), None); }
 }

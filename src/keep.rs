@@ -1,4 +1,3 @@
-// What was chosen in the menu, and where it is kept till the next time. The same for every system.
 use crate::lang::LANG; use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 pub static KIND: AtomicI32 = AtomicI32::new(0); pub static SKIN: AtomicI32 = AtomicI32::new(0); pub static MAY: AtomicI32 = AtomicI32::new(15); pub static BENT: AtomicI32 = AtomicI32::new(0); pub static LIGHT: AtomicI32 = AtomicI32::new(100); pub static CLEAR: AtomicI32 = AtomicI32::new(100); pub static MODE: AtomicI32 = AtomicI32::new(20); pub static SIZE: AtomicI32 = AtomicI32::new(62); pub static BACK: AtomicI32 = AtomicI32::new(4); pub static CLICK: AtomicI32 = AtomicI32::new(1); pub static HIDE: AtomicI32 = AtomicI32::new(0); pub static QUIT: AtomicI32 = AtomicI32::new(0);
 /// what it is at heart: 1 a real spider, 0 a cartoon

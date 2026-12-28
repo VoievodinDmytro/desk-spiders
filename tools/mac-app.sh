@@ -1,6 +1,4 @@
 #!/bin/sh
-# Makes desk-spiders.app in the folder of the build: no terminal and no place in the Dock, only an icon in the menu bar.
-# It is signed only for this Mac; after every new build macOS asks for the leave to see the screen anew.
 set -e
 cd "$(dirname "$0")/.."
 cargo build --release

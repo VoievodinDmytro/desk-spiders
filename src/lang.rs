@@ -2,9 +2,9 @@
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 /// chosen in the menu: 0 as in the system, 1 Russian, 2 Ukrainian, 3 English
 pub static LANG: AtomicI32 = AtomicI32::new(0);
-#[cfg(windows)] fn system() -> i32 { #[link(name = "kernel32")] extern "system" { fn GetUserDefaultUILanguage() -> u16; } match unsafe { GetUserDefaultUILanguage() } & 0x3FF { 0x19 | 0x23 => 1, 0x22 => 2, _ => 3 } }
+#[cfg(windows)] fn system() -> i32 { #[link(name = "kernel32")] extern "system" { fn GetUserDefaultUILanguage() -> u16; } by_id(unsafe { GetUserDefaultUILanguage() }) }
+#[cfg(any(windows, test))] fn by_id(id: u16) -> i32 { match id & 0x3FF { 0x19 | 0x23 => 1, 0x22 => 2, _ => 3 } }
 #[cfg(target_os = "macos")] fn system() -> i32 { static ONCE: std::sync::OnceLock<i32> = std::sync::OnceLock::new(); *ONCE.get_or_init(|| by_tag(&crate::mac::tongue())) }
-/// from a tag like uk-UA; a Belarusian gets Russian, as on Windows
 #[cfg(any(target_os = "macos", test))] fn by_tag(tag: &str) -> i32 { match tag.split(['-', '_']).next().unwrap_or("") { "ru" | "be" => 1, "uk" => 2, _ => 3 } }
 const WORDS: &[(&str, &str)] = &[
     ("Кто", "Who"), ("Тарантул", "Tarantula"), ("Чёрная вдова: бегает", "Black widow: runs about"), ("Чёрная вдова: висит на нитке", "Black widow: hangs on her thread"), ("Сенокосец", "Harvestman"),
@@ -49,5 +49,6 @@ pub fn english(s: &str) -> Option<&'static str> { WORDS.iter().find(|w| w.0 == s
         fn words(m: &[Item], all: &mut Vec<&'static str>) { for i in m { match i { Item::Set(_, s) | Item::Order(_, s, _) | Item::Head(s) => all.push(s), Item::More(s, m) => { all.push(s); words(m, all); } Item::Said(_) | Item::Line => {} } } }
         let mut all = vec!["Паук", "Как в Windows", "Как в macOS"]; words(&tree(), &mut all); assert!(all.len() > 70);
         for s in all.into_iter().chain(crate::mode::NAMES).chain(crate::mind::WANTS).chain(crate::mode::BENT) { assert!(english(s).is_some() && ukrainian(s).is_some(), "{s}"); } }
+    #[test] fn the_language_of_windows() { for (id, l) in [(0x0422, 2), (0x0419, 1), (0x0423, 1), (0x0409, 3), (0x0407, 3)] { assert_eq!(by_id(id), l, "{id:#x}"); } }
     #[test] fn the_language_of_the_system() { for (tag, l) in [("uk-UA", 2), ("uk", 2), ("ru_RU", 1), ("be-BY", 1), ("en-US", 3), ("de", 3), ("", 3)] { assert_eq!(by_tag(tag), l, "{tag}"); } }
 }

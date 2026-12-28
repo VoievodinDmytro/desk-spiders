@@ -40,7 +40,7 @@ Rust 1.89 or later, no dependencies, only OpenGL 3.3 and the API of the system:
 cargo build --release
 ```
 
-On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and puts it into `target/desk-spiders.app`.
+On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and puts it into `target/desk-spiders.app`. It is signed only for this Mac, so after a new build macOS may ask for the leave to see the screen again.
 
 What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else is common.
 
