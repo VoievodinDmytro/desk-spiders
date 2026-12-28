@@ -1,7 +1,7 @@
 use crate::panel::{self, Does, Pen, Press};
 use crate::{
     beast::Animal,
-    desk::{beast, told, WHO},
+    desk::{beast, stage_for, told, WHO},
     gl::Gl,
     keep::*,
     lang::{LANG, LANGS},
@@ -2294,6 +2294,455 @@ pub fn hunter(file: &str) {
     }
 }
 
+/// how the limbs move in three minutes of ordinary life: time standing, moving slowly, moving fast (units of the body a second), how long one movement of a tip lasts,
+/// and in which occupations the slow movement happens. With a .bmp: twelve pictures in a row of a washing one (SKIND, SFROM seconds, SSTEP frames, ZOOM).
+/// TRACE=file: the place of the tips of the washing part, frame by frame, of the kind SKIND
+pub fn snap(file: &str) {
+    let g = sys::card();
+    let dt = 1. / 60.;
+    let whole = (1920, 1080);
+    use crate::fly::Does;
+    let env = |n: &str, d: f32| {
+        std::env::var(n)
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(d)
+    };
+    /* under the first a tip seems to stand (5 px a second, less than the breath gives); over the second it is a stroke: a real swing crosses its way in about a tenth of a second */
+    const STILL: f32 = 0.08;
+    const FAST: f32 = 1.5;
+    if file.ends_with(".bmp") {
+        let kind = env("SKIND", 0.) as i32;
+        let (n, cols) = (env("ZOOM", 400.) as usize, 4usize);
+        let (w, h) = (n * cols, n * 3);
+        let mut all = vec![128u8; w * h * 3];
+        let (from, every) = ((env("SFROM", 2.) * 60.) as usize, env("SSTEP", 4.) as usize);
+        let mut b = beast(kind, 12);
+        b.jerky(true);
+        b.stay(true);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        for _ in 0..90 {
+            b.neat();
+            b.stay(true);
+            s.step(&mut *b, dt, None);
+        }
+        s.behind(0.9);
+        let at = s.pixel(s.world_of(&*b));
+        b.wash();
+        let mut k = 0;
+        for i in 0..from + 12 * every {
+            b.stay(true);
+            s.step(&mut *b, dt, None);
+            if i >= from && (i - from) % every == 0 {
+                s.draw(&*b, 4, (0, 0), None);
+                let (a, tl) = s.sheet();
+                let px = s.pixels();
+                let (x0, y0) = (
+                    at.0 as i32 - n as i32 / 2 - s.cell0.0 * s.cw,
+                    at.1 as i32 - n as i32 / 2 - s.cell0.1 * s.cw * 2
+                        + if b.hangs() { 60 } else { 0 },
+                );
+                let (col, row) = (k % cols, k / cols);
+                for y in 0..n {
+                    for x in 0..n {
+                        let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                        let mut c = [240f32; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < tl {
+                            let o = (((tl - 1 - sy) * a + sx) * 4) as usize;
+                            for j in 0..3 {
+                                c[j] = px[o + j] as f32 + 240. * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        if x < 2 || y < 2 {
+                            c = [128.; 3];
+                        }
+                        let z = ((h - 1 - (y + row * n)) * w + x + col * n) * 3;
+                        for j in 0..3 {
+                            all[z + j] = c[j].min(255.) as u8;
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        crate::fly::bmp(file, w, h, &all);
+        return;
+    }
+    let mut trace = String::new();
+    let tracing = std::env::var("TRACE").ok();
+    for kind in std::env::var("SKIND")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .map_or(vec![0, 1, 2, 3, 4], |k| vec![k])
+    {
+        let mut b = beast(kind, 5);
+        b.jerky(true);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        let mut mind = crate::mind::Mind::new(77);
+        mind.real = true;
+        let q = crate::web::Web::new(5, (1920, 1080), (false, false), 1080., true);
+        for i in 0..900 {
+            b.neat();
+            if kind == 2 {
+                b.nest(q.area(&s));
+            }
+            s.step(
+                &mut *b,
+                dt,
+                if i == 1 && kind == 2 {
+                    Some((230., 190.))
+                } else {
+                    None
+                },
+            );
+        }
+        /* eight legs, two palps, the carapace, the abdomen */
+        let points = |b: &dyn Animal| -> Vec<V> {
+            let l = b.limbs();
+            let base = &b.balls()[if b.hangs() { 1 } else { 0 }];
+            let tail = &b.balls()[if b.hangs() { 0 } else { 1 }];
+            let m = base.m;
+            let local = |p: V| {
+                let d = p - base.at;
+                V(d.dot(m[0]), d.dot(m[1]), d.dot(m[2]))
+            };
+            let mut r: Vec<V> = (0..8).map(|k| l[k * 5 + 4].b).collect();
+            if b.hangs() {
+                r.push(local(l[41].b));
+                r.push(local(l[44].b));
+            } else {
+                r.push(local(l[42].b));
+                r.push(local(l[47].b));
+            }
+            r.push(base.at);
+            r.push(local(tail.at));
+            r
+        };
+        let mut old = points(&*b);
+        let mut fly: Option<crate::fly::Fly> = None;
+        let mut flies = 0;
+        let mut time = [[0f32; 3]; 3];
+        let mut run = [0usize; 10];
+        let mut lengths: Vec<f32> = vec![];
+        let mut palp_len: Vec<f32> = vec![];
+        let mut doing: std::collections::HashMap<String, (f32, f32)> = Default::default();
+        let mut top = 0f32;
+        let mut each = [0f32; 10];
+        /* steps: how far a foot goes over the floor in one stroke, and how fast the body went in the half second round it */
+        let mut from: [Option<V>; 8] = [None; 8];
+        let mut path = std::collections::VecDeque::from([0f32; 30]);
+        let mut steps: Vec<(String, f32, f32)> = vec![];
+        let mut slow_time: std::collections::HashMap<String, f32> = Default::default();
+        for i in 0..180 * 60 {
+            let t = i as f32 * dt;
+            let mut go = None;
+            let mut busy = false;
+            let mut phase = "";
+            if t >= 70. && t < 130. {
+                if fly.as_ref().map_or(true, |f| f.does == Does::Gone) && flies < 4 {
+                    fly = Some(crate::fly::Fly::new(flies * 7919 + 3, whole, true));
+                    flies += 1;
+                }
+            } else if t >= 130. {
+                fly = None;
+            }
+            s.camera();
+            let me = s.pixel(s.world_of(&*b));
+            if let Some(f) = fly.as_mut() {
+                if f.does != Does::Gone {
+                    f.step(whole, me, s.unit, (-999., -999.), None, dt);
+                    let (on, to) = f.hunt(
+                        &mut *b,
+                        &s,
+                        crate::mind::sight(kind as usize),
+                        kind == 4,
+                        dt,
+                    );
+                    busy = on;
+                    go = to;
+                    phase = if b.lunging() {
+                        "strike"
+                    } else if f.does == Does::Held {
+                        "eating"
+                    } else if f.does == Does::Air {
+                        "watching one on the wing"
+                    } else {
+                        "stalking and aiming"
+                    };
+                }
+            }
+            if t < 70. || t >= 70. && t < 130. && !busy {
+                let near = (t / 9.) as i32 % 3 == 1;
+                let mouse = if near {
+                    (me.0 + 260. + 90. * (t * 1.7).sin(), me.1 - 120.)
+                } else {
+                    (-999., -999.)
+                };
+                if near {
+                    b.look(s.world(mouse.0, mouse.1));
+                }
+                let click = [
+                    (12., (1500., 300.)),
+                    (30., (400., 760.)),
+                    (52., (1300., 800.)),
+                ]
+                .iter()
+                .find(|c| (t - c.0).abs() < 0.008)
+                .map(|c| c.1);
+                mind.busy = false;
+                let c = mind.step(
+                    kind as usize,
+                    15,
+                    0,
+                    &mut *b,
+                    &mut s,
+                    mouse,
+                    whole,
+                    click,
+                    dt,
+                );
+                if go.is_none() {
+                    go = c;
+                }
+            }
+            if t >= 130. {
+                b.stay(true);
+                b.fear(None);
+                b.sleep(false);
+                if (t - 130.).abs() < 0.008 {
+                    b.wash();
+                }
+                if (t - 150.).abs() < 0.008 {
+                    b.neat();
+                    b.habit();
+                }
+                if t >= 148. && t < 160. {
+                    b.neat();
+                }
+                if (t - 161.).abs() < 0.008 || (t - 171.).abs() < 0.008 {
+                    go = Some(me);
+                }
+                if (t - 176.).abs() < 0.008 {
+                    b.wash();
+                }
+            }
+            if kind == 2 {
+                b.nest(q.area(&s));
+            }
+            s.step(&mut *b, dt, go);
+            let now = points(&*b);
+            let state = b.state();
+            let act = state
+                .strip_prefix("act ")
+                .and_then(|x| x.split(' ').next())
+                .and_then(|x| x.parse::<i32>().ok())
+                .unwrap_or(-1);
+            let label = if busy {
+                format!("hunt: {phase}")
+            } else if b.washes() || act >= 0 {
+                if act < 0 {
+                    "washing".into()
+                } else if act == 9 {
+                    "washing: face with palps".into()
+                } else if act == 8 {
+                    "washing: hind pair".into()
+                } else {
+                    "washing: a leg through the mouth".into()
+                }
+            } else if b.habits() {
+                "habit".into()
+            } else {
+                let m = b.mood();
+                let m = m.split(' ').next().unwrap().to_string();
+                if m == "Rest" && mind.how() != 4 && t < 130. {
+                    format!("mode {}", mind.how())
+                } else {
+                    m
+                }
+            };
+            for k in 0..12 {
+                let v = (now[k] - old[k]).len() / dt;
+                let group = if k < 8 {
+                    0
+                } else if k < 10 {
+                    1
+                } else {
+                    2
+                };
+                let c = if v < STILL {
+                    0
+                } else if v < FAST {
+                    1
+                } else {
+                    2
+                };
+                time[group][c] += 1.;
+                if k < 10 {
+                    if c == 1 {
+                        each[k] += dt;
+                    }
+                    top = top.max((now[k] - old[k]).len());
+                    let e = doing.entry(label.clone()).or_default();
+                    e.0 += dt * (c == 1) as i32 as f32;
+                    e.1 += dt;
+                    if c > 0 {
+                        run[k] += 1;
+                    } else if run[k] > 0 {
+                        if k < 8 {
+                            lengths.push(run[k] as f32 * dt);
+                        } else {
+                            palp_len.push(run[k] as f32 * dt);
+                        }
+                        run[k] = 0;
+                    }
+                }
+            }
+            path.pop_front();
+            path.push_back((now[10] - old[10]).flat().len());
+            let pace = path.iter().sum::<f32>() * 2.;
+            if kind != 2
+                && !label.starts_with("washing")
+                && label != "habit"
+                && label != "Threat"
+                && b.lift() == 0.
+                && !b.lunging()
+            {
+                let at = if pace < 0.05 {
+                    format!("{label}, on the spot")
+                } else {
+                    label.clone()
+                };
+                if pace < 1.5 {
+                    *slow_time.entry(at.clone()).or_default() += dt;
+                }
+                for k in 0..8 {
+                    if kind == 3 && k / 2 == 1 {
+                        continue;
+                    }
+                    let moving = (now[k] - old[k]).flat().len() > 0.006
+                        && (now[k].2 > 0.07 || old[k].2 > 0.07);
+                    if now[k].2 > 0.52 {
+                        from[k] = None;
+                    } else if moving {
+                        from[k].get_or_insert(old[k]);
+                    } else if let Some(a) = from[k].take() {
+                        let l = (now[k] - a).flat().len();
+                        if l > 0.04 && now[k].2 < 0.52 && a.2 < 0.52
+                        /* higher is a gesture, not a step */
+                        {
+                            steps.push((at.clone(), l, pace));
+                        }
+                    }
+                }
+            } else {
+                from = [None; 8];
+            }
+            old = now;
+            if tracing.is_some() && env("SKIND", 0.) as i32 == kind && t >= 130. && t < 140. {
+                let p = points(&*b);
+                trace += &format!("{t:.4}");
+                for k in 0..10 {
+                    trace += &format!(" {} {} {}", p[k].0, p[k].1, p[k].2);
+                }
+                trace.push('\n');
+            }
+        }
+        if std::env::var("EACH").is_ok() {
+            println!("  slow, by legs and palps, s: {each:.1?}");
+        }
+        if kind != 2 {
+            let mut usual: Vec<f32> = steps.iter().filter(|x| x.2 > 1.5).map(|x| x.1).collect();
+            usual.sort_by(|a, b| a.total_cmp(b));
+            let u = usual.get(usual.len() / 2).copied().unwrap_or(1.);
+            let say = |of: Vec<f32>, secs: f32| {
+                let mut r: Vec<f32> = of.iter().map(|l| l / u).collect();
+                r.sort_by(|a, b| a.total_cmp(b));
+                if r.is_empty() {
+                    return "—".into();
+                }
+                format!(
+                    "step {:.2}, short (<0.6) {:.0}%, {:.1} steps/s a leg ({} steps in {:.0} s)",
+                    r[r.len() / 2],
+                    100. * r.iter().filter(|x| **x < 0.6).count() as f32 / r.len() as f32,
+                    r.len() as f32 / secs.max(0.1) / if kind == 3 { 6. } else { 8. },
+                    r.len(),
+                    secs
+                )
+            };
+            for what in ["hunt: watching", "hunt: stalking"] {
+                let secs: f32 = slow_time
+                    .iter()
+                    .filter(|x| x.0.starts_with(what))
+                    .map(|x| *x.1)
+                    .sum();
+                println!(
+                    "    TOTAL {what}: {}",
+                    say(
+                        steps
+                            .iter()
+                            .filter(|x| x.2 < 1.5 && x.1 > 0. && x.0.starts_with(what))
+                            .map(|x| x.1)
+                            .collect(),
+                        secs
+                    )
+                );
+            }
+            let mut names: Vec<_> = slow_time.iter().map(|(n, t)| (n.clone(), *t)).collect();
+            names.sort_by(|a, b| b.1.total_cmp(&a.1));
+            println!(
+                "  with the body < 1.5 units/s (usual step {u:.2}): in all {}",
+                say(
+                    steps.iter().filter(|x| x.2 < 1.5).map(|x| x.1).collect(),
+                    slow_time.values().sum()
+                )
+            );
+            for (n, secs) in names.iter().take(9) {
+                println!(
+                    "    {n}: {}",
+                    say(
+                        steps
+                            .iter()
+                            .filter(|x| x.2 < 1.5 && x.0 == *n)
+                            .map(|x| x.1)
+                            .collect(),
+                        *secs
+                    )
+                );
+            }
+        }
+        let pct = |x: [f32; 3]| {
+            let all = x[0] + x[1] + x[2];
+            format!(
+                "{:.0}/{:.1}/{:.1}",
+                100. * x[0] / all,
+                100. * x[1] / all,
+                100. * x[2] / all
+            )
+        };
+        let q = |v: &mut Vec<f32>| {
+            v.sort_by(|a, b| a.total_cmp(b));
+            if v.is_empty() {
+                "—".into()
+            } else {
+                format!(
+                    "{:.2}/{:.2} s ({} times)",
+                    v[v.len() / 2],
+                    v[v.len() * 9 / 10],
+                    v.len()
+                )
+            }
+        };
+        let mut d: Vec<_> = doing.into_iter().collect();
+        d.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+        println!("{}: stands/slow/fast %: legs {}, palps {}, body {}; a movement of a leg median/90% {}; of a palp {}; a tip per frame up to {top:.2}\n  slow by occupation (s, share of its time): {}", WHO[kind as usize], pct(time[0]), pct(time[1]), pct(time[2]), q(&mut lengths), q(&mut palp_len), d.iter().take(8).map(|(n, (slow, all))| format!("{n} {slow:.1} ({:.0}%)", 100. * slow / all)).collect::<Vec<_>>().join("; "));
+    }
+    if let Some(f) = tracing {
+        let _ = std::fs::write(f, trace);
+    }
+}
+
 /// a turn where it stands, led as the hunt leads it: how far a foot goes in a frame, standing and carried, how long it takes, how few legs are on the floor, legs that cross.
 /// With a .bmp: twelve pictures of a turn of 135 degrees. TKIND, TCART=1, TSTEP frames between pictures, TANG degrees, ZOOM
 pub fn turns(file: &str) {
@@ -2766,6 +3215,7 @@ pub fn faces(file: &str) {
 pub fn panels(file: &str, kind: i32) {
     TRIAL.store(true, Relaxed);
     KIND.store(kind, Relaxed);
+    sized();
     if let Some(l) = told("TONGUE") {
         LANG.store(l, Relaxed);
     }
@@ -2800,6 +3250,7 @@ pub fn panels(file: &str, kind: i32) {
     let slides = [&SIZE, &LIGHT, &CLEAR];
     for (page, spots) in drawn.iter().enumerate() {
         KIND.store(kind, Relaxed);
+        sized();
         for (i, a) in spots.iter().enumerate() {
             if a.r.r > w || a.r.b > h || a.r.l < 0 {
                 bad.push(format!("page {page}: {:?} goes over the edge", a.does));
@@ -2836,7 +3287,9 @@ pub fn panels(file: &str, kind: i32) {
                     let moved = values()
                         .iter()
                         .zip(before)
-                        .filter(|(a, b)| **a != *b)
+                        .enumerate()
+                        // another kind brings its own size with it: the third number of the file
+                        .filter(|(i, (a, b))| **a != *b && !(*i == 2 && matches!(id, 40..=44)))
                         .count();
                     if moved > 1 {
                         bad.push(format!("{id} changed {moved} settings"));
@@ -2932,4 +3385,122 @@ mod tests {
         g.handed(&px, (2, 3), Some((0, 0, 1, 1)), true);
         assert_eq!(g.wrong, 1);
     }
+}
+
+/// the kinds in turn, ten rounds, as the menu switches them: one stage for all. The memory must not grow, a picture after
+/// coming back must be the first one byte for byte, OpenGL must have nothing to complain of; how long a switch takes
+pub fn switches() {
+    let g = sys::card();
+    let dt = 1. / 60.;
+    let errors = |g: &Gl| {
+        let mut n = 0;
+        while unsafe { (g.GetError)() } != 0 {
+            n += 1;
+        }
+        n
+    };
+    // thirty frames of the same life on whatever stage it is given
+    let live = |s: &mut Stage, b: &mut dyn Animal| {
+        s.size(WHOLE.0, WHOLE.1, 4, 62.);
+        for _ in 0..30 {
+            s.step(b, dt, None);
+            s.draw(b, 4, (0, 0), None);
+        }
+        s.pixels()
+    };
+    let mut stage = None;
+    let mut first: Vec<Vec<u8>> = vec![];
+    let (mut wrong, mut bad, mut fresh, mut back) = (0, 0, vec![], vec![]);
+    for round in 0..=10 {
+        for kind in 0..5 {
+            let mut b = beast(kind, 5);
+            let from = Instant::now();
+            let s = stage_for(&mut stage, &g, kind, &*b);
+            let b_: &mut dyn Animal = &mut *b;
+            s.size(WHOLE.0, WHOLE.1, 4, 62.);
+            s.step(b_, 0., None); // no time passes: the pictures must stay comparable
+            let made = from.elapsed().as_secs_f32() * 1000.;
+            let mut b = beast(kind, 5);
+            s.day = -1.;
+            let p = live(s, &mut *b);
+            bad += errors(&g);
+            if round == 0 {
+                first.push(p);
+                fresh.push(made);
+            } else {
+                wrong += (p != first[kind as usize]) as i32;
+                back.push(made);
+            }
+        }
+        println!("round {round}: private {:.1} MB", sys::held() / 1048576.);
+    }
+    // as it was before: a stage for every kind is kept, and a switch is a new size only
+    let mut kept: Vec<Stage> = (0..5)
+        .map(|k| Stage::new(g.clone(), &*beast(k, 5), 2))
+        .collect();
+    let mut old = vec![];
+    for _ in 0..3 {
+        for s in &mut kept {
+            let b = beast(0, 5);
+            let from = Instant::now();
+            s.size(WHOLE.0, WHOLE.1, 4, 62.);
+            s.step(&mut *{ b }, dt, None);
+            old.push(from.elapsed().as_secs_f32() * 1000.);
+        }
+    }
+    let ms = |v: &mut Vec<f32>| {
+        v.sort_by(|a, b| a.total_cmp(b));
+        format!("median {:.1}, most {:.1}", v[v.len() / 2], v[v.len() - 1])
+    };
+    println!("first time, ms: {}", ms(&mut fresh));
+    println!("back to a kind, ms: {} (one stage, new fur)", ms(&mut back));
+    println!("a kept stage, size only, ms: {}", ms(&mut old));
+    println!("pictures not equal to the first: {wrong} of 50, OpenGL errors: {bad}");
+    // a stage that is freed for good gives everything back, and what is made after it is not confused by it
+    drop(kept);
+    drop(stage.take());
+    let (mut wrong, mut held) = (0, vec![]);
+    for i in 0..30 {
+        let kind = i % 5;
+        let mut b = beast(kind, 5);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        wrong += (live(&mut s, &mut *b) != first[kind as usize]) as i32;
+        drop(s);
+        if i % 10 == 9 {
+            held.push(sys::held() / 1048576.);
+        }
+    }
+    println!("stages made and freed, private MB after 10, 20, 30: {held:.1?}, pictures not equal: {wrong} of 30");
+    // one animal goes on living while another kind is chosen and it is chosen again; beside it its twin gets a new stage at that moment
+    for kind in 0..5 {
+        let (mut a, mut b) = (beast(kind, 7), beast(kind, 7));
+        let (mut one, mut two) = (Stage::new(g.clone(), &*a, 2), None);
+        let size = |s: &mut Stage| s.size(WHOLE.0, WHOLE.1, 4, 62.);
+        size(&mut one);
+        size(stage_for(&mut two, &g, kind, &*b));
+        let mut differ = vec![];
+        for i in 0..240 {
+            if i == 120 {
+                let other = (kind + 1) % 5;
+                size(stage_for(&mut two, &g, other, &*beast(other, 5)));
+                size(stage_for(&mut two, &g, kind, &*b));
+                one = Stage::new(g.clone(), &*a, 2);
+                size(&mut one);
+            }
+            let s = stage_for(&mut two, &g, kind, &*b);
+            one.step(&mut *a, dt, None);
+            one.draw(&*a, 4, (0, 0), None);
+            s.step(&mut *b, dt, None);
+            s.draw(&*b, 4, (0, 0), None);
+            if [119, 120, 150, 239].contains(&i) {
+                let (x, y) = (one.pixels(), s.pixels());
+                differ.push(x.iter().zip(&y).filter(|p| p.0 != p.1).count());
+            }
+        }
+        println!(
+            "{}: bytes unlike a new stage, before / at once / 0.5 s / 2 s after: {differ:?}",
+            WHO[kind as usize]
+        );
+    }
+    println!("OpenGL errors: {}", errors(&g));
 }

@@ -99,6 +99,8 @@ fn main() {
         "--hunter" => trial::hunter(w(1)),
         "--run" => trial::runs(w(1)),
         "--stop" => trial::stops(w(1)),
+        "--switch" => trial::switches(),
+        "--snap" => trial::snap(w(1)),
         "--turn" => trial::turns(w(1)),
         "--rimjump" => trial::rimjumps(),
         "--debut" => trial::debut(w(1)),

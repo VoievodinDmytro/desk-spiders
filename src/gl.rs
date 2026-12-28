@@ -16,6 +16,7 @@ gl! {
     CreateShader(U) -> U; ShaderSource(U, I, *const *const c_char, *const I); CompileShader(U); GetShaderiv(U, U, *mut I); GetShaderInfoLog(U, I, *mut I, *mut c_char); CreateProgram() -> U; AttachShader(U, U); LinkProgram(U); GetProgramiv(U, U, *mut I); GetProgramInfoLog(U, I, *mut I, *mut c_char); UseProgram(U); GetUniformLocation(U, *const c_char) -> I; GetAttribLocation(U, *const c_char) -> I;
     Uniform1i(I, I); Uniform2i(I, I, I); Uniform1f(I, F); Uniform2f(I, F, F); Uniform3f(I, F, F, F); Uniform4f(I, F, F, F, F); Uniform3fv(I, I, *const F); Uniform4fv(I, I, *const F); UniformMatrix3fv(I, I, u8, *const F);
     GenVertexArrays(I, *mut U); BindVertexArray(U); GenBuffers(I, *mut U); BindBuffer(U, U); BufferData(U, isize, P, U); EnableVertexAttribArray(U); VertexAttribPointer(U, I, U, u8, I, P); VertexAttribDivisor(U, U); DrawArrays(U, I, I); MapBuffer(U, U) -> *const u8; UnmapBuffer(U) -> u8; DrawArraysInstanced(U, I, I, I);
+    DeleteProgram(U); DeleteShader(U); DeleteBuffers(I, *const U); DeleteVertexArrays(I, *const U); GetError() -> U;
     Viewport(I, I, I, I); Clear(U); ClearColor(F, F, F, F); Enable(U); Disable(U);
 }
 impl Gl {
@@ -68,6 +69,8 @@ impl Gl {
                     panic!("{name}: {}", String::from_utf8_lossy(&log));
                 }
                 (self.AttachShader)(p, h);
+                // only marked: it goes together with the program
+                (self.DeleteShader)(h);
             }
             (self.LinkProgram)(p);
             (self.GetProgramiv)(p, 0x8B82, &mut ok);
@@ -114,9 +117,13 @@ impl Gl {
             );
         }
     }
+    /// the driver gives the number of a deleted program to the next one, so what was asked about it goes too
+    pub fn drop_program(&self, p: &Prog) {
+        unsafe { (self.DeleteProgram)(p.0) }
+        KNOWN.with(|m| m.borrow_mut().retain(|k, _| k.0 != p.0));
+    }
     /// asked dozens of times in every picture, so the driver is asked only once
     pub fn at(&self, p: &Prog, n: &'static str) -> i32 {
-        thread_local! { static KNOWN: std::cell::RefCell<std::collections::HashMap<(u32, *const u8, usize), i32>> = Default::default(); }
         KNOWN.with(|m| {
             *m.borrow_mut()
                 .entry((p.0, n.as_ptr(), n.len()))
@@ -128,3 +135,5 @@ impl Gl {
     }
 }
 pub struct Prog(pub u32);
+type Places = std::collections::HashMap<(u32, *const u8, usize), i32>;
+thread_local! { static KNOWN: std::cell::RefCell<Places> = Default::default(); }

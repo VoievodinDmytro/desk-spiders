@@ -67,6 +67,8 @@ fn far(a: P, b: P) -> f32 {
 /// how a hunter looks at something: it lets a moment pass, turns there in one snap, stands like a stone and snaps again when the thing has moved off far enough
 #[derive(Default)]
 pub struct Gaze {
+    /** watching one on the wing */
+    calm: bool,
     at: f32,
     set: bool,
     wait: f32,
@@ -79,6 +81,7 @@ impl Gaze {
         let a = to.1.atan2(to.0);
         if !self.set {
             *self = Gaze {
+                calm: self.calm,
                 at: b.face(),
                 set: true,
                 wait: delay,
@@ -90,10 +93,24 @@ impl Gaze {
         self.hold -= dt;
         if self.wait <= 0.
             && (noticing
-                || self.hold <= 0. && around(a - self.at).abs() > if real { 0.24 } else { 0.17 })
+                || self.hold <= 0.
+                    && around(a - self.at).abs()
+                        > if !real {
+                            0.17
+                        } else if self.calm {
+                            0.40
+                        } else {
+                            0.24
+                        })
         {
             self.at = a;
-            self.hold = if real { 0.11 } else { 0.07 };
+            self.hold = if !real {
+                0.07
+            } else if self.calm {
+                0.45 /* a look, and it stands: not a patter after every wriggle of a fly */
+            } else {
+                0.11
+            };
         }
         let left = around(self.at - b.face()).abs();
         b.swift(if real { 11. } else { 9. });
@@ -595,6 +612,7 @@ impl Fly {
         } else {
             self.dice.from(0.13, 0.22)
         };
+        self.gaze.calm = !ground;
         let (look, turning) = self.gaze.step(b, body, lead - body, delay, dt);
         if !ground {
             self.take = -1.;
@@ -607,6 +625,7 @@ impl Fly {
                     return (true, None);
                 }
             }
+            b.patient();
             b.drive(body, 0., look, 0.);
             b.alert(1.);
             return (true, None);

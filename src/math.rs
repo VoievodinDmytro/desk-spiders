@@ -1,6 +1,6 @@
 // small vectors; a body frame is three rows: ahead, left, up
 use std::ops::*;
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct V(pub f32, pub f32, pub f32);
 impl Add for V {
     type Output = V;

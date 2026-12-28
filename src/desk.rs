@@ -338,6 +338,20 @@ fn to_keep(minds: &Minds, testing: bool) -> Vec<(usize, usize, String)> {
     }
     all
 }
+/// one stage for whoever is on the screen: the programs and the letters stay, the fur is that of the new kind
+pub fn stage_for<'a>(
+    stage: &'a mut Option<(i32, Stage)>,
+    g: &Gl,
+    kind: i32,
+    b: &dyn Animal,
+) -> &'a mut Stage {
+    let (was, s) = stage.get_or_insert_with(|| (kind, Stage::new(g.clone(), b, 2)));
+    if *was != kind {
+        *was = kind;
+        s.change(b, 2);
+    }
+    s
+}
 pub fn desk(test: f32, kind: i32, mode: i32) {
     if test == 0. {
         recall();
@@ -350,15 +364,17 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         if std::env::var("OVER").is_err() {
             sys::under();
         }
-        if let Some(n) = told("UNIT") {
-            SIZE.store(n, Relaxed);
-        }
         if std::env::var("FLY").is_ok() {
             GIFT.store(1, Relaxed);
         }
     }
     if kind >= 0 {
         KIND.store(kind, Relaxed);
+    }
+    sized();
+    // after the kind is known: the size asked for by a check is its size
+    if let Some(n) = told("UNIT").filter(|_| test > 0.) {
+        SIZE.store(n, Relaxed);
     }
     if test > 0. {
         MODE.store(mode, Relaxed);
@@ -395,7 +411,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default()));
     let eyes = wall.clone();
     std::thread::spawn(move || watch(&eyes, test > 0.));
-    let mut zoo: [Option<(Stage, Box<dyn Animal>)>; 5] = [None, None, None, None, None];
+    let mut zoo: [Option<Box<dyn Animal>>; 5] = [None, None, None, None, None];
+    // only the one on the screen has a place on the video card
+    let mut stage: Option<(i32, Stage)> = None;
     let (mut now_kind, mut mind) = (-1, crate::mode::Mode::default());
     let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
     let (mut born, mut fled) = (-1, false);
@@ -425,6 +443,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             panel_due = false;
             tray.settings();
         }
+        sized();
         let kind = KIND.load(Relaxed);
         if kind != now_kind {
             if now_kind >= 0 {
@@ -433,11 +452,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             now_kind = kind;
             size = 0;
         }
-        let (s, b) = zoo[kind as usize].get_or_insert_with(|| {
-            let b = beast(kind, seed());
-            (Stage::new(g.clone(), &*b, 2), b)
-        });
+        let b = zoo[kind as usize].get_or_insert_with(|| beast(kind, seed()));
         let b: &mut dyn Animal = &mut **b;
+        let s = stage_for(&mut stage, &g, kind, b);
         if SIZE.load(Relaxed) != size || want != whole {
             size = SIZE.load(Relaxed);
             whole = want;

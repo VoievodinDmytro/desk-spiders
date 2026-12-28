@@ -403,6 +403,10 @@ pub fn rest(ms: u32) {
         std::thread::sleep(Duration::from_millis(ms as u64));
     }
 }
+/// bytes of its own memory, for the checks: not asked on a Mac yet
+pub fn held() -> f32 {
+    0.
+}
 pub fn card() -> Gl {
     const PROFILE: i32 = 99;
     const CORE_3_2: i32 = 0x3200;

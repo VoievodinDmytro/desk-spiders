@@ -54,6 +54,7 @@ enum Do {
 /// where the claws like to be when she walks: ahead, aside
 const HOME: [(f32, f32); 4] = [(1.62, 0.78), (0.92, 1.22), (-0.02, 1.08), (-1.40, 0.82)];
 pub struct Widow {
+    strokes: [crate::beast::Stroke<5>; 8],
     quirk: Habit,
     jerks: bool,
     /* the hunt: place and where to look in this frame, the prey between the front legs */
@@ -146,6 +147,7 @@ impl Widow {
         let z = V(0., 0., 0.);
         Widow {
             quirk: Habit::new(seed.wrapping_mul(2654435761) >> 7),
+            strokes: [crate::beast::Stroke::new(); 8],
             jerks: false,
             does: Do::Drop,
             clock: 0.,
@@ -859,11 +861,15 @@ impl Animal for Widow {
         for i in 0..8 {
             let (g, s) = (&LEGS[i / 2], sd(i));
             let q = (i / 2) as f32;
-            let slow = V(
-                0.06 * (self.t * 0.9 + q * 1.7 + s).sin(),
-                0.05 * (self.t * 0.7 + q * 2.3 - s).cos(),
-                0.,
-            );
+            let slow = if real {
+                V(0., 0., 0.)
+            } else {
+                V(
+                    0.06 * (self.t * 0.9 + q * 1.7 + s).sin(),
+                    0.05 * (self.t * 0.7 + q * 2.3 - s).cos(),
+                    0.,
+                )
+            };
             let mut free = V(g.hang.0, g.hang.1 * s, g.hang.2) + slow;
             if self.dance > 0. {
                 let a = (self.beat * PI + if (i / 2 + i % 2) % 2 == 0 { 0. } else { PI }).sin()
@@ -1005,6 +1011,24 @@ impl Animal for Widow {
                 self.was_leg[i][n] = j[n] - self.body;
             }
 
+            /* a real one: what she does with a leg by herself goes in strokes, see beast.rs */
+            if real {
+                let local = |v: V| {
+                    let d = v - o;
+                    V(d.dot(m[0]), d.dot(m[1]), d.dot(m[2]))
+                };
+                let held = self.dance < 0.02
+                    && self.limp <= 0.
+                    && (self.does == Do::Hang && self.side < 0.05
+                        || self.scrub >= 0. && i < 4
+                        || qk > 0.);
+                let was = [1, 2, 3, 4, 5].map(|n| local(j[n]));
+                if let Some(now) = self.strokes[i].run(was, 4, dt, 0.16, held) {
+                    for n in 0..5 {
+                        j[n + 1] = o + out(&m, now[n]);
+                    }
+                }
+            }
             for n in 0..5 {
                 l.push(Limb {
                     a: put(j[n]),
@@ -1017,7 +1041,16 @@ impl Animal for Widow {
             }
         }
         for s in [1f32, -1.] {
-            let w = 0.05 * (self.t * 2.2 + s).sin();
+            let w = if real {
+                let n = (self.t * 2.3 + s * 0.37).floor();
+                if ((n * 12.9898 + s * 78.233).sin() * 43758.55).abs().fract() < 0.55 {
+                    0.
+                } else {
+                    0.07 * s
+                }
+            } else {
+                0.05 * (self.t * 2.2 + s).sin()
+            };
             let p = [
                 V(0.60, 0.12 * s, -0.04),
                 V(0.80, 0.24 * s, -0.10),

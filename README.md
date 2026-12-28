@@ -4,7 +4,7 @@ Spiders made of plain characters that live on your desktop, over your windows. F
 
 ![Eleven spiders made of characters on a drawn desktop: tarantulas, black widows, harvestmen and jumping spiders, bright letters on the dark side and dark bodies on a white window, with a cobweb and flies.](docs/crowd.png)
 
-*All five kinds together, drawn by the program and put on a made-up desktop. One copy shows one spider. The cobweb and the flies are not in 0.2.0 yet: they come with the next version.*
+*All five kinds together, drawn by the program and put on a made-up desktop. One copy shows one spider. The cobweb and the flies are new in 0.2.1 and are on Windows only so far.*
 
 ![A tarantula drawn with characters walks over a night desktop onto a white window; a black widow comes down on her thread.](docs/walk.gif)
 
@@ -14,20 +14,32 @@ Spiders made of plain characters that live on your desktop, over your windows. F
 
 [The whole film, 28 seconds](docs/spiders.mp4)
 
+Where they came from: the first one lived in a terminal, next door to [an eye and an abyss](https://github.com/VoievodinDmytro/terminal-scenes). One day somebody left the window open.
+
+## New in 0.2.1
+
+- **It hunts flies** (Windows). A fly comes by now and then, or you let one out yourself. The spider watches it, stalks it, catches it, eats and washes.
+- **A cobweb** (Windows). The black widows spin it in a corner of the screen. You can choose how well it is seen, tear it, or do without it.
+- **A settings window** (Windows), with the spider itself shown alive in it.
+- **Small sizes** (Windows): any size from 14 to 90 on a slider, and every kind keeps its own.
+- **Running and turning** are redone.
+- **Legs in quick strokes.** The real one does not move a leg slowly: it stands, moves it in one quick stroke and stands again.
+- **macOS:** there is a port now, built from source. Flies, the cobweb and the settings window are not on macOS yet.
+
 ## Run
 
 **Windows:** take `desk-spiders.exe` from [Releases](../../releases) and start it. There is nothing to install. The program is not signed, so Windows may ask whether you trust it.
 
 **macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`.
 
-Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock, on a Mac any click on the spider in the menu bar. The menu is in English and Ukrainian: it follows your system, or choose the language in the menu.
+Clicks go through the spider, so it does not get in the way of your work. On Windows, click the spider near the clock to open the settings window; a right click gives a short menu. On a Mac everything is in the menu: any click on the spider in the menu bar. Both are in English and Ukrainian: they follow your system, or you choose the language there.
 
 - **Five animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman and a jumping spider.
 - **A real one or a cartoon.** The real one waits like a stone, creeps and dashes. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
 - **It remembers you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It also remembers the places where it was frightened.
 - **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. Seven characters, from evil to sleepyhead, each with a memory of its own. You can forbid it to sleep, to stalk the mouse, to be frightened or to dance.
 - **Or one thing only:** hunter, shy, asleep, always dancing, meme dances one after another.
-- **Nine colours**, from cobalt blue to bone, three sizes, brightness and transparency.
+- **Nine colours**, from cobalt blue to bone, sizes from 14 to 90 (three of them on a Mac), brightness and transparency.
 - On light places the spider gets a dark body, on dark ones it is only letters; on a Mac it goes by the light or dark theme of the system.
 - **Effects:** it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs.
 - It hides when a game or a video takes the whole screen.
@@ -38,14 +50,14 @@ To know how light the place under the spider is, on Windows it looks at the brig
 
 ## What it costs
 
-Version 0.2.0, medium size, on a small laptop: Intel i3-1115G4, its built-in graphics, 8 GB of memory, Windows 10.
+Measured on Windows on a laptop with an Intel i3-1115G4, a tarantula of size 70:
 
-| | Processor, of one core | Video card |
-|---|---|---|
-| Ordinary life: sits, looks about, sometimes walks | 0.5-1.4 % | about 2-3 % |
-| The heaviest case: dances without a stop | 6-7 % | not measured |
+| | Processor, of one core |
+|---|---|
+| 18 minutes of ordinary life, on average | 1.0 % |
+| With a fly and running | 3.5-6.6 % |
 
-Memory: 47 MB of its own (92 MB with the shared libraries of Windows), and 50 MB for the video card. The program is one file of 0.7 MB. When the spider is still it is redrawn only a few times a second, when it moves about 30 times, in a fast dash up to 60.
+Memory: 49 MB of its own, after those 18 minutes of ordinary life.
 
 ## Build
 
@@ -65,6 +77,18 @@ The film is made by the program itself, without recording the screen: `tools/fil
 
 ## Українською
 
-Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. Усі налаштування й мова меню за правою кнопкою на значку павука біля годинника (на Mac за будь-якою, у рядку меню), покликати павука можна подвійним клацанням.
+Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. На Windows лівий клац по значку павука біля годинника відкриває вікно налаштувань, правий дає коротке меню; на Mac усе в меню, за будь-яким клацанням по павуку в рядку меню. Покликати павука можна подвійним клацанням.
+
+Звідки вони: перший жив у терміналі, по сусідству з [оком і безоднею](https://github.com/VoievodinDmytro/terminal-scenes). Одного разу хтось лишив вікно відчиненим.
+
+**Нове в 0.2.1:**
+
+- **Полює на мух** (Windows): муха прилітає час від часу, або випусти її сам. Павук стежить, підкрадається, ловить, їсть і вмивається.
+- **Павутина** (Windows): чорні вдови плетуть її в кутку екрана. Можна вибрати, наскільки її видно, порвати або обійтися без неї.
+- **Вікно налаштувань** (Windows), у ньому видно самого павука, живого.
+- **Малі розміри** (Windows): повзунком від 14 до 90, у кожного виду свій.
+- **Біг і повороти** перероблені.
+- **Лапи рухаються ривками:** справжній не веде лапу повільно, а стоїть, переставляє її одним швидким рухом і знову стоїть.
+- **macOS:** тепер є порт, збирається з коду. Мух, павутини та вікна налаштувань на macOS поки немає.
 
 MIT

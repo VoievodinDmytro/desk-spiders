@@ -404,6 +404,22 @@ pub fn pump() {
         }
     }
 }
+/// bytes of its own memory, for the checks
+pub fn held() -> f32 {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn K32GetProcessMemoryInfo(p: H, c: *mut [usize; 10], n: u32) -> i32;
+    }
+    let mut c = [0usize; 10];
+    unsafe {
+        K32GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut c,
+            std::mem::size_of_val(&c) as u32,
+        );
+    }
+    c[9] as f32
+}
 pub fn cpu() -> f64 {
     unsafe {
         let mut t = [0u64; 4];

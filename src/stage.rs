@@ -18,6 +18,7 @@ pub struct Stage {
     veil: Prog,
     va: [u32; 4],
     vb: [u32; 3],
+    quad: u32,
     hairs: i32,
     shape: u32,
     font: u32,
@@ -141,6 +142,7 @@ impl Stage {
                 veil,
                 va,
                 vb,
+                quad,
                 hairs: fur.len() as i32,
                 shape,
                 font: 0,
@@ -196,7 +198,6 @@ impl Stage {
     /// w, h: the whole place in pixels. unit > 0: over the desktop, so many pixels in one unit, and only a small canvas round the animal is drawn
     pub fn size(&mut self, w: i32, h: i32, cw: i32, unit: f32) {
         unsafe {
-            let g = &self.g;
             self.cw = cw;
             self.unit = unit;
             self.full = (w as f32, h as f32);
@@ -211,18 +212,8 @@ impl Stage {
                 self.cols = (w / cw).max(8);
                 self.rows = (h / cw / 2).max(6);
             }
-            if self.font != 0 {
-                (g.DeleteTextures)(1, &self.font);
-            }
-            for t in self.tex.drain(..) {
-                (g.DeleteTextures)(1, &t);
-            }
-            for (f, r) in self.fbo.drain(..) {
-                (g.DeleteFramebuffers)(1, &f);
-                if r != 0 {
-                    (g.DeleteRenderbuffers)(1, &r);
-                }
-            }
+            self.free_canvas();
+            let g = &self.g;
             self.font = g.tex(
                 cw * 95,
                 cw * 2,
@@ -237,7 +228,14 @@ impl Stage {
             for (a, b, fmt, c, d) in [
                 (sw, sh, 0x881A, 0x1908, true),
                 (sw, sh, 0x822D, 0x1903, false),
-                (sw, sh, 0x881A, 0x1908, false),
+                // only the picture in a window has a floor: over the desktop this one is never touched
+                (
+                    if unit > 0. { 1 } else { sw },
+                    if unit > 0. { 1 } else { sh },
+                    0x881A,
+                    0x1908,
+                    false,
+                ),
                 (self.cols, self.rows, 0x881A, 0x1908, false),
                 (self.cols, self.rows, 0x881A, 0x1908, false),
                 (w, h, 0x8058, 0x1908, false),
@@ -266,6 +264,39 @@ impl Stage {
             }
             (g.BindBuffer)(0x88EB, 0);
         }
+    }
+    /// what size() makes anew
+    fn free_canvas(&mut self) {
+        let g = &self.g;
+        unsafe {
+            if self.font != 0 {
+                (g.DeleteTextures)(1, &self.font);
+                self.font = 0;
+            }
+            for t in self.tex.drain(..) {
+                (g.DeleteTextures)(1, &t);
+            }
+            for (f, r) in self.fbo.drain(..) {
+                (g.DeleteFramebuffers)(1, &f);
+                if r != 0 {
+                    (g.DeleteRenderbuffers)(1, &r);
+                }
+            }
+        }
+    }
+    /// for another animal, and the rest as if just made; how light it is behind stays. size() must follow
+    pub fn change(&mut self, kind: &dyn Animal, part: usize) {
+        self.fur = kind.fur().into_iter().step_by(part).collect();
+        self.g.fill(self.vb[2], &self.fur, 0x88E4);
+        self.hairs = self.fur.len() as i32;
+        self.worn = 0;
+        (self.hangs, self.gloss) = (kind.hangs(), kind.glossy());
+        let z = V(0., 0., 0.);
+        (self.pos, self.tap) = (z, V(0., 0., -99.));
+        (self.t, self.aged, self.speed, self.torn) = (0., 0., 0., 0.);
+        (self.turn, self.odd, self.old, self.cell0) = (0, 0, (0, 0), (0, 0));
+        self.here = (z, 0., 0.);
+        self.ink = (0, 0, 0, 0);
     }
     fn sub(&self) -> (f32, f32) {
         (
@@ -693,6 +724,31 @@ impl Stage {
             (g.ReadPixels)(0, 0, w, h, 0x80E1, 0x1401, to.as_mut_ptr() as _);
         }
         to
+    }
+}
+/// everything on the video card goes with it; the context it was made in must be the current one
+impl Drop for Stage {
+    fn drop(&mut self) {
+        self.free_canvas();
+        let g = &self.g;
+        unsafe {
+            (g.DeleteTextures)(1, &self.shape);
+            (g.DeleteBuffers)(3, self.vb.as_ptr());
+            (g.DeleteBuffers)(1, &self.quad);
+            (g.DeleteBuffers)(2, self.post.as_ptr());
+            (g.DeleteVertexArrays)(4, self.va.as_ptr());
+        }
+        for p in [
+            &self.limb,
+            &self.ball,
+            &self.hair,
+            &self.floor,
+            &self.pick,
+            &self.show,
+            &self.veil,
+        ] {
+            g.drop_program(p);
+        }
     }
 }
 /// copies the picture (the lower row first) and tells in the same pass where it has anything, so that it is read only once
