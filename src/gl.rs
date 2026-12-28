@@ -114,9 +114,17 @@ impl Gl {
             );
         }
     }
-    pub fn at(&self, p: &Prog, n: &str) -> i32 {
-        let c = CString::new(n).unwrap();
-        unsafe { (self.GetUniformLocation)(p.0, c.as_ptr()) }
+    /// asked dozens of times in every picture, so the driver is asked only once
+    pub fn at(&self, p: &Prog, n: &'static str) -> i32 {
+        thread_local! { static KNOWN: std::cell::RefCell<std::collections::HashMap<(u32, *const u8, usize), i32>> = Default::default(); }
+        KNOWN.with(|m| {
+            *m.borrow_mut()
+                .entry((p.0, n.as_ptr(), n.len()))
+                .or_insert_with(|| {
+                    let c = CString::new(n).unwrap();
+                    unsafe { (self.GetUniformLocation)(p.0, c.as_ptr()) }
+                })
+        })
     }
 }
 pub struct Prog(pub u32);

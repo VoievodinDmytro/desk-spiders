@@ -291,69 +291,6 @@ pub fn call() {
     }
 }
 
-/// across the screen and back on a call, cartoon and real: the time, the greatest speed, how long it stood, steps a second, how far a standing foot slides
-pub fn pace() {
-    let g = sys::card();
-    for kind in [0, 1, 3, 4] {
-        for real in [false, true] {
-            let (mut b, mut s) = scene(&g, kind, 5);
-            b.jerky(real);
-            let dt = 1. / 60.;
-            let (mut top, mut stood, mut slid, mut n, mut ups, mut got) =
-                (0f32, 0, 0f32, 0, 0, vec![]);
-            let mut was: Vec<V> = vec![];
-            let mut air = vec![false; 8];
-            let mut old = s.world_of(&*b);
-            let mut line = String::new();
-            for (lap, q) in [(300f32, 800f32), (1650., 300.), (300., 600.)]
-                .into_iter()
-                .enumerate()
-            {
-                let to = s.world(q.0, q.1);
-                let mut t = 0.;
-                for i in 0..60 * 40 {
-                    b.rush(1.);
-                    s.step(&mut *b, dt, if i == 0 { Some(q) } else { None });
-                    t += dt;
-                    let p = s.world_of(&*b);
-                    let v = (p - old).flat().len() / dt;
-                    old = p;
-                    if lap > 0 {
-                        n += 1;
-                        top = top.max(v);
-                        if v < 0.05 {
-                            stood += 1;
-                        }
-                        if i % 6 == 0 && lap == 1 && line.len() < 230 {
-                            line += &format!(" {v:.0}");
-                        }
-                        let tips: Vec<V> = (0..8).map(|k| b.limbs()[k * 5 + 4].b).collect();
-                        if was.len() == 8 {
-                            for k in 0..8 {
-                                let up = tips[k].2 > 0.13;
-                                if up && !air[k] {
-                                    ups += 1;
-                                }
-                                air[k] = up;
-                                if !up && was[k].2 < 0.10 && tips[k].2 < 0.10 {
-                                    slid =
-                                        slid.max((tips[k] - was[k]).flat().len() / dt / v.max(1.));
-                                }
-                            }
-                        }
-                        was = tips;
-                    }
-                    if to.map_or(false, |c| (c - p).flat().len() < 0.6) {
-                        got.push(t);
-                        break;
-                    }
-                }
-            }
-            println!("{} {}: there and back {got:.1?} s, at most {top:.1} bodies a second, stood {:.0}%, steps of every leg a second {:.1}, a foot slides {slid:.2}\n  {line}", WHO[kind as usize], if real { "real" } else { "cartoon" }, stood as f32 / n as f32 * 100., ups as f32 / 8. / (n as f32 * dt));
-        }
-    }
-}
-
 /// two lives of forty minutes with a memory: a gentle person calls it and moves slowly, a rough one swings the mouse at it and pokes; then what a step of the brain costs
 pub fn brains() {
     let g = sys::card();
@@ -433,7 +370,7 @@ pub fn brains() {
         }
     }
     let (mut b, mut s) = scene(&g, 0, 5);
-    let (mut a, mut z) = (crate::mind::Mind::new(3), crate::mode::Soul::new(3));
+    let mut a = crate::mind::Mind::new(3);
     let n = 300000;
     let t = Instant::now();
     for i in 0..n {
@@ -450,88 +387,10 @@ pub fn brains() {
         );
     }
     let one = t.elapsed().as_nanos() / n;
-    let t = Instant::now();
-    for i in 0..n {
-        z.step(
-            0,
-            15,
-            0,
-            &mut *b,
-            &mut s,
-            (900. + (i % 700) as f32, 500.),
-            WHOLE,
-            None,
-            0.03,
-        );
-    }
     println!(
-        "a step of the brain {one} ns, of the former one {} ns; memory {} bytes",
-        t.elapsed().as_nanos() / n,
+        "a step of the brain {one} ns; memory {} bytes",
         a.text().len()
     );
-}
-
-/// twelve minutes of a life in a second: somebody works with the mouse, goes away after seven minutes; how much time went on what
-pub fn life() {
-    let g = sys::card();
-    let word = [
-        "",
-        "stalks",
-        "flees",
-        "sleeps",
-        "walks",
-        "threatens",
-        "dances",
-        "shakes",
-        "meme",
-        "plays dead",
-    ];
-    for kind in 0..4usize {
-        for (bent, may) in if kind == 0 {
-            vec![(0, 15), (3, 15), (0, 0)]
-        } else {
-            vec![(0, 15)]
-        } {
-            let (mut b, mut s) = scene(&g, kind as i32, 5);
-            let mut m = crate::mode::Soul::new(99 + kind as u64);
-            let mut d = Dice(4242);
-            let (mut q, mut to, mut wait) = ((900f32, 500f32), (900f32, 500f32), 0f32);
-            let mut clicks = 0;
-            let (mut sum, mut line, mut old) = ([0f32; 10], String::new(), -1);
-            for i in 0..25 * 720 {
-                let dt = 1. / 25.;
-                let away = i > 25 * 420;
-                wait -= dt;
-                let mut c = None;
-                if !away {
-                    if wait < 0. {
-                        to = (d.from(80., 1840.), d.from(80., 1000.));
-                        wait = d.from(0.8, 9.);
-                        if d.one() < 0.7 {
-                            c = Some(q);
-                            clicks += 1;
-                        }
-                    }
-                    q = (q.0 + (to.0 - q.0) * 0.22, q.1 + (to.1 - q.1) * 0.22);
-                }
-                let c = m.step(kind, may, bent, &mut *b, &mut s, q, WHOLE, c, dt);
-                s.step(&mut *b, dt, c);
-                sum[m.drive as usize] += dt;
-                if m.drive != old {
-                    old = m.drive;
-                    if line.len() < 420 {
-                        line += &format!(" {}:{}", i / 25, word[old as usize]);
-                    }
-                }
-            }
-            println!(
-                "{} temper {bent} may {may}: clicks {clicks}, came {}; {}\n  {line}",
-                WHO[kind],
-                m.came,
-                shares(&sum[1..], &word[1..], 7.2)
-            );
-        }
-    }
 }
 
 /// all the farewells in words
@@ -559,4 +418,2314 @@ pub fn sad() {
         }
     }
     LANG.store(0, Relaxed);
+}
+
+/// both widows at their webs
+pub fn weaving(file: &str) {
+    let g = sys::card();
+    let kind = std::env::var("KIND")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(1);
+    let mut b = beast(kind, 5);
+    b.jerky(has("JERKS"));
+    let mut s = Stage::new(g, &*b, 2);
+    s.size(1920, 1080, 4, small());
+    if let Some(o) = std::env::var("LIFE").ok().and_then(|x| x.parse().ok()) {
+        return crate::web::life(&mut *b, &mut s, o);
+    }
+    if has("TORN") {
+        return crate::web::torn(&mut *b, &mut s);
+    }
+    if has("AWAY") {
+        return crate::web::away(&mut *b, &mut s, file);
+    }
+    crate::web::weaving(
+        &mut *b,
+        &mut s,
+        file,
+        (has("RIGHT"), has("LOW")),
+        crate::desk::WEBS[0] as f32 / 255.,
+    );
+}
+
+/// how soon a spider that has eaten cleans itself, with every nature, and how long it goes on undisturbed; nobody touches the mouse
+pub fn meal() {
+    let g = sys::card();
+    let whole = (1920, 1080);
+    for kind in 0..5 {
+        let mut line = String::new();
+        for nature in 0..7 {
+            let mut b = beast(kind, 5);
+            b.jerky(true);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, 62.);
+            let mut m = crate::mind::Mind::new(7 + nature as u64);
+            m.real = true;
+            let q = crate::web::Web::new(5, whole, (false, false), 1080., true);
+            let dt = 1. / 30.;
+            let (mut from, mut long, mut ends) = (-1f32, 0f32, false);
+            for i in 0..30 * 140 {
+                let t = i as f32 * dt - 40.;
+                if kind == 2 {
+                    b.nest(q.area(&s));
+                }
+                let mut c = m.step(
+                    kind as usize,
+                    15,
+                    nature,
+                    &mut *b,
+                    &mut s,
+                    (1800., 80.),
+                    whole,
+                    None,
+                    dt,
+                );
+                if t < 0. && kind == 2 && i == 1 {
+                    c = Some((230., 190.));
+                }
+                if (-7. ..0.).contains(&t) {
+                    b.stay(true);
+                    c = None;
+                }
+                if t >= 0. && t < dt {
+                    b.wash();
+                    m.hunger = 0.;
+                    m.full = 25.;
+                }
+                s.step(&mut *b, dt, c);
+                if t > 0. && !ends {
+                    if b.washes() {
+                        if from < 0. {
+                            from = t;
+                        }
+                        long += dt;
+                    } else if from >= 0. && t > from + long + 1.5 {
+                        ends = true;
+                    }
+                }
+            }
+            line += &if from < 0. {
+                "  no".to_string()
+            } else {
+                format!("  {from:.0}/{long:.0}")
+            };
+        }
+        println!(
+            "{}: washes after how many seconds/for how long, by temper:{line}",
+            WHO[kind as usize]
+        );
+    }
+}
+
+/// the hunts of every kind, real and cartoon, without a window
+pub fn hunt(stats: bool) {
+    let g = sys::card();
+    for (kind, web) in [
+        (0, false),
+        (1, false),
+        (3, false),
+        (4, false),
+        (1, true),
+        (2, true),
+    ] {
+        for real in [true, false] {
+            let mut b = beast(kind, 5);
+            b.jerky(real);
+            let trap = if web {
+                Some((
+                    crate::web::Web::new(
+                        5,
+                        (1920, 1080),
+                        (web && kind == 1 && real, kind == 1 && real),
+                        1040.,
+                        true,
+                    )
+                    .heart(),
+                    2.,
+                ))
+            } else {
+                None
+            };
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, small());
+            if web {
+                b.nest(
+                    crate::web::Web::new(
+                        5,
+                        (1920, 1080),
+                        (kind == 1 && real, kind == 1 && real),
+                        1040.,
+                        true,
+                    )
+                    .area(&s),
+                );
+            }
+            if stats {
+                crate::fly::measure(
+                    &mut *b,
+                    &mut s,
+                    crate::mind::sight(kind as usize),
+                    kind == 4,
+                    trap,
+                    if web { 24 } else { 48 },
+                    &format!(
+                        "{}{} {}",
+                        WHO[kind as usize],
+                        if web { ", with a cobweb" } else { "" },
+                        if real { "real" } else { "cartoon" }
+                    ),
+                );
+                continue;
+            }
+            let (won, missed, long) = crate::fly::hunts(
+                &mut *b,
+                &mut s,
+                crate::mind::sight(kind as usize),
+                kind == 4,
+                trap,
+                if web { 6 } else { 12 },
+            );
+            println!(
+                "{}{} {}: caught {won}, missed {missed}, {long:.0} s on average",
+                WHO[kind as usize],
+                if web { ", with a cobweb" } else { "" },
+                if real { "real" } else { "cartoon" }
+            );
+        }
+    }
+}
+
+pub fn debut(file: &str) {
+    let g = sys::card();
+    crate::debut::report(&g, |k, seed| beast(k, seed), file);
+}
+
+/// a call and a fright in the middle of a meal, every kind, with the real mind and the order of the main loop
+pub fn frights() {
+    let g = sys::card();
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    for (kind, web) in [
+        (0, false),
+        (1, false),
+        (3, false),
+        (4, false),
+        (1, true),
+        (2, true),
+    ] {
+        for (case, name) in [
+            "a call",
+            "a fright",
+            "a strong fright",
+            "a strong fright, again and again",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut b = beast(kind, 5);
+            b.jerky(true);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, 62.);
+            let trap = if web {
+                let q = crate::web::Web::new(5, whole, (false, false), 1040., true);
+                b.nest(q.area(&s));
+                Some((q.heart(), 2.))
+            } else {
+                None
+            };
+            let mut m = crate::mind::Mind::new(9);
+            m.real = true;
+            let mut f = crate::fly::Fly::new(7922, whole, true);
+            let (
+                mut hunts,
+                mut caught,
+                mut t,
+                mut apart,
+                mut away,
+                mut dropped,
+                mut again,
+                mut was,
+                mut hunger,
+            ) = (
+                false,
+                -1f32,
+                0f32,
+                0f32,
+                0f32,
+                0,
+                0,
+                crate::fly::Does::Air,
+                0f32,
+            );
+            let mut left = if case == 3 { 6 } else { 1 };
+            let mut next = 0f32;
+            let mut ate = 0f32;
+            while f.does != crate::fly::Does::Gone && t < 500. {
+                t += dt;
+                s.camera();
+                let body = s.pixel(s.world_of(&*b));
+                let mut click = None;
+                if caught >= 0.
+                    && t > caught + 2.
+                    && left > 0
+                    && t > next
+                    && (case != 3 || f.does == crate::fly::Does::Held)
+                {
+                    left -= 1;
+                    next = t + 20.;
+                    let spot = if case == 0 {
+                        (if body.0 < 960. { 1500. } else { 400. }, 600.)
+                    } else {
+                        body
+                    };
+                    click = Some(spot);
+                    hunger = 0.1;
+                } else if hunger > 0. {
+                    hunger -= dt;
+                    if hunger <= 0. && case != 1 {
+                        let spot = if case == 0 {
+                            (if body.0 < 960. { 1500. } else { 400. }, 600.)
+                        } else {
+                            body
+                        };
+                        click = Some(spot);
+                    }
+                }
+                m.busy = hunts;
+                let mut go = m.step(
+                    kind as usize,
+                    15,
+                    0,
+                    &mut *b,
+                    &mut s,
+                    (-999., -999.),
+                    whole,
+                    click,
+                    dt,
+                );
+                hunts = false;
+                let near = s.pixel(s.world_of(&*b));
+                s.camera();
+                f.step(whole, near, s.unit, (-999., -999.), trap, dt);
+                if !matches!(crate::mind::WANT.load(Relaxed), 2 | 3 | 8) {
+                    let (busy, to) = f.hunt(
+                        &mut *b,
+                        &s,
+                        crate::mind::sight(kind as usize),
+                        kind == 4,
+                        dt,
+                    );
+                    if busy {
+                        hunts = true;
+                        go = to;
+                    }
+                } else {
+                    if f.does == crate::fly::Does::Held {
+                        away += dt;
+                    }
+                    f.carry(&mut *b, &s, m.startled(), s.speed < 0.3, dt);
+                }
+                s.step(&mut *b, dt, go);
+                if f.does == crate::fly::Does::Held {
+                    if caught < 0. {
+                        caught = t;
+                    }
+                    if !f.silk && t > caught + 0.6 {
+                        let p = s.world_of(&*b);
+                        let a = b.face();
+                        let jaw = s.pixel(V(
+                            p.0 + a.cos() * b.bite(),
+                            p.1 + a.sin() * b.bite(),
+                            0.28 + b.lift() * 0.93,
+                        ));
+                        apart = apart.max((jaw.0 - f.p.0).hypot(jaw.1 - f.p.1) / s.unit);
+                    }
+                }
+                if f.does == crate::fly::Does::Dead && was == crate::fly::Does::Held {
+                    dropped += 1;
+                }
+                if f.does == crate::fly::Does::Held && was == crate::fly::Does::Dead {
+                    again += 1;
+                }
+                was = f.does;
+                ate = f.eaten.max(ate);
+            }
+            println!("{}{}, {name}: caught at {caught:.0} s, carried {away:.0} s, dropped {dropped}, picked up {again}, the fly no farther than {apart:.2} from the jaws, eaten {:.0} %, ends at {t:.0} s ({})", WHO[kind as usize], if web { ", cobweb" } else { "" }, 100. * ate.min(1.), if f.does != crate::fly::Does::Gone { "NOT OVER" } else if f.eaten >= 1. { "a meal, it will wash" } else { "faded, no washing" });
+        }
+    }
+}
+
+/// one hunt in eight moments with the fly in the picture, two rows each: tarantula, jumper, cartoon tarantula, cartoon harvestman, both widows at a fly stuck in the web
+pub fn strikes(file: &str) {
+    let g = sys::card();
+    let (tw, th) = (520usize, 420usize);
+    let cases = [
+        (0, true, false),
+        (4, true, false),
+        (0, false, false),
+        (3, false, false),
+        (1, true, true),
+        (2, true, true),
+    ];
+    let (w, h) = (tw * 4, th * 2 * cases.len());
+    let mut all = vec![0u8; w * h * 3];
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    for (n, (kind, real, web)) in cases.into_iter().enumerate() {
+        let mut moments: Vec<usize> = vec![];
+        let mut seed = 1u64;
+        let mut mid = (0f32, 0f32);
+        let mut pass = 0;
+        while pass < 2 {
+            let mut b = beast(kind, 5);
+            b.jerky(real);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, 62.);
+            let mut q = crate::web::Web::new(5, whole, (false, false), 1040., true);
+            let trap = if web {
+                b.nest(q.area(&s));
+                Some((q.heart(), 2.))
+            } else {
+                None
+            };
+            let mut net = vec![0u8; q.w * q.h * 4];
+            if web {
+                q.draw(&mut net);
+            }
+            let from = q.at();
+            let mut f = crate::fly::Fly::new(seed * 7919 + 3, whole, true);
+            let (mut begun, mut got, mut tile) = (0, 0, 0);
+            for i in 0..6000usize {
+                s.camera();
+                let near = s.pixel(s.world_of(&*b));
+                f.step(whole, near, s.unit, (-999., -999.), trap, dt);
+                let (_, go) = f.hunt(
+                    &mut *b,
+                    &s,
+                    crate::mind::sight(kind as usize),
+                    kind == 4,
+                    dt,
+                );
+                s.step(&mut *b, dt, go);
+                s.behind(if n % 2 == 0 { 0.9 } else { 0.1 });
+                if begun == 0 && (f.striking() || f.does == crate::fly::Does::Stuck) {
+                    begun = i;
+                }
+                if got == 0 && f.does == crate::fly::Does::Held {
+                    got = i;
+                    let p = if web { f.p } else { s.pixel(s.world_of(&*b)) };
+                    mid = (p.0, p.1);
+                }
+                if pass == 0 {
+                    if got > 0 {
+                        break;
+                    }
+                    continue;
+                }
+                if i + 3 >= moments[tile] {
+                    s.draw(&*b, 4, (0, 0), None);
+                }
+                if i == moments[tile] {
+                    let (a, t) = s.sheet();
+                    let mut px = vec![0u8; (a * t * 4) as usize];
+                    px.copy_from_slice(&s.pixels());
+                    let mut bug = vec![0u8; crate::fly::SIZE * crate::fly::SIZE * 4];
+                    let at = f.draw(s.unit, &mut bug);
+                    let (col, row) = (tile % 4, n * 2 + tile / 4);
+                    let bg = if n % 2 == 0 { 236. } else { 30. };
+                    for y in 0..th {
+                        for x in 0..tw {
+                            let (sx, sy) = (
+                                mid.0 as i32 - tw as i32 / 2 + x as i32,
+                                mid.1 as i32 - th as i32 / 2 + y as i32,
+                            );
+                            let mut c = [bg; 3];
+                            if web {
+                                let (nx, ny) = (sx - from.0, sy - from.1);
+                                if nx >= 0 && ny >= 0 && nx < q.w as i32 && ny < q.h as i32 {
+                                    let o = (ny as usize * q.w + nx as usize) * 4;
+                                    for k in 0..3 {
+                                        c[k] = net[o + k] as f32
+                                            + c[k] * (1. - net[o + 3] as f32 / 255.);
+                                    }
+                                }
+                            }
+                            let (lx, ly) = (sx - s.cell0.0 * s.cw, sy - s.cell0.1 * s.cw * 2);
+                            if lx >= 0 && ly >= 0 && lx < a && ly < t {
+                                let o = (((t - 1 - ly) * a + lx) * 4) as usize;
+                                for k in 0..3 {
+                                    c[k] = px[o + k] as f32 + c[k] * (1. - px[o + 3] as f32 / 255.);
+                                }
+                            }
+                            let (fx, fy) = (sx - at.0, sy - at.1);
+                            let m = crate::fly::SIZE as i32;
+                            if fx >= 0 && fy >= 0 && fx < m && fy < m {
+                                let o = ((fy * m + fx) * 4) as usize;
+                                for k in 0..3 {
+                                    c[k] =
+                                        bug[o + k] as f32 + c[k] * (1. - bug[o + 3] as f32 / 255.);
+                                }
+                            }
+                            if x < 2 || y < 2 {
+                                c = [128.; 3];
+                            }
+                            let z = ((h - 1 - (y + row * th)) * w + x + col * tw) * 3;
+                            for k in 0..3 {
+                                all[z + k] = c[k].min(255.) as u8;
+                            }
+                        }
+                    }
+                    tile += 1;
+                    if tile == moments.len() {
+                        break;
+                    }
+                }
+            }
+            if pass == 0 {
+                if got == 0 || f.misses > 0 || !web && (begun < 200 || got <= begun) {
+                    seed += 1;
+                    assert!(seed < 60);
+                } else {
+                    moments = if web {
+                        let l = got - begun;
+                        vec![
+                            begun,
+                            begun + l / 3,
+                            begun + l * 2 / 3,
+                            got - 1,
+                            got,
+                            got + 30,
+                            got + 150,
+                            got + 330,
+                        ]
+                    } else {
+                        vec![
+                            begun - 110,
+                            begun - 36,
+                            begun - 2,
+                            begun + 3,
+                            begun + 6,
+                            got,
+                            got + 18,
+                            got + 140,
+                        ]
+                    };
+                    for k in 1..moments.len() {
+                        moments[k] = moments[k].max(moments[k - 1] + 1);
+                    }
+                    println!(
+                        "{} {}: fly {seed}, at {:.2} s, caught {} frames later",
+                        WHO[kind as usize],
+                        if real { "real" } else { "cartoon" },
+                        begun as f32 * dt,
+                        got - begun
+                    );
+                    pass = 1;
+                }
+            } else {
+                pass = 2;
+            }
+        }
+    }
+    crate::fly::bmp(file, w, h, &all);
+}
+
+/// four kinds one under another, eight moments of cleaning each
+pub fn washes(file: &str) {
+    let g = sys::card();
+    let n = 300usize;
+    let (w, h) = (n * 8, n * 5);
+    let mut all = vec![0u8; w * h * 3];
+    for (row, kind) in [0, 1, 3, 2, 4].iter().enumerate() {
+        let mut b = beast(*kind, 12);
+        b.jerky(true);
+        b.stay(true);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        s.behind(if row % 2 == 0 { 0.9 } else { 0.1 });
+        let q = crate::web::Web::new(5, (1920, 1080), (false, false), 1080., true);
+        let free = has("HANG");
+        for i in 0..if *kind == 2 { 900 } else { 60 } {
+            if !free {
+                b.nest(q.area(&s));
+            }
+            let c = if i == 1 && *kind == 2 {
+                Some(if free { (960., 500.) } else { (230., 190.) })
+            } else {
+                None
+            };
+            s.step(&mut *b, 1. / 60., c);
+        }
+        b.wash();
+        let mut lost = 0f32;
+        for i in 0..600 {
+            s.step(&mut *b, 1. / 60., None);
+            lost = lost.max(
+                b.limbs()
+                    .iter()
+                    .map(|l| (l.a - l.b).len())
+                    .fold(0., f32::max),
+            );
+            let (first, gap) = if *kind == 4 { (50, 9) } else { (40, 75) };
+            if i >= first && (i - first) % gap == 0 && (i - first) / gap < 8 {
+                let col = (i - first) / gap;
+                let bg = if row % 2 == 0 { 240. } else { 26. };
+                s.draw(&*b, 4, (0, 0), None);
+                let (a, t) = s.sheet();
+                let mut px = vec![0u8; (a * t * 4) as usize];
+                px.copy_from_slice(&s.pixels());
+                let (x0, y0) = (
+                    (a - n as i32) / 2,
+                    if b.hangs() {
+                        s.pixel(s.world_of(&*b)).1 as i32 - 150
+                    } else {
+                        (t - n as i32) / 2
+                    },
+                );
+                for y in 0..n {
+                    for x in 0..n {
+                        let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                        let mut c = [bg; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < t {
+                            let o = (((t - 1 - sy) * a + sx) * 4) as usize;
+                            for k in 0..3 {
+                                c[k] = px[o + k] as f32 + bg * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        let z = ((h - 1 - (y + row * n)) * w + x + col * n) * 3;
+                        for k in 0..3 {
+                            all[z + k] = c[k].min(255.) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        println!("{}: the longest joint {lost:.2}", WHO[*kind as usize]);
+    }
+    crate::fly::bmp(file, w, h, &all);
+}
+
+/// the habit of one kind: twelve pictures from its beginning to its end, on a light ground and on a dark one; how far a foot goes in a frame; and what a call or a fright in the middle of it does.
+/// CARTOON=1 the cartoon one, NEST=1 in a cobweb, ZOOM: pixels of a picture
+pub fn habits(kind: i32, file: &str) {
+    let g = sys::card();
+    let dt = 1. / 60.;
+    let real = std::env::var("CARTOON").is_err();
+    let nest = has("NEST");
+    let n: usize = std::env::var("ZOOM")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(330);
+    let (cols, rows) = (6usize, 4usize);
+    let (w, h) = (n * cols, n * rows);
+    let mut all = vec![128u8; w * h * 3];
+    let ready = || {
+        let mut b = beast(kind, 5);
+        b.jerky(real);
+        b.stay(true);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        let q = crate::web::Web::new(5, (1920, 1080), (false, false), 1080., true);
+        for i in 0..if kind == 2 { 900 } else { 90 } {
+            b.neat();
+            b.stay(true);
+            if nest {
+                b.nest(q.area(&s));
+            }
+            let c = if i == 1 && nest && kind == 2 {
+                Some((230., 190.))
+            } else {
+                None
+            };
+            s.step(&mut *b, dt, c);
+            if i == 2 && kind != 2 {
+                let p = b.place();
+                b.turn_to(V(p.0, p.1 - 3., 0.));
+            }
+        }
+        b.neat();
+        (b, s)
+    };
+    let feet = |b: &dyn Animal| -> Vec<V> { (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect() };
+    // how long it lasts, and how far things go in a frame
+    let (mut b, mut s) = ready();
+    b.habit();
+    let (mut long, mut most, mut slid, mut body) = (0usize, 0f32, 0f32, 0f32);
+    let mut old = feet(&*b);
+    let mut ball = b.balls()[0].at;
+    let start = old.clone();
+    for i in 0..900 {
+        b.stay(true);
+        s.step(&mut *b, dt, None);
+        let now = feet(&*b);
+        for q in 0..8 {
+            let d = (now[q] - old[q]).len();
+            most = most.max(d);
+            if !b.hangs() && now[q].2 < 0.07 && old[q].2 < 0.07 {
+                slid = slid.max((now[q] - old[q]).flat().len());
+            }
+        }
+        body = body.max((b.balls()[0].at - ball).len());
+        ball = b.balls()[0].at;
+        old = now;
+        if b.habits() {
+            long = i + 1;
+        } else if i > long + 40 || i > 120 && long == 0 {
+            break;
+        }
+    }
+    let back = (0..8)
+        .map(|q| (old[q] - start[q]).len())
+        .fold(0f32, f32::max);
+    println!("{} {}: habit {:.1} s; a leg tip per frame up to {most:.2}, a standing foot per frame up to {slid:.2}, the body per frame up to {body:.2}, after it the legs no farther than {back:.2} from their places", WHO[kind as usize], if real { "real" } else { "cartoon" }, long as f32 * dt);
+    // a call or a fright in the middle
+    for (name, fright) in [("a call", false), ("a fright", true)] {
+        let mut worst = (0f32, 0f32, 0f32);
+        let mut left = 0f32;
+        let mut bare = 0f32;
+        for k in 0..8 {
+            let (mut b, mut s) = ready();
+            if k > 0 {
+                b.habit();
+            }
+            for _ in 0..long * k / 8 {
+                b.stay(true);
+                s.step(&mut *b, dt, None);
+            }
+            let mut old = feet(&*b);
+            let mut most = 0f32;
+            let was = b.habits();
+            let mut gone = 99.;
+            let near = s.pixel(s.world_of(&*b));
+            for i in 0..60 {
+                let c = if i == 0 {
+                    Some(if fright { near } else { (1500., 250.) })
+                } else {
+                    None
+                };
+                s.step(&mut *b, dt, c);
+                let now = feet(&*b);
+                for q in 0..8 {
+                    most = most.max((now[q] - old[q]).len());
+                }
+                old = now;
+                if was && !b.habits() && gone > 9. {
+                    gone = (i + 1) as f32 * dt;
+                }
+            }
+            if k == 0 {
+                bare = most;
+            } else if most > worst.0 {
+                worst = (most, k as f32 / 8., 0.);
+            }
+            if was {
+                left = left.max(gone);
+            }
+        }
+        println!("    {name} in the middle of a habit: gives up after {left:.2} s, a leg tip per frame up to {:.2} (at {:.0}% of the habit); the same {name} without a habit {bare:.2}", worst.0, worst.1 * 100.);
+    }
+    // ten quiet minutes: how often it comes by itself
+    {
+        let (mut b, mut s) = ready();
+        let (mut was, mut at) = (false, vec![]);
+        for i in 0..36000 {
+            b.stay(true);
+            s.step(&mut *b, dt, None);
+            let on = b.habits();
+            if on && !was {
+                at.push(i as f32 * dt);
+            }
+            was = on;
+        }
+        let gaps: Vec<f32> = at.windows(2).map(|w| w[1] - w[0]).collect();
+        println!(
+            "    in 10 minutes of rest by itself {} times, between the starts from {:.0} to {:.0} s",
+            at.len(),
+            gaps.iter().fold(999f32, |a, x| a.min(*x)),
+            gaps.iter().fold(0f32, |a, x| a.max(*x))
+        );
+    }
+    if !file.ends_with(".bmp") {
+        return;
+    }
+    for dark in [false, true] {
+        let (mut b, mut s) = ready();
+        s.behind(if dark { 0.1 } else { 0.9 });
+        let at = s.pixel(s.world_of(&*b));
+        b.habit();
+        let bg = if dark { 26. } else { 240. };
+        let mut k = 0;
+        let from: f32 = std::env::var("FROM")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(0.);
+        let till: f32 = std::env::var("TILL")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(long as f32 * dt + 0.2);
+        for i in 0..900 {
+            b.stay(true);
+            s.step(&mut *b, dt, None);
+            let t = (i + 1) as f32 * dt;
+            if k < 12 && t >= from + (till - from) * k as f32 / 11. {
+                s.draw(&*b, 4, (0, 0), None);
+                let (a, tl) = s.sheet();
+                let mut px = vec![0u8; (a * tl * 4) as usize];
+                px.copy_from_slice(&s.pixels());
+                let (x0, y0) = (
+                    at.0 as i32 - n as i32 / 2 - s.cell0.0 * s.cw,
+                    at.1 as i32 - n as i32 / 2 - s.cell0.1 * s.cw * 2
+                        + if b.hangs() { 30 } else { 0 },
+                );
+                let (col, row) = (k % cols, k / cols + if dark { 2 } else { 0 });
+                for y in 0..n {
+                    for x in 0..n {
+                        let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                        let mut c = [bg; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < tl {
+                            let o = (((tl - 1 - sy) * a + sx) * 4) as usize;
+                            for j in 0..3 {
+                                c[j] = px[o + j] as f32 + bg * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        if x < 2 || y < 2 {
+                            c = [128.; 3];
+                        }
+                        let z = ((h - 1 - (y + row * n)) * w + x + col * n) * 3;
+                        for j in 0..3 {
+                            all[z + j] = c[j].min(255.) as u8;
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+    }
+    crate::fly::bmp(file, w, h, &all);
+}
+
+/// every kind washes: the biggest leap of a foot in one frame
+pub fn smooths() {
+    let g = sys::card();
+    for kind in [0, 1, 3, 4] {
+        let mut b = beast(kind, 12);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        let mut old: Vec<V> = vec![];
+        let (mut most, mut said) = (0f32, String::new());
+        for i in 0..18000 {
+            b.rush(1.);
+            b.stay(true);
+            s.step(&mut *b, 1. / 60., None);
+            if i % 2400 == 0 {
+                b.wash();
+            }
+            let tips: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+            if i > 60 {
+                for q in 0..8 {
+                    let d = (tips[q] - old[q]).len();
+                    if d > most {
+                        most = d;
+                        said = format!("foot {q} {}", b.state());
+                    }
+                }
+            }
+            old = tips;
+        }
+        println!(
+            "{}: a foot goes at most {most:.2} in a frame while it washes; {said}",
+            WHO[kind as usize]
+        );
+    }
+}
+
+/// a standing harvestman for five minutes: how often it feels round itself; twelve pictures of one such time. Then the change from a cartoon walk to a run: the biggest leap of a foot in one frame
+pub fn idles(file: &str) {
+    let g = sys::card();
+    let n = 460usize;
+    let (w, h) = (n * 4, n * 3);
+    let mut all = vec![0u8; w * h * 3];
+    let mut b = beast(3, 12);
+    b.stay(true);
+    let mut s = Stage::new(g.clone(), &*b, 2);
+    s.size(1920, 1080, 4, 62.);
+    let (mut k, mut busy, mut times, mut was, mut wait, mut leap) = (0usize, 0, 0, true, 0, 0f32);
+    let mut old: Vec<V> = vec![];
+    for i in 0..18000 {
+        b.rush(1.);
+        b.stay(true);
+        s.step(&mut *b, 1. / 60., None);
+        let tips: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+        if i > 120 {
+            for q in 0..8 {
+                let d = (tips[q] - old[q]).len();
+                leap = leap.max(d);
+            }
+        }
+        old = tips;
+        let c = b.calm();
+        if !c {
+            busy += 1;
+            if was && i > 60 {
+                times += 1;
+            }
+        }
+        was = c;
+        if !c && i > 200 && k < 12 {
+            wait += 1;
+            if wait % 14 == 1 {
+                let bg = if k % 2 == 0 { 240. } else { 26. };
+                s.behind(if k % 2 == 0 { 0.9 } else { 0.1 });
+                s.draw(&*b, 4, (0, 0), None);
+                let (a, t) = s.sheet();
+                let mut px = vec![0u8; (a * t * 4) as usize];
+                px.copy_from_slice(&s.pixels());
+                let (x0, y0) = ((a - n as i32) / 2, (t - n as i32) / 2);
+                for y in 0..n {
+                    for x in 0..n {
+                        let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                        let mut p = [bg; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < t {
+                            let o = (((t - 1 - sy) * a + sx) * 4) as usize;
+                            for j in 0..3 {
+                                p[j] = px[o + j] as f32 + bg * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        let z = ((h - 1 - (y + k / 4 * n)) * w + x + k % 4 * n) * 3;
+                        for j in 0..3 {
+                            all[z + j] = p[j].min(255.) as u8;
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+    }
+    println!("a standing harvestman moves {:.0} % of the time, {times} times in 5 min, a foot goes at most {leap:.2} in a frame", busy as f32 / 180.);
+    crate::fly::bmp(file, w, h, &all);
+    for kind in [0, 1, 3] {
+        let mut b = beast(kind, 12);
+        b.stay(true);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        let mut old: Vec<V> = vec![];
+        let mut o = s.world_of(&*b);
+        let mut most = [0f32; 3];
+        for i in 0..3000 {
+            b.rush(2.2);
+            let c = if i % 300 == 0 {
+                Some(if i % 600 == 0 {
+                    (300., 800.)
+                } else {
+                    (1650., 300.)
+                })
+            } else {
+                None
+            };
+            s.step(&mut *b, 1. / 60., c);
+            let p = s.world_of(&*b);
+            let v = (p - o).flat().len() * 60.;
+            o = p;
+            let tips: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+            if i > 60 {
+                let d = (0..8)
+                    .map(|q| (tips[q] - old[q]).len())
+                    .fold(0f32, f32::max);
+                let z = if v < 3.2 {
+                    0
+                } else if v < 4.1 {
+                    1
+                } else {
+                    2
+                };
+                most[z] = most[z].max(d);
+            }
+            old = tips;
+        }
+        println!(
+            "{}: a foot in one frame at most {:.2} walking, {:.2} at the change, {:.2} running",
+            WHO[kind as usize], most[0], most[1], most[2]
+        );
+    }
+}
+
+/// one animal on its way over the screen: twelve pictures, a tenth of a second between them; how high its feeling feet hang when they touch, and the rise of the body
+pub fn walks(kind: i32, file: &str) {
+    let g = sys::card();
+    let n = 460usize;
+    let (w, h) = (n * 4, n * 3);
+    let mut all = vec![0u8; w * h * 3];
+    let mut b = beast(kind, 12);
+    let real = has("JERKS");
+    b.jerky(real);
+    b.stay(true);
+    let mut s = Stage::new(g, &*b, 2);
+    s.size(1920, 1080, 4, 62.);
+    let (mut low, mut taps, mut on) = (9f32, 0, [true; 2]);
+    let (mut lo, mut hi) = (9f32, -9f32);
+    let mut k = 0;
+    let fast = std::env::var("RUSH")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(1.);
+    let (mut far, mut top, mut old) = (0f32, 0f32, s.world_of(&*b));
+    let quick = fast > 1.5;
+    for i in 0..600 {
+        b.rush(fast);
+        let p = s.world_of(&*b);
+        top = top.max((p - old).flat().len() * 60.);
+        old = p;
+        let c = match i {
+            0 => Some((420., 420.)),
+            240 => Some((1500., 760.)),
+            _ => None,
+        };
+        s.step(&mut *b, 1. / 60., c);
+        if i > 250 && k < 12 {
+            far = far.max(
+                (0..8)
+                    .filter(|q| !(kind == 3 && q / 2 == 1))
+                    .map(|q| (b.limbs()[q * 5 + 4].b - p).flat().len())
+                    .fold(0., f32::max),
+            );
+            for q in 0..2 {
+                let z = b.limbs()[(2 + q) * 5 + 4].b.2;
+                low = low.min(z);
+                let t = z < 0.12;
+                if t && !on[q] {
+                    taps += 1;
+                }
+                on[q] = t;
+            }
+            let z = b.balls()[0].at.2;
+            lo = lo.min(z);
+            hi = hi.max(z);
+        }
+        if i > if quick { 318 } else { 285 } && i % if quick { 4 } else { 6 } == 0 && k < 12 {
+            let bg = if k % 2 == 0 { 240. } else { 26. };
+            s.behind(if k % 2 == 0 { 0.9 } else { 0.1 });
+            s.draw(&*b, 4, (0, 0), None);
+            let (a, t) = s.sheet();
+            let mut px = vec![0u8; (a * t * 4) as usize];
+            px.copy_from_slice(&s.pixels());
+            let (x0, y0) = ((a - n as i32) / 2, (t - n as i32) / 2);
+            for y in 0..n {
+                for x in 0..n {
+                    let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                    let mut p = [bg; 3];
+                    if sx >= 0 && sy >= 0 && sx < a && sy < t {
+                        let o = (((t - 1 - sy) * a + sx) * 4) as usize;
+                        for j in 0..3 {
+                            p[j] = px[o + j] as f32 + bg * (1. - px[o + 3] as f32 / 255.);
+                        }
+                    }
+                    let z = ((h - 1 - (y + k / 4 * n)) * w + x + k % 4 * n) * 3;
+                    for j in 0..3 {
+                        all[z + j] = p[j].min(255.) as u8;
+                    }
+                }
+            }
+            k += 1;
+        }
+    }
+    println!("{} {}: lowest feeling foot {low:.2}, touches {taps}, the body rises {:.2}, farthest foot {far:.2}, speed {top:.1}", WHO[kind as usize], if real { "real" } else { "cartoon" }, hi - lo);
+    crate::fly::bmp(file, w, h, &all);
+}
+
+/// a mouse goes in jerks round a jumper: how quickly it turns to it and how long it stands still between; and a big picture of its face
+pub fn looks(file: &str) {
+    let g = sys::card();
+    let mut b = beast(4, 12);
+    b.jerky(true);
+    b.stay(true);
+    let mut s = Stage::new(g, &*b, 2);
+    s.size(1920, 1080, 4, 62.);
+    s.behind(0.9);
+    let n = 170usize;
+    let (w, h) = (n * 4 * 3, n * 3 * 2);
+    let _ = h;
+    let mut all = vec![0u8; w * n * 3 * 3];
+    let h = n * 3;
+    let (mut most, mut still, mut turns, mut was, mut moving) = (0f32, 0, 0, 0f32, false);
+    let mut errs = vec![];
+    for i in 0..1500 {
+        let t = i as f32 / 60.;
+        let k = (t / 2.).floor();
+        let a = -1.57 + 1.25 * (k * 2.4).sin();
+        let me = s.pixel(s.world_of(&*b));
+        let m = (me.0 + 300. * a.cos(), me.1 - 260. * a.sin());
+        if i > 60 {
+            b.look(s.world(m.0, m.1));
+        }
+        s.step(&mut *b, 1. / 60., None);
+        let f = b.face();
+        let v = (f - was).abs() * 60.;
+        was = f;
+        if i > 5 {
+            most = most.max(v);
+            if v < 0.02 {
+                still += 1;
+            }
+            let go = v > 0.6;
+            if go && !moving {
+                turns += 1;
+            }
+            moving = go;
+        }
+        if i % 120 == 100 {
+            let q = s.world(m.0, m.1).unwrap() - s.world_of(&*b);
+            errs.push(around(q.1.atan2(q.0) - f).abs());
+        }
+        if i >= 70 && (i - 70) % 57 == 0 {
+            let c = (i - 70) / 57;
+            if c < 12 {
+                s.draw(&*b, 4, (0, 0), None);
+                let (a, t) = s.sheet();
+                let mut px = vec![0u8; (a * t * 4) as usize];
+                px.copy_from_slice(&s.pixels());
+                let (x0, y0) = ((a - n as i32) / 2, (t - n as i32) / 2);
+                for y in 0..n {
+                    for x in 0..n {
+                        let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                        let mut p = [240f32; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < t {
+                            let o = (((t - 1 - sy) * a + sx) * 4) as usize;
+                            for k in 0..3 {
+                                p[k] = px[o + k] as f32 + 240. * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        let z = ((h - 1 - (y + c / 4 * n)) * w + x + c % 4 * n) * 3;
+                        for k in 0..3 {
+                            all[z + k] = p[k].min(255.) as u8;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("fastest turn {:.0} degrees a second, {turns} turns in 25 s, still {:.0} % of the time, off by {:.0} degrees on the average", most.to_degrees(), still as f32 / 15., (errs.iter().sum::<f32>() / errs.len() as f32).to_degrees());
+    crate::fly::bmp(file, w, h, &all);
+}
+
+/// the hanging widow is called, sent to the edges and frightened at random moments, also half way: the largest step of the body and of a claw in one frame
+pub fn rimjumps() {
+    let g = sys::card();
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    let (mut body, mut tip, mut scared) = ((0f32, String::new()), [0f32; 8], [0f32; 8]);
+    let (mut big, mut frames) = (0, 0);
+    for seed in 0..40u64 {
+        let mut b = beast(2, seed + 1);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        let q = crate::web::Web::new(5, whole, (false, false), 1040., true);
+        let mut d = Dice(seed * 7919 + 1);
+        s.step(&mut *b, dt, None);
+        b.nest(q.area(&s));
+        let (mut next, mut fear) = (0f32, 0f32);
+        let mut old: Option<(V, Vec<V>)> = None;
+        let mut what = "start";
+        for i in 0..60 * 120 {
+            let t = i as f32 * dt;
+            let mut click = None;
+            b.nest(q.area(&s));
+            fear -= dt;
+            if t >= next {
+                let top = if d.one() < 0.5 { 1.2 } else { 7. };
+                next = t + d.from(0.05, top);
+                let r = d.one();
+                let any = (d.from(60., 1860.), d.from(60., 1000.));
+                if r < 0.25 {
+                    click = Some(any);
+                    what = "called";
+                } else if r < 0.40 {
+                    click = Some(q.heart());
+                    what = "into the web";
+                } else if r < 0.75 {
+                    let edge = match (d.one() * 4.) as i32 {
+                        0 => (any.0, 0.),
+                        1 => (1920., any.1),
+                        2 => (any.0, 1040.),
+                        _ => (0., any.1),
+                    };
+                    let at = if d.one() < 0.6 { edge } else { any };
+                    let (p, f) = (s.world(at.0, at.1).unwrap(), s.world(0., 1040.).unwrap());
+                    b.rim(p, f.1);
+                    what = "along the edge";
+                } else if r < 0.87 {
+                    click = Some(s.pixel(s.world_of(&*b)));
+                    fear = 0.8;
+                    what = "frightened";
+                }
+            }
+            s.step(&mut *b, dt, click);
+            let now = (
+                b.place(),
+                (0..8).map(|k| b.limbs()[k * 5 + 4].b).collect::<Vec<_>>(),
+            );
+            if let Some((p, tips)) = &old {
+                frames += 1;
+                let j = (now.0 - *p).len();
+                if j > 0.2 {
+                    big += 1;
+                    if has("JUMPS") && big < 30 {
+                        println!("  seed {seed} t {t:.2} {what}: {j:.2} {}", b.mood());
+                    }
+                }
+                if j > body.0 {
+                    body = (j, format!("seed {seed} t {t:.2}, {what}, {}", b.mood()));
+                }
+                for k in 0..8 {
+                    let j = (now.1[k] - tips[k]).len();
+                    let to = if fear > 0. {
+                        &mut scared[k]
+                    } else {
+                        &mut tip[k]
+                    };
+                    *to = to.max(j);
+                }
+            }
+            old = Some(now);
+        }
+    }
+    println!("{frames} frames: the body per frame up to {:.2} ({}), frames with a jump above 0.2: {big}\n  leg tips per frame: {tip:.2?}\n  in the first 0.8 s of a fright: {scared:.2?}", body.0, body.1);
+}
+
+/// after the run to a called place: how far the body still travels and how soon it stands, whether standing feet slide; with a file: twelve frames of the stop, camera fixed
+pub fn stops(file: &str) {
+    let g = sys::card();
+    let dt = 1. / 60.;
+    let kinds: Vec<i32> = std::env::var("KIND")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .map_or(vec![0, 1, 3, 4], |k| vec![k]);
+    for kind in kinds {
+        for real in [true, false] {
+            if file.len() > 1 && !real {
+                continue;
+            }
+            let mut b = beast(kind, 5);
+            b.jerky(real);
+            b.stay(true);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, 62.);
+            s.step(&mut *b, dt, None);
+            let file = if file == "x" { "" } else { file };
+            let (mut far, mut over, mut body, mut long, mut slid, mut jump, mut got) =
+                (0f32, 0f32, 0f32, 0f32, 0f32, 0f32, 0);
+            let mut fast = 0f32;
+            let lap: usize = std::env::var("LAP")
+                .ok()
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(1);
+            for (nth, q) in [
+                (300f32, 800f32),
+                (1650., 300.),
+                (300., 600.),
+                (1500., 800.),
+                (900., 250.),
+                (400., 400.),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let goal = s.world(q.0, q.1).unwrap();
+                let mut old = s.world_of(&*b);
+                let mut tips: Vec<V> = vec![];
+                let mut here: Option<(V, V, usize)> = None;
+                let mut path = vec![];
+                let mut shots: Vec<Vec<u8>> = vec![];
+                for i in 0..60 * 30 {
+                    b.rush(1.);
+                    s.step(&mut *b, dt, if i == 0 { Some(q) } else { None });
+                    let p = s.world_of(&*b);
+                    let v = (p - old).flat().len() / dt;
+                    let way = (p - old).flat();
+                    old = p;
+                    let now: Vec<V> = (0..8).map(|k| b.limbs()[k * 5 + 4].b).collect();
+                    if here.is_none() && i > 5 && b.mood() == "Feel" {
+                        here = Some((p - way, way.unit(), i));
+                        fast = fast.max(v);
+                    }
+                    if let Some((_, _, at)) = here {
+                        let t = i - at;
+                        if v > 0.3 {
+                            long = long.max((t + 1) as f32 * dt);
+                        }
+                        path.push(b.balls()[0].at);
+                        if t < 36 && tips.len() == 8 {
+                            for k in (0..8).filter(|k| kind != 3 || k / 2 != 1) {
+                                let d = (now[k] - tips[k]).flat().len();
+                                if now[k].2 < 0.07 && tips[k].2 < 0.07 {
+                                    slid = slid.max(d);
+                                }
+                                jump = jump.max((now[k] - tips[k]).len());
+                            }
+                        }
+                        if t >= 70 {
+                            break;
+                        }
+                    }
+                    tips = now;
+                    if !file.is_empty() && nth == lap {
+                        let shoot = match here {
+                            None => (b.mood() == "Walk") && (goal - p).flat().len() < 6.,
+                            Some((_, _, at)) => i - at < 8,
+                        };
+                        if shoot {
+                            s.behind(0.9);
+                            s.draw(&*b, 4, (0, 0), None);
+                            let (a, t) = s.sheet();
+                            let mut px = vec![0u8; (a * t * 4) as usize];
+                            px.copy_from_slice(&s.pixels());
+                            let end = s.pixel(goal);
+                            let n = 460i32;
+                            let mut pic = vec![240u8; (n * n * 3) as usize];
+                            for y in 0..n {
+                                for x in 0..n {
+                                    let (sx, sy) = (
+                                        end.0 as i32 - n / 2 + x - s.cell0.0 * s.cw,
+                                        end.1 as i32 - n / 2 + y - s.cell0.1 * s.cw * 2,
+                                    );
+                                    if sx >= 0 && sy >= 0 && sx < a && sy < t {
+                                        let o = (((t - 1 - sy) * a + sx) * 4) as usize;
+                                        for j in 0..3 {
+                                            pic[(((n - 1 - y) * n + x) * 3) as usize + j] =
+                                                (px[o + j] as f32
+                                                    + 240. * (1. - px[o + 3] as f32 / 255.))
+                                                    .min(255.)
+                                                    as u8;
+                                        }
+                                    }
+                                }
+                            }
+                            shots.push(pic);
+                            if here.is_none() && shots.len() > 4 {
+                                shots.remove(0);
+                            }
+                        }
+                    }
+                }
+                if let Some((from, dir, _)) = here {
+                    got += 1;
+                    let end = s.world_of(&*b);
+                    far = far.max((end - from).flat().len());
+                    over = over.max((end - goal).flat().dot(dir));
+                    let rest = *path.last().unwrap();
+                    body = body.max(
+                        path.iter()
+                            .map(|c| (*c - rest).flat().dot(dir))
+                            .fold(0., f32::max),
+                    );
+                }
+                if !file.is_empty() && nth == lap {
+                    let n = 460usize;
+                    let (w, h) = (n * 4, n * 3);
+                    let mut all = vec![128u8; w * h * 3];
+                    for (k, pic) in shots.iter().take(12).enumerate() {
+                        for y in 0..n - 2 {
+                            let from = y * n * 3;
+                            let to = ((h - (k / 4 + 1) * n + y) * w + k % 4 * n) * 3;
+                            all[to..to + (n - 2) * 3]
+                                .copy_from_slice(&pic[from..from + (n - 2) * 3]);
+                        }
+                    }
+                    crate::fly::bmp(file, w, h, &all);
+                    break;
+                }
+            }
+            println!("{} {} ({got} times): after the goal the body goes up to {far:.2}, past the goal {over:.2}, recoil {body:.2}, stands after {long:.2} s, a standing foot shifts per frame up to {slid:.2}, a leg tip per frame up to {jump:.2}, speed on arrival {fast:.1}", WHO[kind as usize], if real { "real" } else { "cartoon" });
+        }
+    }
+}
+
+/// across the screen and back on a call, cartoon and real: the time, the greatest speed, how long it stood, steps a second, how far a standing foot slides
+pub fn pace() {
+    let g = sys::card();
+    for kind in [0, 1, 3, 4] {
+        for real in [false, true] {
+            let mut b = beast(kind, 5);
+            b.jerky(real);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, 62.);
+            let dt = 1. / 60.;
+            let (mut top, mut stood, mut slid, mut n, mut ups, mut got) =
+                (0f32, 0, 0f32, 0, 0, vec![]);
+            let mut was: Vec<V> = vec![];
+            let mut air = vec![false; 8];
+            let mut flew = false; /* in the air in the frame before */
+            let mut old = s.world_of(&*b);
+            let mut line = String::new();
+            for (lap, q) in [(300f32, 800f32), (1650., 300.), (300., 600.)]
+                .into_iter()
+                .enumerate()
+            {
+                let to = s.world(q.0, q.1);
+                let mut t = 0.;
+                for i in 0..60 * 40 {
+                    b.rush(1.);
+                    s.step(&mut *b, dt, if i == 0 { Some(q) } else { None });
+                    t += dt;
+                    let p = s.world_of(&*b);
+                    let v = (p - old).flat().len() / dt;
+                    old = p;
+                    if lap > 0 {
+                        n += 1;
+                        top = top.max(v);
+                        if v < 0.05 {
+                            stood += 1;
+                        }
+                        if i % 6 == 0 && lap == 1 && line.len() < 230 {
+                            line += &format!(" {v:.0}");
+                        }
+                        let tips: Vec<V> = (0..8).map(|k| b.limbs()[k * 5 + 4].b).collect();
+                        if was.len() == 8 {
+                            for k in (0..8).filter(|k| kind != 3 || k / 2 != 1) {
+                                let up = tips[k].2 > 0.13;
+                                if up && !air[k] {
+                                    ups += 1;
+                                }
+                                air[k] = up;
+                                if !up && !flew /* the last frame of a low leap ends under the height that counts as standing, and every foot travels with the body in it */ && was[k].2 < 0.10 && tips[k].2 < 0.10
+                                {
+                                    slid =
+                                        slid.max((tips[k] - was[k]).flat().len() / dt / v.max(1.));
+                                }
+                            }
+                        }
+                        was = tips;
+                        flew = b.lift() > 0.;
+                    }
+                    if to.map_or(false, |c| (c - p).flat().len() < 0.6) {
+                        got.push(t);
+                        break;
+                    }
+                }
+            }
+            println!("{} {}: there and back {got:.1?} s, at most {top:.1} bodies a second, stood {:.0}%, steps of every leg a second {:.1}, a foot slides {slid:.2}\n  {line}", WHO[kind as usize], if real { "real" } else { "cartoon" }, stood as f32 / n as f32 * 100., ups as f32 / 8. / (n as f32 * dt));
+        }
+    }
+}
+
+/// frightened in the middle of its habit: how far a tip of a leg goes in a frame in the first third of a second, against the same fright without a habit
+fn scared_habit(g: &crate::gl::Gl) {
+    let dt = 1. / 60.;
+    for kind in std::env::var("RKIND")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .map_or(vec![0, 1, 3, 4], |k| vec![k])
+    {
+        for real in [true, false] {
+            let (mut most, mut late, mut first) = ([0f32; 2], [0f32; 2], [0f32; 2]);
+            let mut pose = [0f32; 2];
+            let steps = |b: &dyn Animal| -> Vec<f32> {
+                let t = b.state();
+                t.split("steps [")
+                    .nth(1)
+                    .unwrap()
+                    .split(']')
+                    .next()
+                    .unwrap()
+                    .split(", ")
+                    .map(|x| x.parse().unwrap())
+                    .collect()
+            };
+            for k in 0..24 {
+                for (n, habit) in [false, true].into_iter().enumerate() {
+                    let mut b = beast(kind, 5);
+                    b.jerky(real);
+                    let mut s = Stage::new(g.clone(), &*b, 2);
+                    s.size(1920, 1080, 4, 62.);
+                    for _ in 0..60 {
+                        b.neat();
+                        b.stay(true);
+                        s.step(&mut *b, dt, None);
+                    }
+                    if habit {
+                        b.habit();
+                    }
+                    for _ in 0..20 + k * 14 {
+                        b.rush(1.);
+                        b.stay(true);
+                        s.step(&mut *b, dt, None);
+                    }
+                    if habit && !b.habits() {
+                        continue;
+                    }
+                    let p = s.world_of(&*b);
+                    let a = b.face();
+                    b.fear(Some(p + V(a.cos(), a.sin(), 0.) * 2.));
+                    b.stay(false);
+                    let away = s.pixel(p - V(a.cos(), a.sin(), 0.) * 6.);
+                    let mut old: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                    let mut off = -1;
+                    let mut up = steps(&*b);
+                    for i in 0..20 {
+                        b.rush(3.);
+                        s.step(&mut *b, dt, if i == 0 { Some(away) } else { None });
+                        let now: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                        let m = (0..8).map(|q| (now[q] - old[q]).len()).fold(0., f32::max);
+                        let next = steps(&*b);
+                        for q in 0..8 {
+                            if up[q] >= 1. && next[q] >= 1. {
+                                pose[n] = pose[n].max((now[q] - old[q]).len());
+                            }
+                        }
+                        up = next;
+                        most[n] = most[n].max(m);
+                        if i < 6 {
+                            first[n] = first[n].max(m);
+                        }
+                        old = now;
+                        if off < 0 && (s.world_of(&*b) - p).flat().len() > 0.2 {
+                            off = i;
+                        }
+                    }
+                    late[n] = late[n].max(if off < 0 { 20. } else { off as f32 } * dt);
+                }
+            }
+            println!("{} {}: a fright, a leg tip per frame: without a habit {:.2}, in the middle of one {:.2}; set off after {:.2} and {:.2} s; in the first 0.1 s {:.2} and {:.2}; a standing one (not stepping) {:.2} and {:.2}", WHO[kind as usize], if real { "real" } else { "cartoon" }, most[0], most[1], late[0], late[1], first[0], first[1], pose[0], pose[1]);
+        }
+    }
+}
+
+/// running: calls across the screen at an easy and at a frightened pace, then dashes. In frames of a run (fast, not in a leap): how few feet are on the floor,
+/// how often none, how far a standing and a carried foot go in a frame. With a .bmp: twelve frames in a row of a running one (RKIND, RCART=1, RSKIP, ZOOM)
+pub fn runs(file: &str) {
+    let g = sys::card();
+    let dt = 1. / 60.;
+    let env = |n: &str, d: f32| {
+        std::env::var(n)
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(d)
+    };
+    let tips = |b: &dyn Animal| -> Vec<V> { (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect() };
+    if file.ends_with(".bmp") {
+        let (kind, real) = (env("RKIND", 0.) as i32, env("RCART", 0.) == 0.);
+        let (n, cols, mut skip) = (env("ZOOM", 420.) as usize, 4usize, env("RSKIP", 14.) as i32);
+        let (w, h) = (n * cols, n * 3);
+        let mut all = vec![128u8; w * h * 3];
+        let mut b = beast(kind, 5);
+        b.jerky(real);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        let mut old = s.world_of(&*b);
+        let mut k = 0;
+        for i in 0..2000 {
+            b.rush(3.6);
+            s.step(
+                &mut *b,
+                dt,
+                if i % 240 == 0 {
+                    Some(if i / 240 % 2 == 0 {
+                        (1650., 300.)
+                    } else {
+                        (250., 800.)
+                    })
+                } else {
+                    None
+                },
+            );
+            let p = s.world_of(&*b);
+            let v = (p - old).flat().len() / dt;
+            old = p;
+            if skip > 0 {
+                if v > 4. {
+                    skip -= 1;
+                }
+                continue;
+            }
+            let at = s.pixel(p);
+            s.behind(0.9);
+            s.draw(&*b, 4, (0, 0), None);
+            let (a, tl) = s.sheet();
+            let mut px = vec![0u8; (a * tl * 4) as usize];
+            px.copy_from_slice(&s.pixels());
+            let (x0, y0) = (
+                at.0 as i32 - n as i32 / 2 - s.cell0.0 * s.cw,
+                at.1 as i32 - n as i32 / 2 - s.cell0.1 * s.cw * 2,
+            );
+            let (col, row) = (k % cols, k / cols);
+            for y in 0..n {
+                for x in 0..n {
+                    let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                    let mut c = [240.; 3];
+                    if sx >= 0 && sy >= 0 && sx < a && sy < tl {
+                        let o = (((tl - 1 - sy) * a + sx) * 4) as usize;
+                        for j in 0..3 {
+                            c[j] = px[o + j] as f32 + 240. * (1. - px[o + 3] as f32 / 255.);
+                        }
+                    }
+                    if x < 2 || y < 2 {
+                        c = [128.; 3];
+                    }
+                    let z = ((h - 1 - (y + row * n)) * w + x + col * n) * 3;
+                    for j in 0..3 {
+                        all[z + j] = c[j].min(255.) as u8;
+                    }
+                }
+            }
+            let now = tips(&*b);
+            println!(
+                "frame {k}: speed {v:.1}, on the floor {}",
+                now.iter()
+                    .map(|t| if t.2 < 0.07 { '#' } else { '.' })
+                    .collect::<String>()
+            );
+            k += 1;
+            if k == 12 {
+                break;
+            }
+        }
+        crate::fly::bmp(file, w, h, &all);
+        return;
+    }
+    if file == "habit" {
+        scared_habit(&g);
+        return;
+    }
+    for kind in std::env::var("RKIND")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .map_or(vec![0, 1, 3, 4], |k| vec![k])
+    {
+        for real in [true, false]
+            .into_iter()
+            .filter(|r| std::env::var("RREAL").map_or(true, |x| (x == "1") == *r))
+        {
+            for unit in [62., 16.] {
+                let mut said = String::new();
+                for (name, hurry, lunge) in [
+                    ("running", 1.0f32, false),
+                    ("a fright", 3.6, false),
+                    ("a dash", 1.0, true),
+                ] {
+                    let (mut floor, mut none, mut few, mut n, mut slid, mut air, mut top) =
+                        (9, 0, 0, 0, 0f32, 0f32, 0f32);
+                    for seed in 0..if lunge { 16u64 } else { 3 } {
+                        let mut b = beast(kind, 5 + seed);
+                        b.jerky(real);
+                        let mut s = Stage::new(g.clone(), &*b, 2);
+                        s.size(1920, 1080, 4, unit);
+                        for _ in 0..60 {
+                            b.stay(lunge);
+                            s.step(&mut *b, dt, None);
+                        }
+                        let mut old = tips(&*b);
+                        let mut was = s.world_of(&*b);
+                        let mut lift = 0.;
+                        if lunge {
+                            let a = b.face();
+                            let to = was + V(a.cos(), a.sin(), 0.) * (2.5 + 0.2 * seed as f32);
+                            b.lunge(to);
+                        }
+                        for i in 0..if lunge { 40 } else { 960 } {
+                            b.rush(hurry);
+                            b.stay(lunge);
+                            let click = if !lunge && i % 240 == 0 {
+                                Some(
+                                    [
+                                        (1650., 300.),
+                                        (250., 800.),
+                                        (1500., 850.),
+                                        (300., 300.),
+                                        (900., 500.),
+                                    ][i / 240 % 5],
+                                )
+                            } else {
+                                None
+                            };
+                            s.step(&mut *b, dt, click);
+                            let p = s.world_of(&*b);
+                            let v = (p - was).flat().len() / dt;
+                            was = p;
+                            let now = tips(&*b);
+                            let high = b.lift().max(lift);
+                            lift = b.lift();
+                            if v > if lunge { 3. } else { 2. } && high == 0. && b.mood() != "Threat"
+                            {
+                                let mut down = 0;
+                                for q in 0..8 {
+                                    if kind == 3 && q / 2 == 1 {
+                                        continue;
+                                    }
+                                    if now[q].2 < 0.07 {
+                                        down += 1;
+                                    }
+                                    if now[q].2 < 0.07 && old[q].2 < 0.07 {
+                                        slid = slid.max((now[q] - old[q]).flat().len());
+                                    } else {
+                                        air = air.max((now[q] - old[q]).len());
+                                    }
+                                }
+                                n += 1;
+                                top = top.max(v);
+                                floor = floor.min(down);
+                                if down == 0 {
+                                    none += 1;
+                                }
+                                if down < 3 {
+                                    few += 1;
+                                }
+                            }
+                            old = now;
+                        }
+                    }
+                    if n > 0 {
+                        said += &format!("\n  {name}: {n} frames, up to {top:.1}; on the floor at least {floor}, fewer than three {:.1}%, none {:.1}%, standing {slid:.2}, carried {air:.2}", 100. * few as f32 / n as f32, 100. * none as f32 / n as f32);
+                    }
+                }
+                println!(
+                    "{} {} {unit:.0}:{said}",
+                    WHO[kind as usize],
+                    if real { "real" } else { "cartoon" }
+                );
+            }
+        }
+    }
+}
+
+/// size for the checks, 62 unless told otherwise
+fn small() -> f32 {
+    std::env::var("UNIT")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(62.)
+}
+
+/// the hunter's manners in numbers, without a window: how soon it turns to the fly, how well it keeps it in front, stops for nothing; and a cursor that rushes about beside it
+pub fn hunter(file: &str) {
+    let g = sys::card();
+    if file.ends_with(".bmp") {
+        hunter_film(g, file);
+        return;
+    }
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    use crate::fly::Does;
+    for kind in [0, 1, 3, 4] {
+        for real in [true, false] {
+            let (
+                mut appear,
+                mut na,
+                mut land,
+                mut nl,
+                mut ea,
+                mut ca,
+                mut eg,
+                mut cg,
+                mut back,
+                mut near_,
+                mut long,
+                mut won,
+                mut stops,
+                mut foot,
+                mut fjump,
+            ) = (
+                0f32, 0, 0f32, 0, 0f32, 0, 0f32, 0, 0, 0, 0f32, 0, 0, 0f32, 0f32,
+            );
+            let times = 32u64;
+            let mut s = Stage::new(g.clone(), &*beast(kind, 5), 2);
+            s.size(1920, 1080, 4, 62.);
+            for k in 0..times {
+                let mut b = beast(kind, 5);
+                b.jerky(real);
+                for _ in 0..90 {
+                    s.step(&mut *b, dt, None);
+                }
+                let mut f = crate::fly::Fly::new(k * 7919 + 3, whole, true);
+                let (mut since_a, mut since_l, mut seen, mut stood) = (-1f32, -1f32, false, 0f32);
+                let mut old: Vec<V> = vec![];
+                let mut t = 0.;
+                let mut struck = 99;
+                while f.does != Does::Gone && f.does != Does::Held && t < 120. {
+                    t += dt;
+                    s.camera();
+                    let near = s.pixel(s.world_of(&*b));
+                    let was = f.does;
+                    f.step(whole, near, s.unit, (-999., -999.), None, dt);
+                    let (_, go) = f.hunt(
+                        &mut *b,
+                        &s,
+                        crate::mind::sight(kind as usize),
+                        kind == 4,
+                        dt,
+                    );
+                    let p0 = s.world_of(&*b);
+                    let a0 = b.face();
+                    s.step(&mut *b, dt, go);
+                    let body = s.world_of(&*b);
+                    let tips: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                    struck = if b.lunging() { 0 } else { struck + 1 };
+                    if !old.is_empty() && struck > 30 && kind != 4 {
+                        for q in 0..8 {
+                            let m = (tips[q] - old[q]).len();
+                            foot = foot.max(m);
+                        }
+                    }
+                    old = tips;
+                    fjump = fjump.max((body - p0).flat().len());
+                    let on = f.p.0 > 0. && f.p.0 < 1920. && f.p.1 > 0. && f.p.1 < 1080.;
+                    if !on || f.does == Does::Held {
+                        continue;
+                    }
+                    let Some(q) = s.world(f.p.0, f.p.1) else {
+                        continue;
+                    };
+                    let v = (q - body).flat();
+                    let err = around(v.1.atan2(v.0) - b.face()).abs();
+                    let d = v.len();
+                    if !seen {
+                        seen = true;
+                        since_a = 0.;
+                    }
+                    if was == Does::Air && f.does == Does::Sit {
+                        since_l = 0.;
+                    }
+                    for (since, sum, n) in [
+                        (&mut since_a, &mut appear, &mut na),
+                        (&mut since_l, &mut land, &mut nl),
+                    ] {
+                        if *since >= 0. {
+                            *since += dt;
+                            if err < 0.4 || *since > 3. {
+                                *sum += *since;
+                                *n += 1;
+                                *since = -1.;
+                            }
+                        }
+                    }
+                    if f.does == Does::Air {
+                        ea += err;
+                        ca += 1;
+                    } else {
+                        eg += err;
+                        cg += 1;
+                    }
+                    if d < 8. {
+                        near_ += 1;
+                        if err > std::f32::consts::PI / 2. {
+                            back += 1;
+                        }
+                    }
+                    let range = if kind == 4 { 7.6 } else { 5.6 };
+                    let idle = f.does == Does::Sit
+                        && !b.lunging()
+                        && d > range + 0.15
+                        && (body - p0).flat().len() < 0.004
+                        && around(b.face() - a0).abs() < 0.004;
+                    if idle {
+                        let before = stood;
+                        stood += dt;
+                        if before <= 0.35 && stood > 0.35 {
+                            stops += 1;
+                        }
+                    } else {
+                        stood = 0.;
+                    }
+                }
+                if f.does == Does::Held {
+                    won += 1;
+                    long += f.lived();
+                }
+            }
+            let n = |x: i32| x.max(1) as f32;
+            println!("{} {}: turned {:.2} s after it appeared, {:.2} s after it landed; the gaze is off in flight by {:.2}, on the floor by {:.2} rad; its back to it nearby {:.1} %; caught {won}/{times} in {:.1} s; stamping {:.2} a hunt; a foot per frame {foot:.2}, the body {fjump:.2}", WHO[kind as usize], if real { "real" } else { "cartoon" }, appear / n(na), land / n(nl), ea / n(ca), eg / n(cg), 100. * back as f32 / n(near_), long / n(won), stops as f32 / times as f32);
+        }
+    }
+    /* a cursor that rushes back and forth on an arc beside it */
+    for kind in [0, 1, 3, 4] {
+        for real in [true, false] {
+            let (mut first, mut e, mut c, mut away) = (0f32, 0f32, 0, 0);
+            let times = 8;
+            let mut s = Stage::new(g.clone(), &*beast(kind, 5), 2);
+            s.size(1920, 1080, 4, 62.);
+            for k in 0..times {
+                let mut b = beast(kind, 5);
+                b.jerky(real);
+                let mut m = crate::mind::Mind::new(31 + k);
+                m.real = real;
+                let mut got = -1f32;
+                let side = k as f32 / times as f32 * std::f32::consts::TAU;
+                for i in 0..600 {
+                    let t = i as f32 * dt;
+                    s.camera();
+                    let body = s.world_of(&*b);
+                    let a = side + (t * 2.2).sin() * 0.7;
+                    let at = if t < 4. {
+                        (-999., -999.)
+                    } else {
+                        s.pixel(V(body.0 + a.cos() * 4.5, body.1 + a.sin() * 4.5, 0.))
+                    };
+                    let go = m.step(kind as usize, 15, 0, &mut *b, &mut s, at, whole, None, dt);
+                    s.step(&mut *b, dt, go);
+                    if t >= 4. && t < 8. {
+                        s.camera();
+                        if let Some(q) = s.world(at.0, at.1) {
+                            let v = (q - s.world_of(&*b)).flat();
+                            let err = around(v.1.atan2(v.0) - b.face()).abs();
+                            if got < 0. && err < 0.45 {
+                                got = t - 4.;
+                            }
+                            if t >= 5. {
+                                e += err;
+                                c += 1;
+                                if err > std::f32::consts::PI / 2. {
+                                    away += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                first += if got < 0. { 4. } else { got };
+            }
+            println!(
+                "{} {}, the mouse: turned in {:.2} s, off by {:.2} rad, its back to it {:.0} %",
+                WHO[kind as usize],
+                if real { "real" } else { "cartoon" },
+                first / times as f32,
+                e / c.max(1) as f32,
+                100. * away as f32 / c.max(1) as f32
+            );
+        }
+    }
+}
+
+/// a turn where it stands, led as the hunt leads it: how far a foot goes in a frame, standing and carried, how long it takes, how few legs are on the floor, legs that cross.
+/// With a .bmp: twelve pictures of a turn of 135 degrees. TKIND, TCART=1, TSTEP frames between pictures, TANG degrees, ZOOM
+pub fn turns(file: &str) {
+    let g = sys::card();
+    let dt = 1. / 60.;
+    let env = |n: &str, d: f32| {
+        std::env::var(n)
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(d)
+    };
+    let stage = |kind: i32, unit: f32| {
+        let mut s = Stage::new(g.clone(), &*beast(kind, 5), 2);
+        s.size(1920, 1080, 4, unit);
+        s
+    };
+    let ready = |s: &mut Stage, kind: i32, real: bool, seed: u64| {
+        let mut b = beast(kind, seed);
+        b.jerky(real);
+        b.stay(true);
+        for _ in 0..120 {
+            b.neat();
+            b.stay(true);
+            s.step(&mut *b, dt, None);
+        }
+        b
+    };
+    let turn = |b: &mut dyn Animal, s: &mut Stage, gaze: &mut crate::fly::Gaze, a: f32| {
+        let body = s.world_of(b);
+        let (look, _) = gaze.step(b, body, V(a.cos(), a.sin(), 0.), 0., dt);
+        b.drive(body, 0., look, 0.);
+        s.step(b, dt, None);
+    };
+    if file.ends_with(".bmp") {
+        let (kind, real) = (env("TKIND", 0.) as i32, env("TCART", 0.) == 0.);
+        let every = env("TSTEP", 2.) as usize;
+        let (n, cols) = (env("ZOOM", 400.) as usize, 4usize);
+        let (w, h) = (n * cols, n * 3);
+        let mut all = vec![128u8; w * h * 3];
+        let mut s = stage(kind, 62.);
+        let mut b = ready(&mut s, kind, real, 5);
+        s.behind(0.9);
+        let at = s.pixel(s.world_of(&*b));
+        let a = b.face() + env("TANG", 135.).to_radians();
+        let mut gaze = crate::fly::Gaze::default();
+        let mut k = 0;
+        for i in 0..12 * every {
+            if i % every == 0 {
+                s.draw(&*b, 4, (0, 0), None);
+                let (a, tl) = s.sheet();
+                let mut px = vec![0u8; (a * tl * 4) as usize];
+                px.copy_from_slice(&s.pixels());
+                let (x0, y0) = (
+                    at.0 as i32 - n as i32 / 2 - s.cell0.0 * s.cw,
+                    at.1 as i32 - n as i32 / 2 - s.cell0.1 * s.cw * 2,
+                );
+                let (col, row) = (k % cols, k / cols);
+                for y in 0..n {
+                    for x in 0..n {
+                        let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                        let mut c = [240.; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < tl {
+                            let o = (((tl - 1 - sy) * a + sx) * 4) as usize;
+                            for j in 0..3 {
+                                c[j] = px[o + j] as f32 + 240. * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        if x < 2 || y < 2 {
+                            c = [128.; 3];
+                        }
+                        let z = ((h - 1 - (y + row * n)) * w + x + col * n) * 3;
+                        for j in 0..3 {
+                            all[z + j] = c[j].min(255.) as u8;
+                        }
+                    }
+                }
+                k += 1;
+            }
+            turn(&mut *b, &mut s, &mut gaze, a);
+        }
+        crate::fly::bmp(file, w, h, &all);
+        return;
+    }
+    let cross = |a: V, b: V, c: V, d: V| {
+        let z = |p: V, q: V, r: V| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
+        z(a, b, c) * z(a, b, d) < 0. && z(c, d, a) * z(c, d, b) < 0.
+    };
+    for kind in [0, 1, 3, 4] {
+        for real in [true, false] {
+            for unit in [62., 16.] {
+                let mut s = stage(kind, unit);
+                let (mut slid, mut air, mut floor, mut crossed, mut full, mut high) =
+                    (0f32, 0f32, 9, 0, 0f32, 0);
+                let mut times = [[0f32; 2]; 4];
+                for (n, deg) in [45f32, 90., 135., 180.].into_iter().enumerate() {
+                    for (seed, sign) in [(5u64, 1f32), (5, -1.), (11, 1.), (11, -1.)] {
+                        let mut b = ready(&mut s, kind, real, seed);
+                        let a = b.face() + sign * deg.to_radians() * 0.999;
+                        let mut gaze = crate::fly::Gaze::default();
+                        let mut old: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                        let (mut near, mut done) = (-1f32, -1f32);
+                        for i in 0..90 {
+                            turn(&mut *b, &mut s, &mut gaze, a);
+                            let now: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                            let mut down = 0;
+                            let t = (i + 1) as f32 * dt;
+                            for q in 0..8 {
+                                if kind == 3 && q / 2 == 1 {
+                                    continue;
+                                }
+                                let stands = now[q].2 < 0.07 && old[q].2 < 0.07;
+                                if stands {
+                                    slid = slid.max((now[q] - old[q]).flat().len());
+                                } else {
+                                    air = air.max((now[q] - old[q]).len());
+                                }
+                                if now[q].2 < 0.07 {
+                                    down += 1;
+                                }
+                                high = high.max((now[q].2 * 100.) as i32);
+                                let l = &b.limbs()[q * 5..q * 5 + 5];
+                                full = full.max((now[q] - l[0].a).flat().len());
+                            }
+                            floor = floor.min(down);
+                            old = now;
+                            let mut hit = false;
+                            for p in 0..8 {
+                                for q in p + 1..8 {
+                                    for i in 2..5 {
+                                        for j in 2..5 {
+                                            let (x, y) =
+                                                (&b.limbs()[p * 5 + i], &b.limbs()[q * 5 + j]);
+                                            if cross(x.a, x.b, y.a, y.b) {
+                                                hit = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            crossed += hit as i32;
+                            let off = around(a - b.face()).abs();
+                            if near < 0. && off < 0.4 {
+                                near = t;
+                            }
+                            if off > 0.12 {
+                                done = -1.;
+                            } else if done < 0. {
+                                done = t;
+                            }
+                        }
+                        times[n][0] = times[n][0].max(if near < 0. { 9. } else { near });
+                        times[n][1] = times[n][1].max(if done < 0. { 9. } else { done });
+                    }
+                }
+                println!("{} {} {unit:.0}: standing per frame {slid:.2}, carried {air:.2}; to 0.4 rad and to the end, s: {}; on the floor at least {floor}, frames with crossed legs {crossed}, a foot from the hip up to {full:.2}", WHO[kind as usize], if real { "real" } else { "cartoon" }, [45, 90, 135, 180].iter().zip(times).map(|(d, t)| format!("{d}° {:.2}/{:.2}", t[0], t[1])).collect::<Vec<_>>().join(", "));
+            }
+        }
+    }
+    /* flight from a thing that appears in front of a walking one, from eight sides of its way; and a poke right at it */
+    for kind in [0, 1, 3, 4] {
+        for real in [true, false] {
+            let mut s = stage(kind, 62.);
+            let mut said = String::new();
+            for (name, poke) in [("flight", false), ("a poke", true)] {
+                let (mut slid, mut air, mut floor) = (0f32, 0f32, 9);
+                for k in 0..8u64 {
+                    let mut b = ready(&mut s, kind, real, 5 + k);
+                    let to = s.pixel(
+                        s.world_of(&*b)
+                            + V((k as f32 * 0.8).cos(), (k as f32 * 0.8).sin(), 0.) * 7.,
+                    );
+                    b.stay(false);
+                    for i in 0..20 + k as usize * 5 {
+                        s.step(&mut *b, dt, if i == 0 { Some(to) } else { None });
+                    }
+                    let mut old: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                    for i in 0..150 {
+                        let p = s.world_of(&*b);
+                        if poke {
+                            let near = s.pixel(p);
+                            s.step(&mut *b, dt, if i == 0 { Some(near) } else { None });
+                        } else {
+                            if i == 0 {
+                                let a = b.face() + (k as f32 - 3.5) * 0.2;
+                                b.fear(Some(p + V(a.cos(), a.sin(), 0.) * 2.5));
+                            }
+                            if i == 90 {
+                                b.fear(None);
+                            }
+                            s.step(&mut *b, dt, None);
+                        }
+                        let now: Vec<V> = (0..8).map(|q| b.limbs()[q * 5 + 4].b).collect();
+                        let mut down = 0;
+                        let rear = b.mood() == "Threat";
+                        for q in 0..8 {
+                            if kind == 3 && q / 2 == 1 || rear && q < 4 || b.lunging() {
+                                continue;
+                            }
+                            if now[q].2 < 0.07 && old[q].2 < 0.07 {
+                                slid = slid.max((now[q] - old[q]).flat().len());
+                            } else {
+                                air = air.max((now[q] - old[q]).len());
+                            }
+                            if now[q].2 < 0.07 {
+                                down += 1;
+                            }
+                        }
+                        if !b.lunging() && !rear && b.lift() == 0. {
+                            floor = floor.min(down);
+                        }
+                        old = now;
+                    }
+                }
+                said += &format!(
+                    " {name}: standing {slid:.2}, carried {air:.2}{};",
+                    if floor < 9 {
+                        format!(", on the floor at least {floor}")
+                    } else {
+                        String::new() /* it rears: not counted */
+                    }
+                );
+            }
+            println!(
+                "{} {}:{said}",
+                WHO[kind as usize],
+                if real { "real" } else { "cartoon" }
+            );
+        }
+    }
+}
+
+/// one hunt in sixteen pictures in a row, fly and spider whole
+fn hunter_film(g: crate::gl::Gl, file: &str) {
+    use crate::fly::Does;
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    let env = |n: &str, d: u64| {
+        std::env::var(n)
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(d)
+    };
+    let (kind, real, mut seed) = (
+        env("HKIND", 0) as i32,
+        env("HCART", 0) == 0,
+        env("HSEED", 1),
+    );
+    let (tw, th) = (720usize, 540usize);
+    let (w, h) = (tw * 4, th * 4);
+    let mut all = vec![0u8; w * h * 3];
+    let (mut from, mut till, mut mid, mut pass) = (0usize, 0usize, (0f32, 0f32), 0);
+    let mut tries = 0;
+    while pass < 2 {
+        let mut b = beast(kind, 5);
+        b.jerky(real);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        for _ in 0..90 {
+            s.step(&mut *b, dt, None);
+        }
+        let mut f = crate::fly::Fly::new(seed * 7919 + 3, whole, true);
+        let mut tile = 0;
+        let mut landed = 0usize;
+        let mut got = 0usize;
+        for i in 0..7200usize {
+            s.camera();
+            let near = s.pixel(s.world_of(&*b));
+            let was = f.does;
+            f.step(whole, near, s.unit, (-999., -999.), None, dt);
+            let (_, go) = f.hunt(
+                &mut *b,
+                &s,
+                crate::mind::sight(kind as usize),
+                kind == 4,
+                dt,
+            );
+            s.step(&mut *b, dt, go);
+            s.behind(0.9);
+            if landed == 0 && was == Does::Air && f.does == Does::Sit {
+                let me = s.pixel(s.world_of(&*b));
+                if (me.0 - f.p.0).hypot(me.1 - f.p.1) > 6. * s.unit {
+                    landed = i;
+                    if pass == 0 {
+                        mid = ((me.0 + f.p.0) / 2., (me.1 + f.p.1) / 2.);
+                        if (me.0 - f.p.0).abs() > 520. || (me.1 - f.p.1).abs() > 360. {
+                            landed = 0;
+                        }
+                    }
+                }
+            }
+            if got == 0 && f.does == Does::Held {
+                got = i;
+            }
+            if pass == 0 {
+                if got > 0 {
+                    break;
+                }
+                continue;
+            }
+            let step = ((till - from) / 15).clamp(18, 30);
+            let due = from + tile * step;
+            if i + 3 >= due {
+                s.draw(&*b, 4, (0, 0), None);
+            }
+            if i >= due {
+                let (a, t) = s.sheet();
+                let mut px = vec![0u8; (a * t * 4) as usize];
+                px.copy_from_slice(&s.pixels());
+                let mut bug = vec![0u8; crate::fly::SIZE * crate::fly::SIZE * 4];
+                let at = f.draw(s.unit, &mut bug);
+                let (col, row) = (tile % 4, tile / 4);
+                let bg = 236.;
+                for y in 0..th {
+                    for x in 0..tw {
+                        let (sx, sy) = (
+                            mid.0 as i32 - tw as i32 / 2 + x as i32,
+                            mid.1 as i32 - th as i32 / 2 + y as i32,
+                        );
+                        let mut c = [bg; 3];
+                        let (lx, ly) = (sx - s.cell0.0 * s.cw, sy - s.cell0.1 * s.cw * 2);
+                        if lx >= 0 && ly >= 0 && lx < a && ly < t {
+                            let o = (((t - 1 - ly) * a + lx) * 4) as usize;
+                            for k in 0..3 {
+                                c[k] = px[o + k] as f32 + c[k] * (1. - px[o + 3] as f32 / 255.);
+                            }
+                        }
+                        let (fx, fy) = (sx - at.0, sy - at.1);
+                        let m = crate::fly::SIZE as i32;
+                        if f.does != Does::Gone && fx >= 0 && fy >= 0 && fx < m && fy < m {
+                            let o = ((fy * m + fx) * 4) as usize;
+                            for k in 0..3 {
+                                c[k] = bug[o + k] as f32 + c[k] * (1. - bug[o + 3] as f32 / 255.);
+                            }
+                        }
+                        if x < 3 || y < 3 {
+                            c = [128.; 3];
+                        }
+                        let z = ((h - 1 - (y + row * th)) * w + x + col * tw) * 3;
+                        for k in 0..3 {
+                            all[z + k] = c[k].min(255.) as u8;
+                        }
+                    }
+                }
+                tile += 1;
+                if tile == 16 {
+                    break;
+                }
+            }
+        }
+        if pass == 0 {
+            if got > 0 && landed > 0 {
+                from = landed.saturating_sub(45);
+                till = got + 40;
+                pass = 1;
+                println!(
+                    "seed {seed}: a frame every {:.2} s, caught {:.1} s after it landed",
+                    ((till - from) / 15).clamp(18, 30) as f32 * dt,
+                    (got - landed) as f32 * dt
+                );
+            } else {
+                seed += 1;
+                tries += 1;
+                assert!(tries < 60);
+            }
+        } else {
+            pass = 2;
+        }
+    }
+    crate::fly::bmp(file, w, h, &all);
+}
+
+/// CHECK=1 with --test: what was handed to the system, put together, must be the picture itself
+#[derive(Default)]
+pub struct Glass {
+    seen: Vec<[u8; 4]>,
+    wrong: usize,
+    handed: u64,
+    all: u64,
+}
+impl Glass {
+    /// px: the picture, its lower row first; dirty: the part that was handed over, None for all of it
+    pub fn handed(
+        &mut self,
+        px: &[u8],
+        (w, h): (i32, i32),
+        dirty: Option<(usize, usize, usize, usize)>,
+        taken: bool,
+    ) {
+        let (w, h) = (w as usize, h as usize);
+        if !taken {
+            self.wrong += 1;
+        }
+        if self.seen.len() != w * h {
+            self.seen = vec![[0; 4]; w * h];
+        }
+        let px = px.as_chunks::<4>().0;
+        let d = dirty.unwrap_or((0, 0, w, h));
+        for y in d.1..d.3 {
+            self.seen[y * w + d.0..y * w + d.2]
+                .copy_from_slice(&px[(h - 1 - y) * w + d.0..(h - 1 - y) * w + d.2]);
+        }
+        self.wrong += (0..h)
+            .filter(|y| self.seen[y * w..(y + 1) * w] != px[(h - 1 - y) * w..(h - y) * w])
+            .count();
+        self.handed += ((d.2 - d.0) * (d.3 - d.1)) as u64;
+        self.all += (w * h) as u64;
+    }
+}
+impl std::fmt::Display for Glass {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let share = self.handed as f64 / self.all.max(1) as f64 * 100.;
+        write!(
+            f,
+            "check: {} wrong rows, {share:.0}% of the canvas given to the system",
+            self.wrong
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn what_was_handed_over_is_the_picture() {
+        let mut g = Glass::default();
+        let mut px = [1u8; 2 * 3 * 4];
+        g.handed(&px, (2, 3), None, true);
+        // the upper row of the window is the last one of the picture
+        px[4 * 4] = 2;
+        g.handed(&px, (2, 3), Some((0, 0, 1, 1)), true);
+        assert_eq!((g.wrong, g.handed, g.all), (0, 7, 12));
+        px[0] = 2;
+        g.handed(&px, (2, 3), Some((0, 0, 1, 1)), true);
+        assert_eq!(g.wrong, 1);
+    }
 }

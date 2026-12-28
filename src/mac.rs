@@ -19,6 +19,8 @@ use std::{
         Arc, Mutex, OnceLock,
     },
 };
+/// no windows for a fly and a cobweb yet: the loop brings none
+pub const GUESTS: bool = false;
 pub const SYSTEM: &str = "As in macOS";
 pub const BY_ITSELF: &str = "By itself: a dark body in the light theme";
 type Id = *mut c_void;
@@ -698,6 +700,40 @@ unsafe fn hanger(r: Rect, style: usize, view: Id) -> Id {
     WINDOW.store(win, Relaxed);
     win
 }
+/// only for the checks on Windows so far
+pub fn under() {}
+pub fn floor(whole: (i32, i32)) -> i32 {
+    whole.1
+}
+/// the window of the fly or of the cobweb: not made yet, see GUESTS
+pub struct Guest(Vec<u8>);
+impl Guest {
+    pub fn new(_: &str) -> Guest {
+        Guest(Vec::new())
+    }
+    pub fn canvas(&mut self, w: i32, h: i32) {
+        self.0 = vec![0; (w * h * 4) as usize];
+    }
+    pub fn px(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+    pub fn put(
+        &mut self,
+        _: (i32, i32),
+        _: (i32, i32),
+        _: u8,
+        _: Option<(usize, usize, usize, usize)>,
+    ) {
+    }
+    pub fn show(&self, _: bool) {}
+    pub fn raise(&self) {}
+    pub fn visible(&self) -> bool {
+        false
+    }
+    pub fn sunk(&self) -> bool {
+        false
+    }
+}
 pub struct Pet {
     px: Vec<u8>,
     slates: Slates,
@@ -719,7 +755,14 @@ impl Pet {
     pub fn px(&mut self) -> &mut [u8] {
         &mut self.px
     }
-    pub fn put(&mut self, at: (i32, i32), size: (i32, i32), whole: (i32, i32)) {
+    /// the whole picture every time: the dirty part is not used here
+    pub fn put(
+        &mut self,
+        at: (i32, i32),
+        size: (i32, i32),
+        whole: (i32, i32),
+        _: Option<(usize, usize, usize, usize)>,
+    ) -> bool {
         if let Some(slate) = self.slates.draw(&self.px, size, false) {
             hang(Frame {
                 slate,
@@ -728,6 +771,7 @@ impl Pet {
                 solid: false,
             });
         }
+        true
     }
     pub fn show(&self, yes: bool) {
         in_main(move || unsafe {
@@ -740,6 +784,7 @@ impl Pet {
             SHOWN.store(send!(win, c"isVisible" => bool), Relaxed);
         });
     }
+    pub fn raise(&self) {}
     pub fn lift(&self) {}
     pub fn visible(&self) -> bool {
         SHOWN.load(Relaxed)

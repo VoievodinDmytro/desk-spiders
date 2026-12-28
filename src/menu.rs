@@ -44,7 +44,10 @@ pub fn tree() -> Vec<Item> {
             .map(|(n, i)| Set(i, n)),
     );
     how.push(More("One dance or pose", row(100, &DANCES)));
-    vec![
+    // a fly is for a living one that is on the screen
+    let fly = (crate::sys::GUESTS && MODE.load(Relaxed) == ALIVE && HIDE.load(Relaxed) == 0)
+        .then_some(Order(5, "Let out a fly", false));
+    let mut all = vec![
         Set(15, "Like a real spider"),
         Set(16, "Cartoon: dances and plays the fool"),
         Line,
@@ -104,12 +107,17 @@ pub fn tree() -> Vec<Item> {
         Order(2, "Hide", HIDE.load(Relaxed) == 1),
         Line,
         Order(3, "Quit", false),
-    ]
+    ];
+    if let Some(fly) = fly {
+        all.insert(all.len() - 3, fly);
+    }
+    all
 }
 #[derive(PartialEq, Debug)]
 enum Choice {
     Setting(u32),
     Forget,
+    Fly,
     Hide,
     Quit,
     Nothing,
@@ -119,6 +127,7 @@ fn chosen(id: u32) -> Choice {
         2 => Choice::Hide,
         3 => Choice::Quit,
         4 => Choice::Forget,
+        5 => Choice::Fly,
         id if is_setting(id) => Choice::Setting(id),
         _ => Choice::Nothing,
     }
@@ -131,6 +140,7 @@ pub fn choose(id: u32, sure: impl FnOnce() -> bool) {
                 FORGET.store(1, Relaxed);
             }
         }
+        Choice::Fly => GIFT.store(1, Relaxed),
         Choice::Hide => {
             HIDE.fetch_xor(1, Relaxed);
         }
@@ -234,6 +244,7 @@ mod tests {
             (2, Choice::Hide),
             (3, Choice::Quit),
             (4, Choice::Forget),
+            (5, Choice::Fly),
             (9, Choice::Nothing),
             (10, Choice::Setting(10)),
             (133, Choice::Setting(133)),

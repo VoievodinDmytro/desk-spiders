@@ -1,5 +1,7 @@
 use crate::{
     beast::*,
+    debut::{Cue, Debut, Scene},
+    fly::{Does, Fly},
     gl::Gl,
     keep::*,
     lang::LANG,
@@ -7,6 +9,7 @@ use crate::{
     mind::{Mind, SELVES},
     stage::Stage,
     sys,
+    web::{Quiet, Web},
 };
 use std::{sync::atomic::Ordering::Relaxed, time::Instant};
 pub fn seed() -> u64 {
@@ -27,6 +30,42 @@ pub fn wants_notice(terminal: bool, words: usize) -> bool {
 }
 fn too_small(w: i32, h: i32) -> bool {
     w < 64 || h < 64
+}
+/// how well the web is seen
+pub const WEBS: [i32; 3] = [95, 165, 255];
+/// the part of the picture to hand over again: what is drawn now and what was drawn before, and never nothing
+fn changed(
+    was: (usize, usize, usize, usize),
+    new: (usize, usize, usize, usize),
+) -> (usize, usize, usize, usize) {
+    let d = (
+        was.0.min(new.0),
+        was.1.min(new.1),
+        was.2.max(new.2),
+        was.3.max(new.3),
+    );
+    if d.2 > d.0 && d.3 > d.1 {
+        d
+    } else {
+        (0, 0, 1, 1)
+    }
+}
+/// few letters: a small one would be lost on the dark
+fn shine(light: i32, unit: f32) -> f32 {
+    light as f32 / 100. * (1. + 0.5 * (1. - unit / 42.).max(0.))
+}
+/// how long the loop may sleep, ms
+fn pause(flying: bool, calm: bool, speed: f32, turned: bool, real: bool) -> f32 {
+    if flying {
+        15.
+    } else if calm {
+        85.
+    } else if speed > if real { 0.2 } else { 3.5 } || turned {
+        // a turn is stepped at sixty a second: at thirty it would take twice as long
+        15.
+    } else {
+        29.
+    }
 }
 #[cfg(any(windows, test))]
 pub fn glow(d: &[u8]) -> [u8; 256] {
@@ -305,6 +344,19 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     } else if let Some(n) = told("FX") {
         NOISE.store(n, Relaxed);
     }
+    if test > 0. {
+        // a check writes no settings and gets in nobody's way
+        TRIAL.store(true, Relaxed);
+        if std::env::var("OVER").is_err() {
+            sys::under();
+        }
+        if let Some(n) = told("UNIT") {
+            SIZE.store(n, Relaxed);
+        }
+        if std::env::var("FLY").is_ok() {
+            GIFT.store(1, Relaxed);
+        }
+    }
     if kind >= 0 {
         KIND.store(kind, Relaxed);
     }
@@ -319,15 +371,29 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let tray = sys::Tray::new();
     let mut tongue = LANG.load(Relaxed);
     let mut pet = sys::Pet::new();
+    // the windows of the fly and of the cobweb
+    let mut bug = sys::Guest::new("Fly");
+    bug.canvas(crate::fly::SIZE as i32, crate::fly::SIZE as i32);
+    let mut net = sys::Guest::new("Cobweb");
+    let mut web: Option<Web> = None;
+    let mut fly: Option<Fly> = None;
+    let (mut hunts, mut chase, mut next, mut still) = (false, false, 240f32, false);
+    let mut dice = Dice(seed() | 1);
+    let mut debut = Debut::new(seed(), false);
+    let mut quiet = Quiet::default();
+    let (mut corner, mut woven, mut weave_due, mut seen) = (-1, 0f32, false, 0);
+    let mut noticed = (-99f32, -99f32);
+    let mut faced = 0f32;
+    let (mut ink, mut whole_at, mut masked) = ((0, 0, 0, 0), -9f32, -9f32);
+    let mut glass = std::env::var("CHECK")
+        .ok()
+        .filter(|_| test > 0.)
+        .map(|_| crate::trial::Glass::default());
     let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default()));
     let eyes = wall.clone();
     std::thread::spawn(move || watch(&eyes, test > 0.));
     let mut zoo: [Option<(Stage, Box<dyn Animal>)>; 5] = [None, None, None, None, None];
-    let (mut now_kind, mut mind, mut soul) = (
-        -1,
-        crate::mode::Mode::default(),
-        crate::mode::Soul::new(seed()),
-    );
+    let (mut now_kind, mut mind) = (-1, crate::mode::Mode::default());
     let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
     let (mut born, mut fled) = (-1, false);
     let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0);
@@ -354,6 +420,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         let kind = KIND.load(Relaxed);
         if kind != now_kind {
+            if now_kind >= 0 {
+                debut = Debut::new(seed(), true);
+            }
             now_kind = kind;
             size = 0;
         }
@@ -368,11 +437,17 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             s.size(whole.0, whole.1, if size < 80 { 4 } else { 5 }, size as f32);
             let (w, h) = s.sheet();
             pet.canvas(w, h);
+            (whole_at, masked) = (-9., -9.);
         }
         let hidden = HIDE.load(Relaxed) == 1;
         if asks_again(hidden, now, look) {
             look = Some(now);
             full = sys::busy();
+            // only when it has lost its place: two pets that both push to the top would never stop
+            if web.is_some() && net.sunk() {
+                net.raise();
+                pet.raise();
+            }
             if shown {
                 pet.lift();
             }
@@ -381,6 +456,11 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             wall.lock().unwrap().want = None;
             if shown {
                 pet.show(false);
+                bug.show(false);
+                net.show(false);
+                web = None;
+                fly = None;
+                hunts = false;
                 shown = false;
             }
             sys::rest(250);
@@ -404,18 +484,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 (whole.0 as f32 * 0.7, whole.1 as f32 * 0.4)
             });
         }
+        let asked = click.is_some();
         let click = match MODE.load(Relaxed) {
-            0 => soul.step(
-                kind as usize,
-                MAY.load(Relaxed),
-                BENT.load(Relaxed),
-                b,
-                s,
-                at,
-                whole,
-                click,
-                dt,
-            ),
             ALIVE => {
                 let (who, own) = (kind as usize, OWN.load(Relaxed) as usize);
                 let m = minds[who][own].get_or_insert_with(|| {
@@ -438,6 +508,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 }
                 let m = minds[who][own].as_mut().unwrap();
                 m.real = JERKS.load(Relaxed) == 1;
+                m.busy = hunts;
                 m.step(
                     who,
                     MAY.load(Relaxed),
@@ -452,6 +523,193 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             }
             m => mind.step(m, b, s, at, whole, click, dt),
         };
+        let living = MODE.load(Relaxed) == ALIVE;
+        let own = OWN.load(Relaxed).clamp(0, 6);
+        let mut click = click;
+        // the first minutes it shows itself, see debut.rs
+        let cue = match &mut minds[kind as usize][own as usize] {
+            Some(m) if living => {
+                let scene = Scene {
+                    kind: kind as usize,
+                    may: MAY.load(Relaxed),
+                    own,
+                    mouse: at,
+                    whole,
+                    click: asked.then_some(at),
+                    web: web.is_some(),
+                    ready: web.as_ref().is_some_and(|q| q.ready()),
+                    fly: fly.is_some(),
+                    chase,
+                    flies: FLIES.load(Relaxed) == 1,
+                };
+                debut.cue(b, s, m, &scene, dt)
+            }
+            _ => Cue {
+                weave: true,
+                ..Default::default()
+            },
+        };
+        // the fly: comes by itself now and then, or from the menu
+        if fly.is_none() && sys::GUESTS {
+            let gift = GIFT.swap(0, Relaxed) == 1;
+            if gift || cue.fly || test == 0. && FLIES.load(Relaxed) == 1 && living && now > next {
+                fly = Some(Fly::new(seed(), whole, gift));
+                still = false;
+            }
+        }
+        // the widow has a cobweb in the corner that is safer for her; it is spun again when she comes back
+        if sys::GUESTS && living && (kind == 1 || kind == 2) && NOISE.load(Relaxed) & 8 == 0 {
+            let q = web.get_or_insert_with(|| {
+                let r = sys::floor(whole);
+                let floor = if r > whole.1 / 2 && r <= whole.1 {
+                    r
+                } else {
+                    whole.1
+                };
+                corner = quiet.choose(4, corner, dice.one());
+                let q = Web::new(
+                    seed(),
+                    whole,
+                    (corner & 1 == 1, corner & 2 == 2),
+                    floor as f32,
+                    std::env::var("OLD").is_ok(),
+                );
+                net.canvas(q.w as i32, q.h as i32);
+                q
+            });
+            let level = WEBS[(NOISE.load(Relaxed) >> 4).clamp(0, 2) as usize];
+            let fresh = level != seen;
+            if fresh {
+                seen = level;
+                q.again = true;
+            }
+            let caught = fly.as_ref().is_some_and(|f| f.does == Does::Stuck);
+            if q.step(at, caught, dt) {
+                weave_due = true;
+            }
+            if weave_due && now - woven > 0.03 {
+                weave_due = false;
+                woven = now;
+                let d = q.draw(net.px());
+                let all = fresh || !net.visible();
+                if all || d.2 > d.0 {
+                    net.put(
+                        q.at(),
+                        (q.w as i32, q.h as i32),
+                        level as u8,
+                        (!all).then_some(d),
+                    );
+                }
+                if !net.visible() {
+                    net.show(true);
+                    net.raise();
+                    pet.raise();
+                }
+            }
+            if q.over() {
+                web = None;
+                net.show(false);
+            }
+        } else if web.is_some() {
+            web = None;
+            net.show(false);
+        }
+        let trap = web
+            .as_ref()
+            .filter(|q| q.ready())
+            .map(|q| (q.heart(), if kind == 2 { 2. } else { 0.7 }));
+        if kind == 4 {
+            let fly_at = fly
+                .as_ref()
+                .filter(|f| f.does != Does::Gone && f.does != Does::Held)
+                .map(|f| f.p);
+            let moved = (at.0 - noticed.0).hypot(at.1 - noticed.1) > 14.;
+            if moved {
+                noticed = at;
+            }
+            if let Some(p) = fly_at.or(moved.then_some(at)) {
+                let w = s.world(p.0, p.1);
+                b.look(w);
+            }
+        }
+        quiet.step(at, whole, dt);
+        hunts = false;
+        chase = false;
+        b.nest(web.as_ref().and_then(|q| q.area(s)));
+        if let Some(q) = web.as_mut() {
+            if asked {
+                q.visit();
+            } else {
+                click = q.home(b, s, click, dice.one());
+            }
+        }
+        if let Some(q) = web.as_mut() {
+            if cue.weave
+                && !fly
+                    .as_ref()
+                    .is_some_and(|f| matches!(f.does, Does::Stuck | Does::Held))
+            {
+                s.camera();
+                let (busy, go) = q.weave(b, s, at, dt);
+                if busy {
+                    hunts = true;
+                    click = go;
+                }
+            }
+        }
+        // a spider that is not frightened, asleep or called goes for the fly
+        if let Some(f) = &mut fly {
+            s.camera();
+            let near = s.pixel(s.world_of(b));
+            f.step(whole, near, s.unit, at, trap, dt);
+            if living && !matches!(crate::mind::WANT.load(Relaxed), 2 | 3 | 8) {
+                let (busy, go) = f.hunt(b, s, crate::mind::sight(kind as usize), kind == 4, dt);
+                if busy {
+                    hunts = true;
+                    chase = true;
+                    click = go;
+                }
+            } else {
+                let strong = living
+                    && minds[kind as usize][own as usize]
+                        .as_ref()
+                        .is_some_and(|m| m.startled());
+                f.carry(b, s, strong, s.speed < 0.3, dt);
+            }
+            if f.moves() || !still {
+                still = !f.moves();
+                let n = crate::fly::SIZE as i32;
+                let c = f.draw(s.unit, bug.px());
+                bug.put(c, (n, n), 255, None);
+                if !bug.visible() {
+                    bug.show(true);
+                    bug.raise();
+                }
+            }
+            if f.does == Does::Gone {
+                if f.eaten >= 1. {
+                    b.wash();
+                    if let Some(m) = &mut minds[kind as usize][own as usize] {
+                        m.hunger = 0.;
+                        m.full = 25.;
+                        if f.gift {
+                            m.trust += 0.05 * (1. - m.trust);
+                        }
+                    }
+                }
+                bug.show(false);
+                fly = None;
+                next = now + dice.from(420., 1100.);
+            }
+        }
+        if !chase {
+            if cue.go.is_some() {
+                click = cue.go;
+            }
+            if let Some(k) = cue.rush {
+                b.rush(k);
+            }
+        }
         s.step(b, dt, click);
         if test > 0. && MODE.load(Relaxed) > 0 && now as i32 != (now - dt) as i32 {
             let d = s.gap(b, at).unwrap_or(-1.);
@@ -472,7 +730,6 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             }
         }
         let flees = match MODE.load(Relaxed) {
-            0 => matches!(soul.drive, 2 | 5 | 9),
             ALIVE => crate::mind::WANT.load(Relaxed) == 2,
             _ => false,
         };
@@ -490,7 +747,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         fled = flees;
         s.skin = SKIN.load(Relaxed) as usize;
-        s.bright = LIGHT.load(Relaxed) as f32 / 100.;
+        s.bright = shine(LIGHT.load(Relaxed), s.unit);
         s.clear = CLEAR.load(Relaxed) as f32 / 100.;
         let (w, h) = s.sheet();
         // while it sits, only the breath moves: a few pictures a second are enough for that, and the video card may sleep. It thinks and listens as often as before, so it wakes at once
@@ -526,10 +783,29 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             let z1 = z0.elapsed();
             let ready = s.earlier(pet.px());
             let z2 = z0.elapsed();
-            let me = covers(pet.px(), (w, h));
-            wall.lock().unwrap().me = Some(me);
+            // the eyes look three times a second
+            if BACK.load(Relaxed) == ITSELF && now - masked > 0.25 {
+                masked = now;
+                let me = covers(pet.px(), (w, h));
+                wall.lock().unwrap().me = Some(me);
+            }
             if let Some(at) = ready {
-                pet.put((at.0 * s.cw, at.1 * s.cw * 2), (w, h), whole);
+                // the system is given only what has changed; all of it at first and once a second, in case something was lost
+                let new = s.ink;
+                let all = !shown || now - whole_at > 1.;
+                let d = changed(ink, new);
+                ink = new;
+                if all {
+                    whole_at = now;
+                }
+                let place = (at.0 * s.cw, at.1 * s.cw * 2);
+                let taken = pet.put(place, (w, h), whole, (!all).then_some(d));
+                if !taken {
+                    whole_at = -9.;
+                }
+                if let Some(g) = &mut glass {
+                    g.handed(pet.px(), (w, h), (!all).then_some(d), taken);
+                }
                 if !shown {
                     pet.show(true);
                     shown = true;
@@ -553,6 +829,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     "draw, read, put on the screen, ms: {:.1?}",
                     part.map(|x| x / (drawn as f32).max(1.))
                 ));
+                if let Some(g) = &glass {
+                    sys::say(&g.to_string());
+                }
                 sys::say(&format!(
                     "desk {}x{}: {:.0} fps, drawn {:.0}, {:.1}% of a core, visible {}",
                     w,
@@ -565,13 +844,15 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 break;
             }
         }
-        let rest = (if b.calm() && !s.changing() && s.torn <= 0. {
-            85.
-        } else if s.speed > 3.5 {
-            15.
-        } else {
-            29.
-        }) - last.elapsed().as_secs_f32() * 1000.;
+        let turned = !b.hangs() && (b.face() - faced).abs() > 0.01;
+        faced = b.face();
+        let rest = pause(
+            fly.as_ref().is_some_and(|f| f.moves()),
+            b.calm() && !s.changing() && s.torn <= 0.,
+            s.speed,
+            turned,
+            JERKS.load(Relaxed) == 1,
+        ) - last.elapsed().as_secs_f32() * 1000.;
         if rest > 0. {
             sys::rest(rest as u32);
         }
@@ -618,6 +899,31 @@ mod tests {
             let me = covers(&px, size);
             assert_eq!(me.iter().position(|p| *p), point, "{x} {y} {alpha}");
             assert_eq!(me.iter().filter(|p| **p).count(), point.iter().count());
+        }
+    }
+    #[test]
+    fn what_is_handed_over_again() {
+        assert_eq!(changed((1, 2, 5, 6), (3, 1, 9, 4)), (1, 1, 9, 6));
+        assert_eq!(changed((8, 8, 0, 0), (8, 8, 0, 0)), (0, 0, 1, 1));
+    }
+    #[test]
+    fn a_small_one_shines_brighter() {
+        assert_eq!(
+            (shine(100, 62.), shine(100, 42.), shine(100, 21.)),
+            (1., 1., 1.25)
+        );
+    }
+    #[test]
+    fn how_long_it_sleeps() {
+        for (flying, calm, speed, turned, real, ms) in [
+            (true, true, 0., false, true, 15.),
+            (false, true, 9., true, true, 85.),
+            (false, false, 0.3, false, true, 15.),
+            (false, false, 0.3, false, false, 29.),
+            (false, false, 0., true, false, 15.),
+            (false, false, 3.6, false, false, 15.),
+        ] {
+            assert_eq!(pause(flying, calm, speed, turned, real), ms, "{speed}");
         }
     }
     #[test]

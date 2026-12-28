@@ -61,6 +61,11 @@ pub struct Stage {
     pub speed: f32,
     worn: usize,
     fur: Vec<[f32; 11]>,
+    /** where the picture from earlier() has anything: left, top, right, bottom in places of the window */
+    pub ink: (usize, usize, usize, usize),
+    reach: f32,
+    left: [i32; 2],
+    cut: i32,
 }
 impl Stage {
     /// part: how much of the fur to grow
@@ -177,6 +182,10 @@ impl Stage {
                 speed: 0.,
                 worn: 0,
                 fur,
+                ink: (0, 0, 0, 0),
+                reach: 0.,
+                left: [0; 2],
+                cut: 0,
             }
         }
     }
@@ -242,6 +251,7 @@ impl Stage {
             }
             self.picture = self.fbo[5];
             self.sent = None;
+            (self.reach, self.left, self.cut) = (0., [0; 2], 0);
             if self.post[0] == 0 {
                 (g.GenBuffers)(2, self.post.as_mut_ptr());
             }
@@ -302,6 +312,14 @@ impl Stage {
             Some(V(p.0, p.1, 0.))
         }
     }
+    /// the small are quicker on their legs, or a tiny one would take minutes to cross the screen
+    pub fn brisk(&self) -> f32 {
+        if self.unit > 0. {
+            (42. / self.unit).max(1.).powf(0.55)
+        } else {
+            1.
+        }
+    }
     pub fn step(&mut self, b: &mut dyn Animal, dt: f32, click: Option<(f32, f32)>) {
         self.t += dt;
         self.camera();
@@ -330,7 +348,7 @@ impl Stage {
             self.tap = V(p.0, p.1, self.t);
         }
         let from = b.place();
-        b.step(dt, at);
+        b.step(dt * self.brisk(), at);
         let bp = b.place();
         self.aged += dt;
         self.torn = (self.torn - dt * 1.7).max(0.);
@@ -403,7 +421,7 @@ impl Stage {
             (g.Uniform3f)(g.at(p, n), v[0], v[1], v[2]);
         }
     }
-    unsafe fn bind(&self, p: &Prog, t: &[(&str, u32)]) {
+    unsafe fn bind(&self, p: &Prog, t: &[(&'static str, u32)]) {
         let g = &self.g;
         for (i, (n, t)) in t.iter().enumerate() {
             (g.ActiveTexture)(0x84C0 + i as u32);
@@ -583,18 +601,40 @@ impl Stage {
     /// the picture of the frame before this one and its place in cells: nobody waits for the video card
     pub fn earlier(&mut self, to: &mut [u8]) -> Option<(i32, i32)> {
         unsafe {
-            let g = &self.g;
             let (w, h) = self.sheet();
+            /* the one on the thread has a canvas as high as the screen, but under it there is nothing: rows lower than a walking animal's canvas would end are not read. The limit comes up slowly, for the trail */
+            let skip = if self.hangs && self.unit > 0. {
+                let p = self.here.0;
+                let low = self.pixel(V(p.0, p.dot(self.y), 0.)).1 + self.unit * 4.4;
+                self.reach = low.max(self.reach - self.unit * 0.02);
+                (h - self.reach as i32).clamp(0, h - 1)
+            } else {
+                0
+            };
+            let g = &self.g;
             (g.BindFramebuffer)(0x8D40, self.picture.0);
             (g.BindBuffer)(0x88EB, self.post[self.odd]);
-            (g.ReadPixels)(0, 0, w, h, 0x80E1, 0x1401, std::ptr::null_mut());
+            (g.ReadPixels)(0, skip, w, h - skip, 0x80E1, 0x1401, std::ptr::null_mut());
+            self.left[self.odd] = skip;
             self.odd = 1 - self.odd;
             let was = self.sent.replace(self.cell0);
             if was.is_some() {
                 (g.BindBuffer)(0x88EB, self.post[self.odd]);
                 let p = (g.MapBuffer)(0x88EB, 0x88B8);
                 if !p.is_null() {
-                    to.copy_from_slice(std::slice::from_raw_parts(p, (w * h * 4) as usize));
+                    let skip = self.left[self.odd];
+                    // carry() writes through a pointer: the canvas must be of this very size
+                    assert_eq!(to.len(), (w * h * 4) as usize);
+                    if skip > self.cut {
+                        to[(self.cut * w * 4) as usize..(skip * w * 4) as usize].fill(0);
+                    }
+                    self.cut = skip;
+                    self.ink = carry(
+                        p as _,
+                        to.as_mut_ptr().cast::<u32>().add((skip * w) as usize),
+                        w as usize,
+                        (h - skip) as usize,
+                    );
                 }
                 (g.UnmapBuffer)(0x88EB);
             }
@@ -653,5 +693,67 @@ impl Stage {
             (g.ReadPixels)(0, 0, w, h, 0x80E1, 0x1401, to.as_mut_ptr() as _);
         }
         to
+    }
+}
+/// copies the picture (the lower row first) and tells in the same pass where it has anything, so that it is read only once
+unsafe fn carry(
+    from: *const u32,
+    to: *mut u32,
+    w: usize,
+    h: usize,
+) -> (usize, usize, usize, usize) {
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::*;
+    let (mut l, mut r, mut low, mut high) = (w, 0, h, 0);
+    // sixteen pixels at once where there is SSE2, the rest one by one
+    let whole = if cfg!(target_arch = "x86_64") {
+        w / 16 * 16
+    } else {
+        0
+    };
+    for y in 0..h {
+        let (a, b) = (from.add(y * w), to.add(y * w));
+        let (mut first, mut last) = (w, 0);
+        #[cfg(target_arch = "x86_64")]
+        for x in (0..whole).step_by(16) {
+            let p = a.add(x) as *const __m128i;
+            let q = b.add(x) as *mut __m128i;
+            let v = [
+                _mm_loadu_si128(p),
+                _mm_loadu_si128(p.add(1)),
+                _mm_loadu_si128(p.add(2)),
+                _mm_loadu_si128(p.add(3)),
+            ];
+            _mm_storeu_si128(q, v[0]);
+            _mm_storeu_si128(q.add(1), v[1]);
+            _mm_storeu_si128(q.add(2), v[2]);
+            _mm_storeu_si128(q.add(3), v[3]);
+            let any = _mm_or_si128(_mm_or_si128(v[0], v[1]), _mm_or_si128(v[2], v[3]));
+            if _mm_movemask_epi8(_mm_cmpeq_epi8(any, _mm_setzero_si128())) != 0xFFFF {
+                if first == w {
+                    first = x;
+                }
+                last = x + 16;
+            }
+        }
+        for x in whole..w {
+            let v = *a.add(x);
+            *b.add(x) = v;
+            if v != 0 {
+                first = first.min(x);
+                last = x + 1;
+            }
+        }
+        if last > 0 {
+            l = l.min(first);
+            r = r.max(last);
+            low = low.min(y);
+            high = y;
+        }
+    }
+    if r == 0 {
+        (w, h, 0, 0)
+    } else {
+        (l, h - 1 - high, r, h - low)
     }
 }

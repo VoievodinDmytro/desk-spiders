@@ -2,7 +2,9 @@
 // --shot file.bmp desk|widow|thread|window seconds [second,x,y ...]   --test desk|widow|thread|window seconds [mode 0-3]   --trial: what every mode does about a mouse that is not there
 #![windows_subsystem = "windows"]
 mod beast;
+mod debut;
 mod desk;
+mod fly;
 mod gl;
 mod keep;
 mod lang;
@@ -14,6 +16,7 @@ mod stage;
 #[cfg(windows)]
 mod stay;
 mod trial;
+mod web;
 mod widow;
 #[cfg(windows)]
 mod win;
@@ -80,7 +83,24 @@ fn main() {
             sys::answer()
         }
         "--brains" => trial::brains(),
-        "--life" => trial::life(),
+        "--walk" => trial::walks(kind(w(1)), w(2)),
+        "--smooth" => trial::smooths(),
+        "--idle" => trial::idles(w(1)),
+        "--look" => trial::looks(w(1)),
+        "--wash" => trial::washes(w(1)),
+        "--habit" => trial::habits(kind(w(1)), w(2)),
+        "--web" => trial::weaving(w(1)),
+        "--fly" => fly::sheet(w(1)),
+        "--strike" => trial::strikes(w(1)),
+        "--fright" => trial::frights(),
+        "--meal" => trial::meal(),
+        "--hunt" => trial::hunt(w(1) == "stats"),
+        "--hunter" => trial::hunter(w(1)),
+        "--run" => trial::runs(w(1)),
+        "--stop" => trial::stops(w(1)),
+        "--turn" => trial::turns(w(1)),
+        "--rimjump" => trial::rimjumps(),
+        "--debut" => trial::debut(w(1)),
         "--menu" => {
             keep::TRIAL.store(true, std::sync::atomic::Ordering::Relaxed);
             sys::rehearse(5, [5, 7])

@@ -1,0 +1,1191 @@
+// The cobweb of the widow in an upper corner of the screen. She walks every thread herself and the silk runs out behind her; a fly in it makes it tremble, a quick mouse tears it, and she comes to mend it.
+use crate::beast::Animal;
+use crate::math::*;
+use crate::stage::Stage;
+type P = (f32, f32);
+const FONT: &[u8] = include_bytes!("../data/font4.bin");
+/// laid: seconds since she fastened it, below zero = not there; cut: seconds since it was torn; straight: how it hung when she let it go
+struct Thread {
+    line: Vec<P>,
+    laid: f32,
+    cut: f32,
+    straight: (P, P),
+}
+pub struct Web {
+    pub w: usize,
+    pub h: usize,
+    pub right: bool,
+    /** in a corner at the bottom */
+    pub low: bool,
+    /** the height where the taskbar begins */
+    pub floor: f32,
+    /** too little is left: she goes to another corner */
+    pub leaves: bool,
+    threads: Vec<Thread>,
+    t: f32,
+    pub shake: f32,
+    was: P,
+    wide: f32,
+    /** the thread at work, does she lay it from its end, is she already on it */
+    work: Option<(usize, bool, bool)>,
+    hand: P,
+    drawn: P,
+    sent: f32,
+    stuck: (P, f32),
+    left: i32,
+    rest: f32,
+    called: bool,
+    old: Vec<f32>,
+    pub again: bool,
+    trip: f32,
+    out: f32,
+    next: f32,
+    stroll: f32,
+}
+fn far(a: P, b: P) -> f32 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+fn off(p: P, a: P, b: P) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let k = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-3)).clamp(0., 1.);
+    far(p, (a.0 + dx * k, a.1 + dy * k))
+}
+impl Web {
+    /// `old`: it was spun long ago, all threads are there at once
+    pub fn new(
+        seed: u64,
+        whole: (i32, i32),
+        (right, low): (bool, bool),
+        floor: f32,
+        old: bool,
+    ) -> Web {
+        let mut d = Dice(seed | 1);
+        let (w, h) = (
+            (whole.0 as f32 * 0.25 / 4.) as usize * 4,
+            (whole.1 as f32 * 0.40 / 8.) as usize * 8,
+        );
+        let (fw, fh) = (w as f32 - 8., h as f32 - 8.);
+        let mut threads: Vec<Thread> = vec![];
+        let new = |line: Vec<P>| Thread {
+            straight: (line[0], line[line.len() - 1]),
+            line,
+            laid: if old { 9. } else { -1. },
+            cut: -1.,
+        };
+        // from the upper edge to the side one, sagging to the corner; then threads across; then a few that go anywhere, for the widow is not a tidy weaver
+        let n = 9;
+        for i in 0..n {
+            let u = 0.20 + 0.80 * (i as f32 / (n - 1) as f32).powf(0.9);
+            let (a, b) = (
+                ((u + d.from(-0.03, 0.02)).min(1.) * fw, 0.),
+                (0., (u + d.from(-0.03, 0.02)).min(1.) * fh),
+            );
+            let c = (fw * u * d.from(0.36, 0.46), fh * u * d.from(0.36, 0.46));
+            let line = (0..=12)
+                .map(|k| {
+                    let q = k as f32 / 12.;
+                    let (x, y, z) = ((1. - q) * (1. - q), 2. * q * (1. - q), q * q);
+                    (a.0 * x + c.0 * y + b.0 * z, a.1 * x + c.1 * y + b.1 * z)
+                })
+                .collect();
+            threads.push(new(line));
+        }
+        for r in 0..7 {
+            let q = (r as f32 + d.from(0.3, 0.9)) / 7.5;
+            let mut line = vec![(0., 0.)];
+            for i in 0..n {
+                let l = &threads[i].line;
+                let at = (q + d.from(-0.03, 0.03)).clamp(0., 1.) * 12.;
+                let k = (at as usize).min(11);
+                let f = at - k as f32;
+                line.push((
+                    l[k].0 + (l[k + 1].0 - l[k].0) * f,
+                    l[k].1 + (l[k + 1].1 - l[k].1) * f,
+                ));
+            }
+            threads.push(new(line));
+        }
+        for _ in 0..11 {
+            let mut end = || {
+                let l = &threads[d.0 as usize % n].line;
+                d.one();
+                let k = (d.one() * 12.) as usize;
+                l[k]
+            };
+            let (a, b) = (end(), end());
+            if far(a, b) > 40. && far(a, b) < 260. {
+                let m = ((a.0 + b.0) / 2., (a.1 + b.1) / 2. + 7.);
+                threads.push(new(vec![a, m, b]));
+            }
+        }
+        Web {
+            w,
+            h,
+            right,
+            low,
+            floor,
+            leaves: false,
+            threads,
+            t: 0.,
+            shake: 0.,
+            was: (-1., -1.),
+            wide: whole.0 as f32,
+            work: None,
+            hand: (0., 0.),
+            drawn: (-9., -9.),
+            sent: 0.,
+            stuck: ((0., 0.), 0.),
+            left: 12,
+            rest: 0.,
+            called: false,
+            old: vec![0.; w * h],
+            again: true,
+            trip: 0.,
+            out: 0.,
+            next: 90.,
+            stroll: 6.,
+        }
+    }
+    fn flat(&self, p: P) -> P {
+        (
+            if self.right { self.wide - p.0 } else { p.0 },
+            if self.low { self.floor - p.1 } else { p.1 },
+        )
+    }
+    /// the left upper corner of its window
+    pub fn at(&self) -> (i32, i32) {
+        (
+            if self.right {
+                self.wide as i32 - self.w as i32
+            } else {
+                0
+            },
+            if self.low {
+                self.floor as i32 - self.h as i32
+            } else {
+                0
+            },
+        )
+    }
+    /// where a fly gets stuck: the middle of the outer threads
+    pub fn heart(&self) -> P {
+        let l = &self.threads[8].line;
+        let p = l[6];
+        self.flat((p.0 - 8., p.1 - 6.))
+    }
+    /// two corners of the web in the world of the one that hangs
+    pub fn area(&self, s: &Stage) -> Option<(V, V)> {
+        if self.leaves || self.threads[..9].iter().filter(|t| t.laid >= 0.).count() < 7 {
+            return None;
+        }
+        let (x, y) = self.at();
+        let (a, b) = (
+            s.world(x as f32, (y + self.h as i32) as f32)?,
+            s.world((x + self.w as i32) as f32, y as f32)?,
+        );
+        Some((a, b))
+    }
+    /// some place in the web to sit, and whether a point is in it
+    pub fn seat(&self, lot: f32) -> P {
+        let l = &self.threads[(3. + lot * 5.) as usize].line;
+        self.flat(l[3 + (lot * 37.) as usize % 7])
+    }
+    /// her home is the web: there she changes her seat now and then, and once in some minutes she lets herself down on a thread for a while
+    pub fn home(&mut self, b: &dyn Animal, s: &Stage, click: Option<P>, lot: f32) -> Option<P> {
+        let c = click?;
+        if !b.hangs() || self.out > 0. {
+            return Some(c);
+        }
+        if !self.ready() || b.away() {
+            return None;
+        }
+        let me = s.pixel(s.world_of(b));
+        if self.stroll > 0. || !self.holds(me, s.unit * 2.) {
+            return None;
+        }
+        self.stroll = 9. + lot * 16.;
+        if self.next < 0. && lot < 0.35 && self.ready() && !self.holds(c, 0.) {
+            self.visit();
+            return Some(c);
+        }
+        let to = self.seat(lot);
+        if far(to, me) > s.unit * 1.6 {
+            Some(to)
+        } else {
+            None
+        }
+    }
+    /// she is called away: the web waits
+    pub fn visit(&mut self) {
+        self.out = 40.;
+        self.next = 200.;
+        self.work = None;
+    }
+    pub fn laid(&self) -> usize {
+        self.threads.iter().filter(|t| t.laid >= 0.).count()
+    }
+    pub fn holds(&self, p: P, more: f32) -> bool {
+        let q = self.flat(p);
+        q.0 < self.w as f32 + more && q.1 < self.h as f32 + more
+    }
+    pub fn ready(&self) -> bool {
+        self.threads[7].laid > 1.
+            && self.threads[8].laid > 1.
+            && self.threads.iter().filter(|t| t.laid > 0.).count() > 13
+    }
+    /// she fastens a thread at the nearer end, goes to the other one with the silk behind her, and so on; after a dozen she rests. Returns: busy, where to go
+    pub fn weave(&mut self, b: &mut dyn Animal, s: &Stage, mouse: P, dt: f32) -> (bool, Option<P>) {
+        // flight and a call come first; sleep only when the web is whole
+        let want = crate::mind::WANT.load(std::sync::atomic::Ordering::Relaxed);
+        if matches!(want, 2 | 8) || want == 3 && self.threads.iter().all(|t| t.laid >= 0.) {
+            return (false, None);
+        }
+        self.called = true;
+        self.rest -= dt;
+        if b.hangs() && self.out > 0. {
+            self.trip = 0.;
+            return (false, None);
+        }
+        let body = s.pixel(s.world_of(b));
+        if far(body, mouse) < 190. && far(self.was, mouse) / dt.max(1e-3) > 700. {
+            self.rest = self.rest.max(2.5);
+        }
+        let out = b.hangs() && !self.holds(body, s.unit * 2.);
+        if self.rest > 0. || self.threads.iter().all(|t| t.laid >= 0. || t.cut >= 0.) {
+            if !out {
+                self.work = None;
+                self.trip = 0.;
+                return (false, None);
+            }
+        }
+        if out && b.away() {
+            return (false, None);
+        }
+        if out && self.threads.iter().all(|t| t.laid >= 0. || t.cut >= 0.) {
+            self.work = None;
+            b.sleep(false);
+            b.dance(false);
+            b.shake(false);
+            b.meme(0);
+            b.stay(true);
+            b.rush(2.2);
+            self.trip -= dt;
+            if self.trip <= 0. {
+                self.trip = 12.;
+                return (true, Some(self.heart()));
+            }
+            return (true, None);
+        }
+        self.trip = 0.;
+        let me = self.flat(body);
+        let tail = {
+            let f = b.face();
+            let k = s.world_of(b) - V(f.cos(), f.sin(), 0.) * if b.hangs() { 1.22 } else { 0.95 };
+            self.flat(s.pixel(k))
+        };
+        let reach = s.unit * 1.32;
+        if self.work.is_none() {
+            let Some(i) = self.threads.iter().position(|t| t.laid < 0. && t.cut < 0.) else {
+                return (false, None);
+            };
+            if self.left <= 0 {
+                self.left = 12;
+                self.rest = 5. + (self.t * 7.7) % 6.;
+                return (false, None);
+            }
+            let l = &self.threads[i].line;
+            let back = far(me, l[l.len() - 1]) < far(me, l[0]);
+            self.work = Some((i, back, false));
+            self.sent = -1.;
+        }
+        b.fear(None);
+        b.sleep(false);
+        b.dance(false);
+        b.shake(false);
+        b.meme(0);
+        b.stay(true);
+        b.rush(2.2);
+        let (i, back, on) = self.work.unwrap();
+        let l = &self.threads[i].line;
+        let (from, to) = if back {
+            (l[l.len() - 1], l[0])
+        } else {
+            (l[0], l[l.len() - 1])
+        };
+        let goal = if on { to } else { from }; /* the runner keeps its whole body on the screen and only its legs reach the edge; the eye looks from below, so the upper edge needs more */
+        let goal = if b.hangs() {
+            goal
+        } else {
+            (
+                goal.0.max(s.unit * 2.3),
+                goal.1.max(s.unit * if self.low { 1.8 } else { 2.7 }),
+            )
+        };
+        let px = self.flat(goal);
+        self.hand = tail;
+        if far(me, self.stuck.0) > 5. {
+            self.stuck = (me, 0.);
+        } else {
+            self.stuck.1 += dt;
+        }
+        let mut go = None;
+        if self.sent < 0. {
+            self.sent = 0.;
+            self.stuck = (me, 0.);
+            if far(me, goal) > reach || b.hangs() && i < 9 {
+                if b.hangs() && (i < 9 || self.area(s).is_none()) {
+                    if let (Some(g), Some(f)) = (s.world(px.0, px.1), s.world(0., self.floor)) {
+                        b.rim(g, f.1);
+                    }
+                } else {
+                    go = Some(px);
+                }
+            }
+        }
+        self.sent += dt;
+        if far(me, goal) < reach.min(if on { reach } else { s.unit * 0.9 })
+            && (far(me, goal) < s.unit * 0.5 || self.stuck.1 > 0.12)
+            || self.stuck.1 > 0.9 && far(me, goal) < s.unit * 3.
+            || self.sent > if b.hangs() { 40. } else { 14. }
+        {
+            self.sent = -1.;
+            if !on {
+                self.work = Some((i, back, true));
+            } else {
+                let t = &mut self.threads[i];
+                t.laid = 0.;
+                t.straight = if back { (tail, from) } else { (from, tail) };
+                self.work = None;
+                self.left -= 1;
+            }
+        }
+        if self.stuck.1 > 2.5 {
+            self.sent = -1.;
+        }
+        (true, go)
+    }
+    /// tells whether it has to be drawn again
+    pub fn step(&mut self, mouse: P, struggle: bool, dt: f32) -> bool {
+        self.out -= dt;
+        self.next -= dt;
+        self.stroll -= dt;
+        self.t += dt;
+        if !self.called {
+            self.work = None;
+        }
+        self.called = false;
+        self.shake +=
+            (if struggle { 1. } else { 0. } - self.shake) * ez(dt, if struggle { 9. } else { 1.6 });
+        if self.shake < 0.02 {
+            self.shake = 0.;
+        }
+        let (a, b) = (self.flat(self.was), self.flat(mouse));
+        let first = self.was.0 < 0.;
+        self.was = mouse;
+        let mut hit = false;
+        let had = self.threads.iter().filter(|t| t.laid >= 0.).count();
+        let mut news = std::mem::take(&mut self.again);
+        if !first
+            && far(a, b) / dt.max(1e-3) > 1500.
+            && b.0.min(a.0) < self.w as f32
+            && b.1.min(a.1) < self.h as f32
+        {
+            for t in &mut self.threads {
+                if t.laid < 0. {
+                    continue;
+                }
+                if (0..=8).any(|k| {
+                    let q = k as f32 / 8.;
+                    let p = (a.0 + (b.0 - a.0) * q, a.1 + (b.1 - a.1) * q);
+                    t.line.windows(2).any(|s| off(p, s[0], s[1]) < 5.)
+                }) {
+                    t.laid = -1.;
+                    t.cut = 0.;
+                    hit = true;
+                }
+            }
+            if hit {
+                self.shake = 0.8;
+                self.rest = self.rest.max(3.);
+                let left = self.threads.iter().filter(|t| t.laid >= 0.).count();
+                if had > 8 && left < 9 {
+                    self.tear();
+                }
+            }
+        }
+        for t in &mut self.threads {
+            if t.cut >= 0. {
+                t.cut += dt;
+                if t.cut > 0.6 {
+                    t.cut = -1.;
+                }
+                news = true;
+            }
+            if t.laid >= 0. && t.laid < 9. {
+                news |= t.laid < 0.8;
+                t.laid += dt;
+            }
+        }
+        let hand = if self.work.map_or(false, |w| w.2) {
+            self.hand
+        } else {
+            (-9., -9.)
+        };
+        if far(hand, self.drawn) > 1.5 {
+            self.drawn = hand;
+            news = true;
+        }
+        hit || news || self.shake > 0.
+    }
+    pub fn tear(&mut self) {
+        for t in &mut self.threads {
+            if t.laid >= 0. {
+                t.laid = -1.;
+                t.cut = 0.;
+            }
+        }
+        self.work = None;
+        self.left = 12;
+        self.rest = 1.2;
+        self.leaves = true;
+    }
+    /// all has fallen down, time to begin anew elsewhere
+    pub fn over(&self) -> bool {
+        self.leaves && self.threads.iter().all(|t| t.cut < 0.)
+    }
+    /// gives the rectangle of the picture that has changed: left, top, right, bottom
+    pub fn draw(&mut self, out: &mut [u8]) -> (usize, usize, usize, usize) {
+        thread_local! { static SPARE: std::cell::Cell<Vec<f32>> = Default::default(); }
+        let (w, h) = (self.w, self.h);
+        let mut mask = SPARE.take();
+        mask.clear();
+        mask.resize(w * h, 0.);
+        let mut new = (w, h, 0, 0);
+        let c = {
+            let p = self.threads[8].line[6];
+            p
+        };
+        for (i, t) in self.threads.iter().enumerate() {
+            let live = self.work.filter(|w| w.0 == i && w.2);
+            if t.laid < 0. && t.cut < 0. && live.is_none() {
+                continue;
+            }
+            // silk hangs straight behind her; when she fastens it, it falls into its place
+            let line: Vec<P> = if let Some((_, back, _)) = live {
+                vec![
+                    if back {
+                        t.line[t.line.len() - 1]
+                    } else {
+                        t.line[0]
+                    },
+                    self.drawn,
+                ]
+            } else if t.laid >= 0. && t.laid < 0.8 {
+                let q = t.laid / 0.8;
+                let q = 1. - (1. - q).powi(3) * (q * 9.).cos();
+                let n = (t.line.len() - 1) as f32;
+                let (a, b) = t.straight;
+                t.line
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| {
+                        let u = k as f32 / n;
+                        let z = (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+                        (z.0 + (p.0 - z.0) * q, z.1 + (p.1 - z.1) * q)
+                    })
+                    .collect()
+            } else {
+                t.line.clone()
+            };
+            let sway = |p: P| {
+                let k = self.shake * 3.2 * (-far(p, c) / 190.).exp();
+                let s = (self.t * 47. + p.0 * 0.05 + i as f32).sin() * k;
+                (p.0 + s, p.1 + s * 0.8)
+            };
+            let all: f32 = line.windows(2).map(|s| far(s[0], s[1])).sum();
+            let half = if t.cut >= 0. {
+                all * 0.5 * (1. - t.cut / 0.6).max(0.).powi(2)
+            } else {
+                all
+            };
+            let glow = if i < 9 {
+                0.95
+            } else if i < 16 {
+                0.85
+            } else {
+                0.6
+            };
+            let mut gone = 0.;
+            for s in line.windows(2) {
+                let l = far(s[0], s[1]);
+                if l < 0.1 {
+                    continue;
+                }
+                let (g0, g1) = (gone, gone + l);
+                gone = g1;
+                for (u, v) in [(g0, g1.min(half)), (g0.max(all - half), g1)] {
+                    if v <= u || half >= all && u > g0 {
+                        continue;
+                    }
+                    let at = |g: f32| {
+                        let q = (g - g0) / l;
+                        sway((
+                            s[0].0 + (s[1].0 - s[0].0) * q,
+                            s[0].1 + (s[1].1 - s[0].1) * q,
+                        ))
+                    };
+                    let (a, b) = (at(u), at(v));
+                    let (x0, x1, y0, y1) = (
+                        (a.0.min(b.0) - 1.5).max(0.) as usize,
+                        ((a.0.max(b.0) + 2.5).max(0.) as usize).min(w),
+                        (a.1.min(b.1) - 1.5).max(0.) as usize,
+                        ((a.1.max(b.1) + 2.5).max(0.) as usize).min(h),
+                    );
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            let d = off((x as f32 + 0.5, y as f32 + 0.5), a, b);
+                            let v = (1.25 - d).clamp(0., 1.) * glow;
+                            let m = &mut mask[y * w + x];
+                            if v > *m {
+                                *m = v;
+                            }
+                        }
+                    }
+                }
+                // glue: small drops on the outer threads
+                let a = sway(s[0]);
+                if t.laid > 0.8 && i < 9 && i > 3 && (i * 7 + (s[0].0 as usize)) % 3 == 0 {
+                    for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)] {
+                        let (px, py) = (a.0 as usize + x, a.1 as usize + y);
+                        if px < w && py < h {
+                            mask[py * w + px] = 1.6;
+                        }
+                    }
+                }
+            }
+        }
+        for cy in 0..h / 8 {
+            for cx in 0..w / 4 {
+                if (0..8).all(|r| {
+                    let y = cy * 8 + r;
+                    let o = (if self.low { h - 1 - y } else { y }) * w
+                        + if self.right { w - 4 - cx * 4 } else { cx * 4 };
+                    mask[o..o + 4] == self.old[o..o + 4]
+                }) {
+                    continue;
+                }
+                new = (
+                    new.0.min(cx * 4),
+                    new.1.min(cy * 8),
+                    new.2.max(cx * 4 + 4),
+                    new.3.max(cy * 8 + 8),
+                );
+                for r in 0..8 {
+                    let o = ((cy * 8 + r) * w + cx * 4) * 4;
+                    out[o..o + 16].fill(0);
+                }
+                let mut m = [0f32; 32];
+                let mut sum = 0.;
+                let mut top = 0f32;
+                for i in 0..32 {
+                    let x = cx * 4 + i % 4;
+                    let x = if self.right { w - 1 - x } else { x };
+                    let y = cy * 8 + i / 4;
+                    let y = if self.low { h - 1 - y } else { y };
+                    let v = mask[y * w + x];
+                    m[i] = v;
+                    sum += v;
+                    top = top.max(v);
+                }
+                if sum < 1.1 {
+                    continue;
+                }
+                let mut best = (0f32, 0usize, 0f32);
+                for g in 1..95 {
+                    let f = &FONT[g * 32..g * 32 + 32];
+                    let (mut d, mut p) = (0f32, 0f32);
+                    for i in 0..32 {
+                        let q = f[i] as f32 / 255.;
+                        d += q * m[i];
+                        p += q * q;
+                    }
+                    if p > 0. && d * d / p > best.0 {
+                        best = (d * d / p, g, d / p);
+                    }
+                }
+                // silver with a thin film of colour, as silk has in the light
+                let ph = (cx as f32 * 0.21 + cy as f32 * 0.43 + self.t * 0.0).sin();
+                let col = if top > 1.2 {
+                    [255., 250., 235.]
+                } else {
+                    [196. + 34. * ph, 206., 226. - 22. * ph]
+                };
+                let k = (best.2 * 1.25).clamp(0.35, 1.);
+                let fade = 1.
+                    - 0.45
+                        * ((cx * 4) as f32 / w as f32).max((cy * 8) as f32 / h as f32)
+                        * if self.right { 0. } else { 1. };
+                let f = &FONT[best.1 * 32..best.1 * 32 + 32];
+                for i in 0..32 {
+                    let g = f[i] as f32 / 255. * k * fade.max(0.6) * 0.92;
+                    let under = (m[i] * 0.30).min(0.34);
+                    let a = g + under * (1. - g);
+                    let o = ((cy * 8 + i / 4) * w + cx * 4 + i % 4) * 4;
+                    for q in 0..3 {
+                        out[o + q] = (col[2 - q] * g).min(255. * a) as u8;
+                    }
+                    out[o + 3] = (a * 255.) as u8;
+                }
+            }
+        }
+        SPARE.set(std::mem::replace(&mut self.old, mask));
+        new
+    }
+}
+/// how much the mouse moves near every corner (left, right, lower left, lower right): a widow lives where nobody disturbs her
+#[derive(Default)]
+pub struct Quiet {
+    stir: [f32; 4],
+    was: Option<P>,
+}
+impl Quiet {
+    pub fn step(&mut self, m: P, whole: (i32, i32), dt: f32) {
+        let go = self.was.map_or(0., |w| far(w, m).min(300.));
+        self.was = Some(m);
+        for (i, s) in self.stir.iter_mut().enumerate() {
+            let c = (
+                (i & 1) as f32 * whole.0 as f32,
+                (i >> 1) as f32 * whole.1 as f32,
+            );
+            *s = (*s + go * (-far(m, c) / (whole.1 as f32 * 0.45)).exp()) * (-dt / 900.).exp();
+        }
+    }
+    /// the quietest of the first n corners but not the one she has just left; corners much alike are drawn by lot
+    pub fn choose(&self, n: usize, last: i32, lot: f32) -> i32 {
+        let ok: Vec<usize> = (0..n).filter(|i| *i as i32 != last).collect();
+        let least = ok.iter().map(|i| self.stir[*i]).fold(f32::MAX, f32::min);
+        let ok: Vec<usize> = ok
+            .into_iter()
+            .filter(|i| self.stir[*i] <= least * 1.3 + 150.)
+            .collect();
+        ok[((lot * ok.len() as f32) as usize).min(ok.len() - 1)] as i32
+    }
+}
+#[test]
+fn she_takes_the_quiet_corner() {
+    let mut q = Quiet::default();
+    for i in 0..600 {
+        let m = ((i * 37 % 500) as f32, (i * 23 % 300) as f32);
+        q.step(m, (1920, 1080), 0.016);
+    }
+    for l in 0..10 {
+        let lot = l as f32 / 10.;
+        assert_eq!(q.choose(2, -1, lot), 1);
+        assert!(q.choose(4, 3, lot) != 0 && q.choose(4, 3, lot) != 3);
+        assert_eq!(q.choose(2, 1, lot), 0);
+    }
+}
+/// ten minutes of her life with an invented mouse: how often she changes between the web and the thread, and why
+pub fn life(b: &mut dyn Animal, s: &mut Stage, own: i32) {
+    let whole = (1920, 1080);
+    let mut q = Web::new(5, whole, (false, std::env::var("LOW").is_ok()), 1040., true);
+    let mut m = crate::mind::Mind::new(9);
+    let mut d = Dice(77);
+    let dt = 1. / 30.;
+    let mut was = String::new();
+    let (mut n, mut hung) = (0, 0f32);
+    let mut why = String::new();
+    let mut held = false;
+    let mut hist: Vec<String> = vec![];
+    for i in 0..18000 {
+        let t = i as f32 * dt;
+        let on = (t / 20.) as i32 % 3 == 0;
+        let k = if on { t } else { (t / 20.).floor() * 20. };
+        let at = (
+            960. + 700. * (k * 0.5).sin(),
+            560. + 330. * (k * 0.83).cos(),
+        );
+        s.camera();
+        m.busy = held;
+        let click = m.step(2, 15, own, b, s, at, whole, None, dt);
+        b.nest(q.area(s));
+        let mut c = q.home(b, s, click, d.one());
+        if click.is_some() {
+            why = format!(
+                "mind {:?} -> {:?}",
+                click.map(|p| (p.0 as i32, p.1 as i32)),
+                c.map(|p| (p.0 as i32, p.1 as i32))
+            );
+        }
+        let (busy, go) = q.weave(b, s, at, dt);
+        held = busy;
+        if busy {
+            c = go;
+            if go.is_some() {
+                why = format!("web {:?}", go.map(|p| (p.0 as i32, p.1 as i32)));
+            }
+        }
+        s.step(b, dt, c);
+        q.step(at, false, dt);
+        let z = b.mood();
+        let z = format!(
+            "{}{}",
+            z.split(' ').next().unwrap(),
+            if z.contains("climbs true") { " up" } else { "" }
+        );
+        if !z.starts_with("Web") {
+            hung += dt;
+        }
+        if z != was {
+            if z.starts_with("Web") != was.starts_with("Web") {
+                n += 1;
+            }
+            hist.push(format!("{t:.0}s {was} -> {z}; {why}"));
+            was = z;
+        }
+    }
+    println!(
+        "nature {own}: {n} changes in 10 min, {:.0} % of the time on the thread",
+        hung / 6.
+    );
+    if std::env::var("LONG").is_ok() {
+        for h in hist.iter().take(45) {
+            println!("{h}");
+        }
+    }
+}
+/// the web is torn at odd moments while she spins (whole or with the mouse), and she must go on: jumps, lost bodies, long legs and idling are told
+pub fn torn(b: &mut dyn Animal, s: &mut Stage) {
+    let mut shots: Vec<Vec<u8>> = vec![];
+    let n0 = |w: &Option<Web>| {
+        w.as_ref().map_or(-1, |q| {
+            q.threads.iter().filter(|t| t.laid >= 0.).count() as i32
+        })
+    };
+    let whole = (1920, 1080);
+    let mut d = Dice(
+        std::env::var("SEED")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(4242),
+    );
+    let mut m = crate::mind::Mind::new(9);
+    let dt = 1. / 30.;
+    let mut busy_ = false;
+    let mut web: Option<Web> = None;
+    let mut corner = -1;
+    let mut next = 9f32;
+    let mut swing = 0f32;
+    let mut old = V(0., 0., 0.);
+    let mut idle = 0f32;
+    let (mut tears, mut bad, mut spun) = (0, 0, 0);
+    let mut last = 0;
+    let (mut most, mut seen_, mut cut_) = ((0f32, 0f32), 0, 0);
+    let mut note = String::new();
+    let mut tale: Vec<String> = vec![];
+    for i in 0..36000 {
+        let t = i as f32 * dt;
+        let mut at = (960., 700.);
+        if web.is_none() {
+            let c = (corner + 1 + (d.one() * 3.) as i32) % 4;
+            corner = c;
+            web = Some(Web::new(
+                i as u64 + 1,
+                whole,
+                (c & 1 == 1, c & 2 == 2),
+                1040.,
+                false,
+            ));
+            last = 0;
+            tale.push(format!("{t:.1} web in corner {c}"));
+        }
+        let q = web.as_mut().unwrap();
+        if t > next {
+            next = t + d.from(2., 45.);
+            tears += 1;
+            idle = 0.;
+            if d.one() < 0.6 {
+                q.tear();
+                tale.push(format!("{t:.1} torn whole, {}", b.mood()));
+            } else {
+                swing = d.from(0.5, 4.);
+                tale.push(format!("{t:.1} mouse, {}", b.mood()));
+            }
+        }
+        if swing > 0. {
+            swing -= dt;
+            let me = s.pixel(s.world_of(b));
+            let c = if (swing * 1.3) as i32 % 2 == 0 {
+                me
+            } else {
+                q.seat(0.5)
+            };
+            at = (c.0 + 260. * (t * 17.).sin(), c.1 + 120. * (t * 11.).cos());
+        }
+        s.camera();
+        m.real = true;
+        m.busy = busy_;
+        let click = m.step(
+            if b.hangs() { 2 } else { 1 },
+            15,
+            0,
+            b,
+            s,
+            at,
+            whole,
+            None,
+            dt,
+        );
+        b.nest(q.area(s));
+        let mut c = q.home(b, s, click, d.one());
+        let (busy, go) = q.weave(b, s, at, dt);
+        busy_ = busy;
+        if busy {
+            c = go;
+        }
+        s.step(b, dt, c);
+        q.step(at, false, dt);
+        let n = q.threads.iter().filter(|t| t.laid >= 0.).count();
+        if n > last {
+            spun += n - last;
+        }
+        let need = n < q.threads.len();
+        if n != last {
+            idle = 0.;
+        }
+        last = n;
+        if q.over() {
+            web = None;
+            b.nest(None);
+        }
+        if let Some(f) = std::env::var("FROM")
+            .ok()
+            .and_then(|x| x.parse::<f32>().ok())
+        {
+            if t >= f && shots.len() < 18 && i % 9 == 0 {
+                let bg = 240.;
+                s.behind(0.9);
+                s.draw(b, 4, (0, 0), None);
+                let (a, h) = s.sheet();
+                let mut im = vec![0u8; (a * h * 4) as usize];
+                im.copy_from_slice(&s.pixels());
+                let (ox, oy) = (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2);
+                let p = s.pixel(s.world_of(b));
+                let (x0, y0) = (
+                    (p.0 as i32 - 170).clamp(0, 1580),
+                    (p.1 as i32 - 170).clamp(0, 740),
+                );
+                let mut o3 = vec![0u8; 340 * 340 * 3];
+                for y in 0..340i32 {
+                    for x in 0..340i32 {
+                        let (sx, sy) = (x + x0 - ox, y + y0 - oy);
+                        let mut c = [bg; 3];
+                        if sx >= 0 && sy >= 0 && sx < a && sy < h {
+                            let o = (((h - 1 - sy) * a + sx) * 4) as usize;
+                            for k in 0..3 {
+                                c[k] = im[o + k] as f32 + bg * (1. - im[o + 3] as f32 / 255.);
+                            }
+                        }
+                        for k in 0..3 {
+                            o3[((y * 340 + x) * 3) as usize + k] = c[k].min(255.) as u8;
+                        }
+                    }
+                }
+                println!(
+                    "{t:.2} {} web {} at {:.0} {:.0}",
+                    b.mood(),
+                    n0(&web),
+                    p.0,
+                    p.1
+                );
+                shots.push(o3);
+                if shots.len() == 18 {
+                    let (w, h) = (340 * 6, 340 * 3);
+                    let mut all = vec![0u8; w * h * 3];
+                    for (n, q) in shots.iter().enumerate() {
+                        for y in 0..340 {
+                            for x in 0..340 * 3 {
+                                all[(h - 1 - (y + n / 6 * 340)) * w * 3 + n % 6 * 1020 + x] =
+                                    q[y * 1020 + x];
+                            }
+                        }
+                    }
+                    crate::fly::bmp(&std::env::var("PIC").unwrap(), w, h, &all);
+                    return;
+                }
+            }
+        }
+        let p = b.place();
+        let px = s.pixel(s.world_of(b));
+        let long = b
+            .limbs()
+            .iter()
+            .filter(|l| l.ra > 0.0121)
+            .map(|l| (l.a - l.b).len())
+            .fold(0f32, |a, x| if x > 6. { a } else { a.max(x) });
+        let far_leg = b
+            .limbs()
+            .iter()
+            .filter(|l| l.ra > 0.0121)
+            .map(|l| (l.b - p).len())
+            .fold(0f32, f32::max);
+        let mut wrong = String::new();
+        if !(p.len() < 1e4) || !(far_leg < 1e4) {
+            wrong = "NaN".into();
+        } else if i > 5 && (p - old).len() > 0.6 {
+            wrong = format!("jump {:.1}", (p - old).len());
+        } else if long > 1.5 {
+            wrong = format!("joint {long:.1}");
+        } else if far_leg > 3.6 {
+            wrong = format!("leg {far_leg:.1}");
+        } else if px.0 < -90. || px.0 > 2010. || px.1 < -140. || px.1 > 1200. {
+            wrong = format!("off the screen {:.0} {:.0}", px.0, px.1);
+        }
+        most = (most.0.max(long), most.1.max(far_leg));
+        if !b.hangs() && i > 300 {
+            seen_ += 1;
+            if outside(b, s) > 1.5 {
+                cut_ += 1;
+            }
+        }
+        old = p;
+        if need {
+            idle += dt;
+        } else {
+            idle = 0.;
+        }
+        if idle > 45. {
+            wrong = "no thread for 45 s".into();
+            idle = 0.;
+        }
+        let key = wrong.split(' ').next().unwrap_or("").to_string();
+        if !wrong.is_empty() && key != note {
+            bad += 1;
+            if bad <= 6 {
+                println!(
+                    "{t:.1} s {wrong}, {} at {:.0} {:.0}; before: {}",
+                    b.mood(),
+                    px.0,
+                    px.1,
+                    tale.iter()
+                        .rev()
+                        .take(4)
+                        .rev()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                );
+            }
+        }
+        note = key;
+        if note == "NaN" {
+            break;
+        }
+    }
+    println!("{} tears, {spun} threads spun, {bad} faults; longest joint {:.2}, farthest foot {:.2}, body over the edge {:.1} % of the time", tears, most.0, most.1, cut_ as f32 * 100. / seen_.max(1) as f32);
+}
+/// how many pixels the farthest part of the body (not the legs) is beyond the screen
+fn outside(b: &dyn Animal, s: &Stage) -> f32 {
+    let o = s.pixel(V(0., 0., 0.));
+    let mut most = 0f32;
+    for l in b.balls() {
+        let (mut x, mut y) = (0f32, 0f32);
+        for (a, h) in [(l.m[0], l.half.0), (l.m[1], l.half.1), (l.m[2], l.half.2)] {
+            let d = s.pixel(a * h);
+            x += (d.0 - o.0).powi(2);
+            y += (d.1 - o.1).powi(2);
+        }
+        let p = s.pixel(l.at);
+        let (x, y) = (x.sqrt(), y.sqrt());
+        most = most
+            .max(x - p.0)
+            .max(p.0 + x - 1920.)
+            .max(y - p.1)
+            .max(p.1 + y - 1080.);
+    }
+    most
+}
+/// she sits in a low web and is called away to the other side: twelve pictures of the way
+pub fn away(b: &mut dyn Animal, s: &mut Stage, file: &str) {
+    let right = std::env::var("RIGHT").is_ok();
+    let q = Web::new(5, (1920, 1080), (right, true), 1040., true);
+    let mut was = String::new();
+    let (cw, ch) = (420usize, 420usize);
+    let (w, h) = (cw * 6, ch * 2);
+    let mut all = vec![0u8; w * h * 3];
+    let (mut n, mut since, mut most) = (0, 0f32, 0f32);
+    let mut old = V(0., 0., 0.);
+    let dt = 1. / 60.;
+    for i in 0..2400 {
+        s.camera();
+        b.stay(true);
+        b.rush(1.6);
+        b.nest(q.area(s));
+        if std::env::var("DANCE").is_ok() {
+            b.dance(i > 800);
+        }
+        let c = match i {
+            0 => Some(q.heart()),
+            900 if std::env::var("DANCE").is_err() => {
+                Some((if right { 700. } else { 1300. }, 500.))
+            }
+            _ => None,
+        };
+        s.step(b, dt, c);
+        let m = b.mood();
+        let m = format!(
+            "{} {}",
+            m.split(' ').next().unwrap(),
+            m.contains("climbs true")
+        );
+        let p = s.pixel(s.world_of(b));
+        let at = b.place();
+        if i > 10 {
+            let d = (at - old).len();
+            if d > most + 0.05 {
+                most = d;
+                println!(
+                    "the longest step so far {d:.2} at {:.1} s, {m}",
+                    i as f32 * dt
+                );
+            }
+        }
+        old = at;
+        if m != was {
+            println!("{:.1} s: {m} at {:.0} {:.0}", i as f32 * dt, p.0, p.1);
+            was = m;
+            since = 0.;
+        }
+        since += dt;
+        if i > 900
+            && n < 12
+            && (i - 900)
+                % (if std::env::var("DANCE").is_ok() {
+                    11
+                } else {
+                    38
+                })
+                == 10
+        {
+            let bg = if n % 2 == 0 { 26. } else { 240. };
+            s.behind(if n % 2 == 0 { 0.1 } else { 0.9 });
+            s.draw(b, 4, (0, 0), None);
+            let (a, t) = s.sheet();
+            let mut px = vec![0u8; (a * t * 4) as usize];
+            px.copy_from_slice(&s.pixels());
+            let (ox, oy) = (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2);
+            let (x0, y0) = (
+                (p.0 as i32 - 210).clamp(0, 1920 - 420),
+                (p.1 as i32 - 210).clamp(0, 1080 - 420),
+            );
+            for y in 0..ch {
+                for x in 0..cw {
+                    let (sx, sy) = (x as i32 + x0 - ox, y as i32 + y0 - oy);
+                    let mut c = [bg; 3];
+                    if sx >= 0 && sy >= 0 && sx < a && sy < t {
+                        let o = (((t - 1 - sy) * a + sx) * 4) as usize;
+                        for k in 0..3 {
+                            c[k] = px[o + k] as f32 + bg * (1. - px[o + 3] as f32 / 255.);
+                        }
+                    }
+                    let z = ((h - 1 - (y + n / 6 * ch)) * w + x + n % 6 * cw) * 3;
+                    for k in 0..3 {
+                        all[z + k] = c[k].min(255.) as u8;
+                    }
+                }
+            }
+            n += 1;
+        }
+    }
+    let _ = since;
+    crate::fly::bmp(file, w, h, &all);
+}
+/// the whole work without a window: she and her silk, twelve pictures in one, and how long it took
+pub fn weaving(
+    b: &mut dyn Animal,
+    s: &mut Stage,
+    file: &str,
+    (right, low): (bool, bool),
+    alpha: f32,
+) {
+    let whole = (1920i32, 1080i32);
+    let mut q = Web::new(11, whole, (right, low), 1040., false);
+    let (cw, ch) = (600usize, 470usize);
+    let (w, h) = (cw * 4, ch * 3);
+    let mut all = vec![0u8; w * h * 3];
+    let mut px = vec![0u8; q.w * q.h * 4];
+    let mut n = 0;
+    let dt = 1. / 60.;
+    let (mut cost, mut draws) = (0f32, 0);
+    let marks = [
+        200, 420, 480, 540, 600, 660, 720, 780, 900, 1200, 2200, 4500,
+    ];
+    for i in 0..18000 {
+        s.camera();
+        b.nest(q.area(s));
+        let (_, go) = q.weave(b, s, (-999., -999.), dt);
+        s.step(b, dt, go);
+        if q.step((-999., -999.), false, dt) {
+            let z = std::time::Instant::now();
+            q.draw(&mut px);
+            cost += z.elapsed().as_secs_f32();
+            draws += 1;
+        }
+        if n < 12 && i == marks[n] {
+            let bg = if n % 2 == 0 { 26. } else { 240. };
+            s.behind(if n % 2 == 0 { 0.1 } else { 0.9 });
+            s.draw(b, 4, (0, 0), None);
+            let (a, t) = (s.sheet().0 as usize, s.sheet().1 as usize);
+            let mut p = vec![0u8; a * t * 4];
+            p.copy_from_slice(&s.pixels());
+            let (ox, oy) = (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2);
+            let shift = if right { whole.0 - cw as i32 } else { 0 };
+            let (left, up) = q.at();
+            let down = if low { whole.1 - ch as i32 } else { 0 };
+            for y in 0..ch {
+                for x in 0..cw {
+                    let mut c = [bg; 3];
+                    let xx = x as i32 + shift;
+                    let mut over = |src: &[u8], k: f32| {
+                        let al = src[3] as f32 / 255. * k;
+                        for z in 0..3 {
+                            c[z] = src[z] as f32 * k + c[z] * (1. - al);
+                        }
+                    };
+                    let yy = y as i32 + down;
+                    let (wx, wy) = (xx - left, yy - up);
+                    if wx >= 0 && wy >= 0 && (wx as usize) < q.w && (wy as usize) < q.h {
+                        let o = (wy as usize * q.w + wx as usize) * 4;
+                        over(&px[o..o + 4], alpha);
+                    }
+                    let (sx, sy) = (xx - ox, yy - oy);
+                    if sx >= 0 && sy >= 0 && (sx as usize) < a && (sy as usize) < t {
+                        let o = ((t - 1 - sy as usize) * a + sx as usize) * 4;
+                        over(&p[o..o + 4], 1.);
+                    }
+                    let z = ((h - 1 - (y + n / 4 * ch)) * w + x + n % 4 * cw) * 3;
+                    for k in 0..3 {
+                        all[z + k] = c[k].clamp(0., 255.) as u8;
+                    }
+                }
+            }
+            n += 1;
+        }
+        if i % 1200 == 0
+            || q.threads.iter().all(|t| t.laid > 0.) && q.threads.iter().any(|t| t.laid < 0.02)
+        {
+            println!(
+                "{:.0} s: {} of {} threads, {:.1} ms a drawing, {} drawings",
+                i as f32 * dt,
+                q.threads.iter().filter(|t| t.laid > 0.).count(),
+                q.threads.len(),
+                cost / draws.max(1) as f32 * 1000.,
+                draws
+            );
+            if q.threads.iter().all(|t| t.laid > 0.) && n >= 12 {
+                break;
+            }
+        }
+    }
+    crate::fly::bmp(file, w, h, &all);
+}

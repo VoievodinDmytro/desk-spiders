@@ -34,6 +34,10 @@ struct Sense {
     roam: f32,
     dark: f32,
 }
+/// how far it notices a fly
+pub fn sight(kind: usize) -> f32 {
+    SENSE[kind].sight * 3.
+}
 const SENSE: [Sense; 5] = [
     Sense {
         sight: 3.2,
@@ -291,6 +295,16 @@ pub struct Mind {
     pub age: f32,
     /** lives like a real one: no dances, no waving, more sitting */
     pub real: bool,
+    /** a fly is near and it hunts: nothing else matters */
+    pub busy: bool,
+    /** seconds it still sits after a meal */
+    pub full: f32,
+    /** seconds the first show decides for it, see debut.rs */
+    pub hold: f32,
+    eye: f32,
+    stare: f32,
+    bored: f32,
+    gaze: crate::fly::Gaze,
     alarm: f32,
     curious: f32,
     tired: f32,
@@ -325,6 +339,13 @@ impl Mind {
             hunger: 0.3,
             age: 0.,
             real: false,
+            busy: false,
+            full: 0.,
+            hold: 0.,
+            eye: 0.,
+            stare: 0.,
+            bored: 0.,
+            gaze: Default::default(),
             alarm: 0.,
             curious: 0.4,
             tired: 0.,
@@ -411,6 +432,39 @@ impl Mind {
             None
         }
     }
+    /// so frightened just now that it may let fall what it carries
+    pub fn startled(&self) -> bool {
+        self.want == 2 && (self.alarm > 1.35 || self.how == 9)
+    }
+    pub fn nudge(&mut self, want: usize, how: i32, hold: f32) {
+        self.wants(want, how, None);
+        self.hold = hold;
+        self.think = 1.;
+        if want == 6 {
+            self.danced = 60.;
+        }
+        if want == 7 {
+            self.met = 0.;
+        }
+        if want == 3 {
+            self.tired = self.tired.max(0.8);
+        }
+    }
+    /// nothing is wanted any more: let it choose for itself
+    pub fn free(&mut self) {
+        self.wants(0, 4, None);
+        self.think = 0.;
+    }
+    /// frightened or called: not the time to show anything
+    pub fn uneasy(&self) -> bool {
+        self.alarm > 0.4 || matches!(self.want, 2 | 8)
+    }
+    pub fn how(&self) -> i32 {
+        self.how
+    }
+    pub fn no_dance(&mut self) {
+        self.danced = self.danced.max(8.);
+    }
     fn wants(&mut self, want: usize, how: i32, goal: Option<(f32, f32)>) {
         self.want = want;
         self.how = how;
@@ -451,7 +505,7 @@ impl Mind {
                 *v = 0.;
             }
         }
-        if self.real {
+        if self.real && me_ != 5 {
             t[2] = 0.;
         }
         let [bold, shy, merry, lazy] = t;
@@ -469,7 +523,7 @@ impl Mind {
             self.quiet += dt;
             self.still += dt;
         }
-        let d = gap(s, mouse);
+        let d = gap(s, mouse) / s.brisk(); /* a small one feels as far on the screen, or it would notice the mouse only when touched */
         let way = s.world(mouse.0, mouse.1).map_or(0., |p| {
             let q = p - body;
             around(q.1.atan2(q.0) - b.face()).abs()
@@ -477,6 +531,9 @@ impl Mind {
         let sees = self.speed > 40. && d < k.sight * 2.2 && way < k.wide;
         let feels = self.speed > 500. && d < 4.2 * k.feel || d < 1.3;
         if sees || feels {
+            if self.sure <= 0. && self.alarm < 0.4 {
+                b.notice();
+            }
             self.seen = mouse;
             self.sure = 1.;
         } else {
@@ -559,6 +616,8 @@ impl Mind {
                 self.curious = (self.curious + 0.05).min(1.);
             }
         }
+        /* one fright is one flight: without a ceiling two seconds of swinging the mouse kept it running for most of a minute, and each new run cost trust again */
+        self.alarm = self.alarm.min(if me_ == 3 { 2.3 } else { 1.6 });
         if self.alarm > 1. && me_ == 1 {
             // an evil one does not run: it rears up, and then comes for you
             self.trust -= 0.014 * (1. + self.trust);
@@ -628,7 +687,32 @@ impl Mind {
             self.danced = own.fool;
         }
         self.think -= dt;
-        if self.think <= 0. || done {
+        let prey = self.busy && !matches!(self.want, 2 | 8);
+        if prey {
+            self.want = 1;
+            self.how = 4;
+            self.goal = None;
+            self.since = 0.;
+            self.think = 0.3;
+        }
+        self.full = (self.full - dt).max(0.);
+        self.hold = (self.hold - dt).max(0.);
+        let sits = !prey
+            && (self.full > 0. || b.washes() || b.habits())
+            && self.alarm < 0.5
+            && !matches!(self.want, 2 | 8);
+        if sits {
+            self.want = 0;
+            self.how = 4;
+            self.goal = None;
+            self.since = 0.;
+            self.think = 0.5;
+        }
+        if !prey
+            && !sits
+            && (self.hold <= 0. || matches!(self.want, 2 | 8))
+            && (self.think <= 0. || done)
+        {
             self.think = 1.;
             let home = self.home();
             let at_home = home.map_or(false, |h| {
@@ -731,6 +815,52 @@ impl Mind {
         AGE.store(self.age as i32, Relaxed);
         TRUST.store((self.trust * 100.) as i32, Relaxed);
         WANT.store(self.want as i32, Relaxed);
+        if prey {
+            return None;
+        }
+        if sits {
+            b.fear(None);
+            b.sleep(false);
+            b.dance(false);
+            b.shake(false);
+            b.meme(0);
+            b.stay(true);
+            return None;
+        } /* something rushes about near by: it turns there and follows it with its face, and in the end gets used to it and looks away */
+        self.bored -= dt;
+        let quick = self.speed > 150. && d < 7. && self.bored <= 0.;
+        self.eye = if quick {
+            (self.eye.max(0.) + dt).min(1.2)
+        } else {
+            self.eye - dt * if self.eye > 0.2 { 1. } else { 3. }
+        };
+        if self.eye > 0.2
+            && self.alarm < 0.4
+            && matches!(self.want, 0 | 1 | 4 | 5)
+            && self.hold <= 0.
+            && click.is_none()
+            && !b.hangs()
+        {
+            if let Some(p) = s.world(mouse.0, mouse.1) {
+                let body = s.world_of(b);
+                self.stare += dt;
+                if self.stare > 7. {
+                    self.bored = 15.;
+                    self.eye = 0.;
+                    self.stare = 0.
+                }
+                let (look, _) = self.gaze.step(b, body, p - body, 0.06, dt);
+                b.stay(true);
+                b.drive(body, 0., look, 0.);
+                b.alert(0.8);
+                return None;
+            }
+        } else {
+            self.gaze.drop();
+            if self.eye <= 0. {
+                self.stare = (self.stare - dt * 0.5).max(0.);
+            }
+        }
         let c = self.mode.step(
             self.how,
             b,

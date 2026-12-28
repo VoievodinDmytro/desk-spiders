@@ -138,6 +138,7 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ),
     ("Hide", "Сховати"),
     ("Quit", "Вихід"),
+    ("Let out a fly", "Випустити муху"),
     ("Spider", "Павук"),
     ("Language", "Мова"),
     ("As in Windows", "Як у Windows"),

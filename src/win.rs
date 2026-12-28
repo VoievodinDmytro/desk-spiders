@@ -10,8 +10,10 @@ use crate::{
 use std::{
     ffi::{c_char, c_void, CStr},
     ptr::{null, null_mut},
-    sync::atomic::{AtomicI32, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed},
 };
+/// there are windows for a fly and for a cobweb
+pub const GUESTS: bool = true;
 pub const SYSTEM: &str = "As in Windows";
 pub const BY_ITSELF: &str = "By itself: a dark body on light places";
 type H = *mut c_void;
@@ -81,8 +83,24 @@ struct NID {
     tip: [u16; 128],
     rest: [u8; 1024],
 }
+/// UPDATELAYEREDWINDOWINFO
+#[repr(C)]
+struct Layered {
+    size: u32,
+    dst: H,
+    at: *const PT,
+    sz: *const PT,
+    src: H,
+    from: *const PT,
+    key: u32,
+    blend: *const u32,
+    flags: u32,
+    dirty: *const RC,
+}
 #[link(name = "user32")]
 extern "system" {
+    fn SystemParametersInfoW(a: u32, b: u32, r: *mut RC, c: u32) -> i32;
+    fn UpdateLayeredWindowIndirect(h: H, i: *const Layered) -> i32;
     fn RegisterClassW(c: *const WC) -> u16;
     fn CreateWindowExW(
         ex: u32,
@@ -103,17 +121,6 @@ extern "system" {
     fn DispatchMessageW(m: *const MSG) -> L;
     fn TranslateMessage(m: *const MSG) -> i32;
     fn GetDC(h: H) -> H;
-    fn UpdateLayeredWindow(
-        h: H,
-        d: H,
-        p: *const PT,
-        s: *const PT,
-        src: H,
-        sp: *const PT,
-        k: u32,
-        b: *const u32,
-        f: u32,
-    ) -> i32;
     fn ShowWindow(h: H, c: i32) -> i32;
     fn GetSystemMetrics(i: i32) -> i32;
     fn GetAsyncKeyState(k: i32) -> i16;
@@ -599,6 +606,82 @@ unsafe fn picture(d: H, w: i32, h: i32) -> (H, *mut u8) {
     let mut bits = null_mut();
     (CreateDIBSection(d, &i, 0, &mut bits, null_mut(), 0), bits)
 }
+/// a check must not get in the way of the one who works: its windows lie under all the others
+static UNDER: AtomicBool = AtomicBool::new(false);
+pub fn under() {
+    UNDER.store(true, Relaxed);
+}
+fn top() -> H {
+    if UNDER.load(Relaxed) {
+        1 as H
+    } else {
+        -1isize as H
+    }
+}
+/// a window over everything that takes no clicks, and its picture
+unsafe fn over(title: &str, screen: H) -> (H, H) {
+    let low = UNDER.load(Relaxed);
+    let ex = 0x80000 | 0x20 | 8 | 0x80 | 0x08000000;
+    let h = open(
+        if low { ex & !8 } else { ex },
+        0x80000000,
+        (0, 0, 16, 16),
+        title,
+    );
+    if low {
+        SetWindowPos(h, top(), 0, 0, 0, 0, 0x13);
+    }
+    (h, CreateCompatibleDC(screen))
+}
+/// hands the picture to Windows: all of it, or only the dirty part; false if it was not taken
+unsafe fn layered(
+    (h, screen, mem): (H, H, H),
+    at: (i32, i32),
+    size: (i32, i32),
+    level: u8,
+    dirty: Option<(usize, usize, usize, usize)>,
+) -> bool {
+    let at = PT { x: at.0, y: at.1 };
+    let size = PT {
+        x: size.0,
+        y: size.1,
+    };
+    let dirty = dirty.map(|d| RC {
+        l: d.0 as i32,
+        t: d.1 as i32,
+        r: d.2 as i32,
+        b: d.3 as i32,
+    });
+    let blend = 0x01000000 | (level as u32) << 16;
+    UpdateLayeredWindowIndirect(
+        h,
+        &Layered {
+            size: std::mem::size_of::<Layered>() as u32,
+            dst: screen,
+            at: &at,
+            sz: &size,
+            src: mem,
+            from: &PT::default(),
+            key: 0,
+            blend: &blend,
+            flags: 2,
+            dirty: dirty.as_ref().map_or(null(), |d| d),
+        },
+    ) != 0
+}
+/// where the taskbar begins, or the height of the screen
+pub fn floor(whole: (i32, i32)) -> i32 {
+    let mut r = RC {
+        l: 0,
+        t: 0,
+        r: whole.0,
+        b: whole.1,
+    };
+    unsafe {
+        SystemParametersInfoW(0x30, 0, &mut r, 0);
+    }
+    r.b
+}
 pub struct Pet {
     h: H,
     screen: H,
@@ -609,17 +692,12 @@ pub struct Pet {
 impl Pet {
     pub fn new() -> Pet {
         unsafe {
-            let h = open(
-                0x80000 | 0x20 | 8 | 0x80 | 0x08000000,
-                0x80000000,
-                (0, 0, 16, 16),
-                "Spider over the desktop",
-            );
             let screen = GetDC(null_mut());
+            let (h, mem) = over("Spider over the desktop", screen);
             Pet {
                 h,
                 screen,
-                mem: CreateCompatibleDC(screen),
+                mem,
                 bmp: null_mut(),
                 bits: (std::ptr::NonNull::dangling().as_ptr(), 0),
             }
@@ -633,44 +711,99 @@ impl Pet {
                 DeleteObject(self.bmp);
             }
             self.bmp = n;
-            self.bits = (bits, (w * h * 4) as usize);
+            // a negative height: the rows go from the top
+            self.bits = (bits, (w * h.abs() * 4) as usize);
         }
     }
     pub fn px(&mut self) -> &mut [u8] {
         unsafe { std::slice::from_raw_parts_mut(self.bits.0, self.bits.1) }
     }
-    pub fn put(&mut self, at: (i32, i32), size: (i32, i32), _whole: (i32, i32)) {
+    /// the picture to the screen; only the dirty part of it is new
+    pub fn put(
+        &mut self,
+        at: (i32, i32),
+        size: (i32, i32),
+        _whole: (i32, i32),
+        dirty: Option<(usize, usize, usize, usize)>,
+    ) -> bool {
+        unsafe { layered((self.h, self.screen, self.mem), at, size, 255, dirty) }
+    }
+    /// to the top, whether it has lost its place or not
+    pub fn raise(&self) {
         unsafe {
-            UpdateLayeredWindow(
-                self.h,
-                self.screen,
-                &PT { x: at.0, y: at.1 },
-                &PT {
-                    x: size.0,
-                    y: size.1,
-                },
-                self.mem,
-                &PT::default(),
-                0,
-                &0x01FF0000,
-                2,
-            );
+            SetWindowPos(self.h, top(), 0, 0, 0, 0, 0x13);
         }
     }
     pub fn show(&self, yes: bool) {
         unsafe {
             ShowWindow(self.h, if yes { 8 } else { 0 });
+            if yes && UNDER.load(Relaxed) {
+                SetWindowPos(self.h, top(), 0, 0, 0, 0, 0x13);
+            }
         }
     }
     pub fn lift(&self) {
         unsafe {
-            if sunk(self.h) {
-                SetWindowPos(self.h, -1isize as H, 0, 0, 0, 0, 0x13);
+            if !UNDER.load(Relaxed) && sunk(self.h) {
+                self.raise();
             }
         }
     }
     pub fn visible(&self) -> bool {
         unsafe { IsWindowVisible(self.h) != 0 }
+    }
+}
+/// the window of the fly or of the cobweb; its rows go from the top
+pub struct Guest(Pet);
+impl Guest {
+    pub fn new(title: &str) -> Guest {
+        unsafe {
+            let screen = GetDC(null_mut());
+            let (h, mem) = over(title, screen);
+            Guest(Pet {
+                h,
+                screen,
+                mem,
+                bmp: null_mut(),
+                bits: (std::ptr::NonNull::dangling().as_ptr(), 0),
+            })
+        }
+    }
+    pub fn canvas(&mut self, w: i32, h: i32) {
+        self.0.canvas(w, -h);
+    }
+    pub fn px(&mut self) -> &mut [u8] {
+        self.0.px()
+    }
+    /// level: how well the whole of it is seen
+    pub fn put(
+        &mut self,
+        at: (i32, i32),
+        size: (i32, i32),
+        level: u8,
+        dirty: Option<(usize, usize, usize, usize)>,
+    ) {
+        unsafe {
+            layered(
+                (self.0.h, self.0.screen, self.0.mem),
+                at,
+                size,
+                level,
+                dirty,
+            );
+        }
+    }
+    pub fn show(&self, yes: bool) {
+        self.0.show(yes);
+    }
+    pub fn raise(&self) {
+        self.0.raise();
+    }
+    pub fn visible(&self) -> bool {
+        self.0.visible()
+    }
+    pub fn sunk(&self) -> bool {
+        !UNDER.load(Relaxed) && unsafe { sunk(self.0.h) }
     }
 }
 pub struct Eye {
