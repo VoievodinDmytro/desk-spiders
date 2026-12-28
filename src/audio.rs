@@ -107,6 +107,8 @@ impl Ears {
             1 | 2 => Walker::Widow,
             3 => Walker::Harvestman,
             4 => Walker::Jumper,
+            // the huntsman is light and quick: it sounds like the widow
+            5 => Walker::Widow,
             _ => Walker::Tarantula,
         };
         self.bank.steps = (0..12)
@@ -643,6 +645,46 @@ impl Tape {
         let peak = v.iter().fold(0f32, |m, x| m.max(x.abs()));
         println!("  {name:22} {:5.1}-{:5.1} s  peak {:6.1} dB  steps {:3} loops {} crackles {} catches {} web {} other {}", from as f32 / 2. / RATE, self.out.len() as f32 / 2. / RATE, db(peak), c[0], c[1], c[2], c[3], c[4], c[5]);
     }
+    /// a part of the tape as a file of its own, with its numbers
+    fn piece(&mut self, file: &str, from: usize, to: usize) {
+        let v = &self.out[from..to];
+        if let Err(e) = wav(file, v, 2) {
+            println!("{e}");
+        }
+        let peak = v.iter().fold(0f32, |m, x| m.max(x.abs()));
+        let rms = (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+        let jump = (2..v.len()).fold(0f32, |m, i| m.max((v[i] - v[i - 2]).abs()));
+        println!(
+            "      peak {:6.1} dB, mean {:6.1} dB, largest jump {jump:.4}",
+            db(peak),
+            db(rms)
+        );
+    }
+    /// a dance that sounded from `from` to `to`: its loudness, the seam of its loop, and the quiet after it
+    fn told(&mut self, file: &str, i: usize, from: usize, to: usize) {
+        self.piece(file, from, to);
+        if let Some(c) = &self.ears.dances[i] {
+            let peak = c.iter().fold(0f32, |m, x| m.max(x.abs()));
+            let rms = (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt();
+            let inner = (1..c.len()).fold(0f32, |m, k| m.max((c[k] - c[k - 1]).abs()));
+            println!(
+                "      the loop itself: peak {:6.1} dB, mean {:6.1} dB; seam {:.4}, inside at most {inner:.4}",
+                db(peak),
+                db(rms),
+                (c[0] - c[c.len() - 1]).abs()
+            );
+        }
+        let after = &self.out[to..];
+        let loud = after
+            .iter()
+            .rposition(|x| x.abs() > 0.001)
+            .map_or(0, |k| k + 1);
+        println!(
+            "      after it: heard for {:.2} s more, then quiet for {:.2} s",
+            loud as f32 / 2. / RATE,
+            (after.len() - loud) as f32 / 2. / RATE
+        );
+    }
     fn rest(&mut self) {
         self.ears.hush(&mut self.cmds);
         for _ in 0..60 {
@@ -659,6 +701,7 @@ fn animal(kind: i32, seed: u64) -> Box<dyn Animal> {
         match kind {
             3 => harvestman(),
             4 => jumper(),
+            5 => crate::huntsman::huntsman(),
             _ => tarantula(),
         },
         V(0., 0., 0.),
@@ -674,7 +717,7 @@ fn scene_of(g: &crate::gl::Gl, b: &dyn Animal) -> Stage {
     s
 }
 
-fn simulate(style: Style, g: &crate::gl::Gl) -> Tape {
+fn simulate(style: Style, name: &str, dir: &str, g: &crate::gl::Gl) -> Tape {
     let mut t = Tape {
         ears: Ears::new(style, true),
         mixer: Mixer::new(style, 1.),
@@ -894,6 +937,126 @@ fn simulate(style: Style, g: &crate::gl::Gl) -> Tape {
         t.part("widow, torn web, purr", from, was);
         t.rest();
     }
+    // the dances of the one on a thread: the meme that asks for each, and its place among the dances
+    for (meme, i) in [(10, 9), (11, 10), (3, 4), (12, 11)] {
+        let (from, was) = (t.out.len(), t.counts);
+        let mut b = animal(2, 4);
+        b.jerky(false);
+        b.stay(true);
+        let mut s = scene_of(g, &*b);
+        for _ in 0..60 * 8 {
+            s.step(&mut *b, DT, None);
+            t.frame(world!(2, b, s, None, None, false));
+        }
+        let (mut first, mut last) = (None, 0);
+        for n in 0..60 * 13 {
+            b.meme(if n < 60 * 9 { meme } else { 0 });
+            s.step(&mut *b, DT, None);
+            let at = t.out.len();
+            t.frame(world!(2, b, s, None, None, false));
+            if b.dancing().map_or(false, |d| d.0 == i) {
+                first.get_or_insert(at);
+                last = t.out.len();
+            }
+        }
+        let which = format!("thread_{}", DANCES[i].1);
+        t.part(&which, from, was);
+        match first {
+            Some(first) => t.told(&format!("{dir}/{name}_{which}.wav"), i, first, last),
+            None => println!("      NOT DANCED"),
+        }
+        t.rest();
+    }
+    // all of hers one after another, as the program changes them
+    {
+        let (from, was) = (t.out.len(), t.counts);
+        let mut b = animal(2, 4);
+        b.jerky(false);
+        let mut s = scene_of(g, &*b);
+        let mut m = crate::mode::Mode::default();
+        let (mut now, mut ended, mut gaps) = (None, None, vec![]);
+        for n in 0..60 * 150 {
+            let c = m.step(8, &mut *b, &mut s, (-999., -999.), WHOLE, None, DT);
+            s.step(&mut *b, DT, c);
+            t.frame(world!(2, b, s, None, None, false));
+            let d = b.dancing().map(|d| d.0);
+            if d != now {
+                if now.is_some() {
+                    ended = Some(n);
+                }
+                if let (Some(d), Some(e)) = (d, ended) {
+                    gaps.push(format!("{} after {:.1}", DANCES[d].1, (n - e) as f32 / 60.));
+                }
+                now = d;
+            }
+        }
+        t.part("thread, in a row", from, was);
+        println!("      stands before each, s: {}", gaps.join(", "));
+        t.rest();
+    }
+    // the huntsman: a hunt with the strike and the meal, a dash beyond the edge, turns on the spot
+    for scene in ["hunt", "hides", "turns"] {
+        let (from, was) = (t.out.len(), t.counts);
+        let mut b = animal(5, 2);
+        b.jerky(true);
+        b.stay(scene != "hunt");
+        let mut s = scene_of(g, &*b);
+        let (mut touches, mut down, taps) = (0, b.planted(), t.taps.len());
+        let mut f = Fly::new(2 * 7919 + 3, WHOLE, true);
+        let mut lurk = None;
+        let mut gaze = crate::fly::Gaze::default();
+        let (mut dice, mut after, mut way) = (dice(3), 0, 0.);
+        for _ in 0..120 {
+            s.step(&mut *b, DT, None);
+            t.frame(world!(5, b, s, None, None, false));
+            down = b.planted();
+        }
+        for n in 0..60 * 40 {
+            let mut fly = None;
+            let mut go = None;
+            if scene == "hunt" {
+                s.camera();
+                let near = s.pixel(s.world_of(&*b));
+                f.step(WHOLE, near, s.unit, (-999., -999.), None, DT);
+                go = f.hunt(&mut *b, &s, crate::mind::sight(5), false, DT).1;
+                fly = Some(&f);
+                after += (f.does == Does::Held) as i32;
+            } else if scene == "hides" {
+                let l = lurk.get_or_insert_with(|| {
+                    crate::huntsman::Lurk::new(s.pixel(s.world_of(&*b)), WHOLE, 3.)
+                });
+                if l.done(&mut *b, &s, false, &mut dice, DT) {
+                    after = 999;
+                } else {
+                    l.act(&mut *b, &s);
+                }
+            } else {
+                if n % 150 == 0 {
+                    way = b.face() + 3.14;
+                }
+                let body = s.world_of(&*b);
+                let (look, _) = gaze.step(&mut *b, body, V(way.cos(), way.sin(), 0.), 0., DT);
+                b.drive(body, 0., look, 0.);
+            }
+            s.step(&mut *b, DT, go);
+            let flees = scene == "hides" && n < 60;
+            t.frame(world!(5, b, s, fly, None, flees));
+            let p = b.planted();
+            touches += (p & !down).count_ones();
+            down = p;
+            if after > 180 || scene == "turns" && n >= 60 * 10 {
+                break;
+            }
+        }
+        let which = format!("huntsman_{scene}");
+        t.part(&which, from, was);
+        println!(
+            "      touches of its feet {touches}, steps heard {}",
+            t.taps.len() - taps
+        );
+        t.piece(&format!("{dir}/{name}_{which}.wav"), from, t.out.len());
+        t.rest();
+    }
     t
 }
 
@@ -974,7 +1137,7 @@ pub fn check(dir: &str) {
     let g = crate::sys::card();
     for (style, name) in STYLES {
         println!("{name}:");
-        let t = simulate(style, &g);
+        let t = simulate(style, name, dir, &g);
         if let Err(e) = wav(&format!("{dir}/live_{name}.wav"), &t.out, 2) {
             println!("{e}");
         }
@@ -998,5 +1161,8 @@ pub fn check(dir: &str) {
             .unwrap_or(0);
         println!("  steps in all {}, most within any one second {most}; largest jump between two samples {jump:.4}; mixing {:.3} % of one core", t.taps.len(), t.busy / seconds as f64 * 100.);
     }
-    device();
+    // QUIET=1: files only, the sound device is not even opened
+    if std::env::var("QUIET").is_err() {
+        device();
+    }
 }

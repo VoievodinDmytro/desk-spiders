@@ -48,7 +48,7 @@ pub static SPARE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// where the middle of the animal is in its picture, and whose it is
 static MIDDLE: Mutex<(usize, f32, f32)> = Mutex::new((9, 0., 0.));
 /// how much nearer than on the desktop each kind is shown, so that the whole of it is in the frame
-const NEAR: [f32; 5] = [1.3, 1.45, 1.4, 1.15, 2.0];
+const NEAR: [f32; 6] = [1.3, 1.45, 1.4, 1.15, 2.0, 1.1];
 /// the left upper corner of the frame of the portrait and its size
 const FRAMED: [f32; 4] = [22., 52., 484., 398.];
 pub static OPEN: AtomicBool = AtomicBool::new(false);
@@ -316,6 +316,7 @@ fn short(kind: usize) -> &'static str {
         say("на нитці", "on a thread"),
         say("косарик", "harvestman"),
         say("скакун", "jumper"),
+        say("мисливець", "huntsman"),
     ][kind]
 }
 fn set(names: &[&str], first: u32) -> Vec<(String, u32)> {
@@ -328,7 +329,7 @@ fn set(names: &[&str], first: u32) -> Vec<(String, u32)> {
 
 /// the animal itself: the only part that is drawn anew with every picture of it
 fn portrait(s: &mut Sheet<'_>) {
-    let kind = KIND.load(Relaxed).clamp(0, 4) as usize;
+    let kind = KIND.load(Relaxed).clamp(0, 5) as usize;
     let hidden = HIDE.load(Relaxed) == 1;
     let [fx, fy, fw, fh] = FRAMED;
     s.fill(fx, fy, fw, fh, NIGHT);
@@ -401,7 +402,7 @@ fn middle(p: &Seen, kind: usize, size: f32) -> (f32, f32) {
 }
 
 fn paint(s: &mut Sheet<'_>) {
-    let kind = KIND.load(Relaxed).clamp(0, 4) as usize;
+    let kind = KIND.load(Relaxed).clamp(0, 5) as usize;
     let hidden = HIDE.load(Relaxed) == 1;
     let living = on(39);
     s.fill(0., 0., WIDE as f32, TALL as f32, NIGHT);
@@ -766,7 +767,7 @@ fn paint(s: &mut Sheet<'_>) {
     }
     // below: all of them, and the orders
     s.fill(28., 522., 924., 1., LINE);
-    for i in 0..5usize {
+    for i in 0..6usize {
         let u = 22. + i as f32 * 100.;
         let on = kind == i;
         let hot = s.spot(u, 526., 98., 106., Does::Set(40 + i as u32));

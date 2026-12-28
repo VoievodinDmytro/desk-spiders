@@ -1066,6 +1066,7 @@ pub fn report(g: &crate::gl::Gl, make: impl Fn(i32, u64) -> Box<dyn Animal>, fil
         "hanging widow",
         "harvestman",
         "jumper",
+        "huntsman",
     ];
     let base = Case {
         kind: 0,
@@ -1120,7 +1121,7 @@ pub fn report(g: &crate::gl::Gl, make: impl Fn(i32, u64) -> Box<dyn Animal>, fil
     match env("SCEN").as_deref() {
         None => {
             let kinds: Vec<usize> =
-                env("KIND").map_or((0..5).collect(), |x| vec![x.parse().unwrap()]);
+                env("KIND").map_or((0..6).collect(), |x| vec![x.parse().unwrap()]);
             for kind in kinds {
                 for real in [false, true] {
                     for calm in [false, true] {

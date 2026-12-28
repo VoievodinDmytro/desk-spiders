@@ -482,7 +482,8 @@ impl Fly {
             /* a short triumph: a couple of lengths away with it, then down over it */
             self.z = 0.;
             self.fed = true;
-            if !self.silk && self.proud > 0. {
+            // an ambusher eats where it struck
+            if !self.silk && self.proud > 0. && !b.ambushes() {
                 self.proud -= dt;
                 let way = ahead.turn(if self.turn > 0.25 { 0.6 } else { -0.6 });
                 if self.proud > 0.9 {
@@ -631,6 +632,30 @@ impl Fly {
             return (true, None);
         }
         self.after = 0.;
+        /* an ambusher does not creep: it waits, and strikes once when the fly is within reach */
+        if b.ambushes() && d >= jaws + 0.45 {
+            self.take = -1.;
+            if d > 7.5 {
+                self.pause += dt;
+                if self.pause > 5. {
+                    /* too long: one dash to a new place */
+                    b.drive(q - way * 5., 12., q, 0.03);
+                } else {
+                    b.drive(body, 0., look, 0.04);
+                    b.alert(0.8);
+                }
+                return (true, None);
+            }
+            self.pause = 0.;
+            b.drive(body, 0., look, 0.03);
+            b.alert(1.);
+            if off < 0.3 && self.rest <= 0. {
+                self.leap = 1.5;
+                self.wary = false;
+                b.lunge(stand);
+            }
+            return (true, None);
+        }
         // the fly has come right up to it: back to the length of the jaws, and seize it
         if d < jaws + 0.45 {
             b.drive(stand, 4.5, q, 0.08);

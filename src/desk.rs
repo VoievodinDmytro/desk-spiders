@@ -299,12 +299,13 @@ fn light(raw: &[u8; 256], me: &[bool]) -> Option<f32> {
         None
     }
 }
-pub const WHO: [&str; 5] = [
+pub const WHO: [&str; 6] = [
     "Tarantula",
     "Black widow: runs about",
     "Black widow: hangs on her thread",
     "Harvestman",
     "Jumping spider",
+    "Huntsman",
 ];
 pub fn beast(kind: i32, seed: u64) -> Box<dyn Animal> {
     if kind == 2 {
@@ -315,6 +316,7 @@ pub fn beast(kind: i32, seed: u64) -> Box<dyn Animal> {
                 1 => widow(),
                 3 => harvestman(),
                 4 => jumper(),
+                5 => crate::huntsman::huntsman(),
                 _ => tarantula(),
             },
             V(0., 0., 0.),
@@ -411,7 +413,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default()));
     let eyes = wall.clone();
     std::thread::spawn(move || watch(&eyes, test > 0.));
-    let mut zoo: [Option<Box<dyn Animal>>; 5] = [None, None, None, None, None];
+    let mut zoo: [Option<Box<dyn Animal>>; 6] = [None, None, None, None, None, None];
     // only the one on the screen has a place on the video card
     let mut stage: Option<(i32, Stage)> = None;
     let (mut now_kind, mut mind) = (-1, crate::mode::Mode::default());
@@ -840,7 +842,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             if crate::panel::OPEN.load(Relaxed) && now - shown_at > 0.08 {
                 shown_at = now;
                 let mid = (kind == 2).then(|| s.pixel(s.world_of(b)).1.max(0.) as usize);
-                let side = (size as f32 * 8.8) as usize;
+                let side = (size as f32 * b.span()) as usize;
                 crate::panel::mirror(kind as usize, pet.px(), w as usize, h as usize, mid, side);
             }
             // the eyes look three times a second

@@ -67,6 +67,8 @@ pub struct Stage {
     reach: f32,
     left: [i32; 2],
     cut: i32,
+    /** how wide the canvas is, in units: all the legs must fit */
+    span: f32,
 }
 impl Stage {
     /// part: how much of the fur to grow
@@ -188,6 +190,7 @@ impl Stage {
                 reach: 0.,
                 left: [0; 2],
                 cut: 0,
+                span: kind.span(),
             }
         }
     }
@@ -202,11 +205,11 @@ impl Stage {
             self.unit = unit;
             self.full = (w as f32, h as f32);
             if unit > 0. {
-                self.cols = (unit * 8.8 / cw as f32).ceil() as i32;
+                self.cols = (unit * self.span / cw as f32).ceil() as i32;
                 self.rows = if self.hangs {
                     h / cw / 2 + 1
                 } else {
-                    (unit * 8.8 / cw as f32 / 2.).ceil() as i32
+                    (unit * self.span / cw as f32 / 2.).ceil() as i32
                 };
             } else {
                 self.cols = (w / cw).max(8);
@@ -284,13 +287,14 @@ impl Stage {
             }
         }
     }
-    /// for another animal, and the rest as if just made; how light it is behind stays. size() must follow
+    /// for another animal, and the rest as if just made; how light it is behind stays. size() must follow: the canvas of
+    /// another kind may be of another width
     pub fn change(&mut self, kind: &dyn Animal, part: usize) {
         self.fur = kind.fur().into_iter().step_by(part).collect();
         self.g.fill(self.vb[2], &self.fur, 0x88E4);
         self.hairs = self.fur.len() as i32;
         self.worn = 0;
-        (self.hangs, self.gloss) = (kind.hangs(), kind.glossy());
+        (self.hangs, self.gloss, self.span) = (kind.hangs(), kind.glossy(), kind.span());
         let z = V(0., 0., 0.);
         (self.pos, self.tap) = (z, V(0., 0., -99.));
         (self.t, self.aged, self.speed, self.torn) = (0., 0., 0., 0.);
@@ -493,7 +497,7 @@ impl Stage {
                 .balls()
                 .iter()
                 .map(|l| Ball {
-                    col: if l.kind == 2. || l.kind == 7. || l.kind == 8. {
+                    col: if l.kind == 2. || l.kind == 13. || l.kind == 7. || l.kind == 8. {
                         l.col
                     } else {
                         skin.on(l.col, false)
@@ -580,6 +584,8 @@ impl Stage {
             );
             (g.Uniform2i)(g.at(p, "cell0"), self.cell0.0, self.cell0.1);
             (g.Uniform1f)(g.at(p, "fade"), (-self.aged * 2.6).exp());
+            // the canvas of one that hangs is as high as the screen: only its sides are a border
+            (g.Uniform2f)(g.at(p, "rim"), 1., if self.hangs { 0. } else { 1. });
             (g.Uniform1f)(
                 g.at(p, "trail"),
                 if desk && self.noisy {
@@ -703,6 +709,12 @@ impl Stage {
         }
     }
     /// back from the world to the screen
+    /// where a point is on the screen, the height counted and the near bigger: for the check of crossed legs
+    pub fn viewed(&self, p: V, body: V) -> V {
+        let d = p - (body - self.f * 34.5);
+        let z = d.dot(self.f);
+        V(d.dot(self.x) / z, -d.dot(self.y) / z, 0.)
+    }
     pub fn pixel(&self, p: V) -> (f32, f32) {
         let (u, w) = (self.unit, self.full);
         if self.hangs {

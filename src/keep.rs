@@ -18,13 +18,14 @@ pub const ITSELF: i32 = 4;
 /// what it is at heart: 1 a real spider, 0 a cartoon
 pub static JERKS: AtomicI32 = AtomicI32::new(1);
 /// every kind has its own size: SIZE is that of the kind OF, the others wait in BY
-const SIZE_OF: [i32; 5] = [62, 42, 42, 50, 30];
-static BY: [AtomicI32; 5] = [
+const SIZE_OF: [i32; 6] = [62, 42, 42, 50, 30, 56];
+static BY: [AtomicI32; 6] = [
     AtomicI32::new(SIZE_OF[0]),
     AtomicI32::new(SIZE_OF[1]),
     AtomicI32::new(SIZE_OF[2]),
     AtomicI32::new(SIZE_OF[3]),
     AtomicI32::new(SIZE_OF[4]),
+    AtomicI32::new(SIZE_OF[5]),
 ];
 static OF: AtomicI32 = AtomicI32::new(0);
 /// another kind has been chosen: its size is put away and the new one takes its own
@@ -38,7 +39,7 @@ pub fn sized() {
 }
 /// what is saved, in its order in the file, and what may come back from there
 static KEPT: [(&AtomicI32, fn(i32) -> i32); 17] = [
-    (&KIND, |v| v.clamp(0, 4)),
+    (&KIND, |v| v.clamp(0, 5)),
     (&MODE, |v| if v <= 0 { ALIVE } else { v.min(HARP) }),
     (&SIZE, |v| v.clamp(14, 90)),
     (&BACK, |v| v.clamp(0, 4)),
@@ -121,7 +122,7 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         20..=24 => (&BACK, Is(i)),
         30..=38 => (&MODE, Or(i, ALIVE)),
         39 => (&MODE, Or(ALIVE, 4)),
-        40..=44 => (&KIND, Is(i)),
+        40..=45 => (&KIND, Is(i)),
         50..=58 => (&SKIN, Is(i)),
         60..=63 => (&LIGHT, Is(LIGHTS[i as usize])),
         70..=73 => (&CLEAR, Is(CLEARS[i as usize])),
@@ -431,7 +432,10 @@ mod tests {
             fresh();
             restore(old);
             sized();
-            assert_eq!((SIZE.load(Relaxed), sizes()), (90, "62 42 42 90 30".into()));
+            assert_eq!(
+                (SIZE.load(Relaxed), sizes()),
+                (90, "62 42 42 90 30 56".into())
+            );
         }
         // the file of now, with more numbers in the first line too, there and back
         for text in [
@@ -440,7 +444,10 @@ mod tests {
         ] {
             fresh();
             restore(text);
-            assert_eq!((SIZE.load(Relaxed), sizes()), (90, "20 21 22 90 24".into()));
+            assert_eq!(
+                (SIZE.load(Relaxed), sizes()),
+                (90, "20 21 22 90 24 56".into())
+            );
             let again = written();
             fresh();
             restore(&again);
@@ -454,7 +461,7 @@ mod tests {
             SIZE.store(70 + kind as i32, Relaxed);
         }
         for round in 0..3 {
-            for kind in 0..5 {
+            for kind in 0..6 {
                 act(40 + kind);
                 assert_eq!(SIZE.load(Relaxed), 70 + kind as i32, "{round} {kind}");
             }
@@ -462,7 +469,7 @@ mod tests {
         act(42);
         act(12);
         act(40);
-        assert_eq!(sizes(), "70 71 90 73 74");
+        assert_eq!(sizes(), "70 71 90 73 74 75");
         fresh();
     }
     #[test]
@@ -475,7 +482,7 @@ mod tests {
             ),
             (
                 "9 99 999 9 9 99 999 999 99 9 9 99 9 1 9",
-                &[4, 23, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
+                &[5, 23, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
             ),
             (
                 "-1 0 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 5 5",

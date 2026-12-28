@@ -2,9 +2,11 @@
 
 Spiders made of plain characters that live on your desktop, over your windows. For Windows and macOS. They walk, hunt the mouse, get frightened, sleep and dance.
 
+![A jumping spider drawn with characters watches a fly over a night desktop, leaps, catches it and eats; then a black widow comes down on her thread and does the yo-yo.](docs/hunt.gif)
+
 ![Eleven spiders made of characters on a drawn desktop: tarantulas, black widows, harvestmen and jumping spiders, bright letters on the dark side and dark bodies on a white window, with a cobweb and flies.](docs/crowd.png)
 
-*All five kinds together, drawn by the program and put on a made-up desktop. One copy shows one spider. The cobweb and the flies are new in 0.2.1 and are on Windows only so far.*
+*Five of the kinds together, drawn by the program and put on a made-up desktop. One copy shows one spider. The cobweb and the flies are new in 0.2.1 and are on Windows only so far.*
 
 ![A tarantula drawn with characters walks over a night desktop onto a white window; a black widow comes down on her thread.](docs/walk.gif)
 
@@ -36,7 +38,11 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 
 Clicks go through the spider, so it does not get in the way of your work. On Windows, click the spider near the clock to open the settings window; a right click gives a short menu. On a Mac everything is in the menu: any click on the spider in the menu bar. Both are in English and Ukrainian: they follow your system, or you choose the language there.
 
-- **Five animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman and a jumping spider.
+- **Six animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman, a jumping spider and a huntsman.
+- **The huntsman** is flat and long-legged. It waits for the fly to come close and strikes once; frightened, it shoots beyond the edge of the screen and peeks out later.
+
+  ![A huntsman drawn with characters lies flat on a light desktop, catches a fly in one strike and eats; the mouse rushes at it, it shoots beyond the edge of the screen and peeks out again.](docs/huntsman.gif)
+
 - **A real one or a cartoon.** The real ones keep still for long: the tarantula walks evenly and dashes only when frightened or hunting, the others go in short runs. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
 - **It remembers you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It also remembers the places where it was frightened.
 - **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. Seven characters, from evil to sleepyhead, each with a memory of its own. You can forbid it to sleep, to stalk the mouse, to be frightened or to dance.
@@ -52,14 +58,14 @@ To know how light the place under the spider is, on Windows it looks at the brig
 
 ## What it costs
 
-Measured on Windows on a laptop with an Intel i3-1115G4, a tarantula of size 70:
+Measured on Windows on a laptop with an Intel i3-1115G4, a tarantula of size 62-70:
 
 | | Processor, of one core |
 |---|---|
-| 18 minutes of ordinary life, on average | 1.0 % |
+| 74 minutes of ordinary life with sound, on average, while the laptop was also compiling | 1.6 % |
 | With a fly and running | 3.5-6.6 % |
 
-Memory: 49 MB of its own, after those 18 minutes of ordinary life.
+Memory: 49 MB of its own, after those 74 minutes.
 
 ## Build
 
@@ -75,7 +81,7 @@ What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else i
 
 The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best.
 
-The film is made by the program itself, without recording the screen: `tools/film.py` (needs numpy, Pillow and ffmpeg).
+The film is made by the program itself, without recording the screen: `tools/film.py`, the hunt at the top and the huntsman's by `tools/hunt.py` (both need numpy, Pillow and ffmpeg).
 
 ## Українською
 

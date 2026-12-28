@@ -28,6 +28,7 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ),
     ("Harvestman", "Косарик"),
     ("Jumping spider", "Павук-скакун"),
+    ("Huntsman", "Павук-мисливець"),
     ("Colour", "Колір"),
     ("Its own, as the species has", "Свій, як у породи"),
     ("Cobalt blue", "Синій кобальт"),

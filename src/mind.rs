@@ -38,7 +38,7 @@ struct Sense {
 pub fn sight(kind: usize) -> f32 {
     SENSE[kind].sight * 3.
 }
-const SENSE: [Sense; 5] = [
+const SENSE: [Sense; 6] = [
     Sense {
         sight: 3.2,
         wide: 1.7,
@@ -78,6 +78,14 @@ const SENSE: [Sense; 5] = [
         sit: 0.05,
         roam: 1.7,
         dark: 0.0,
+    },
+    Sense {
+        sight: 3.0,
+        wide: 2.6,
+        feel: 1.0,
+        sit: 0.40,
+        roam: 0.6,
+        dark: 0.8,
     },
 ];
 /// what it was born like. The wants are pushed, nothing is ordered; the memory goes on working, so even an evil one can be tamed
@@ -286,6 +294,7 @@ pub fn status() -> String {
     )
 }
 pub struct Mind {
+    lurk: Option<crate::huntsman::Lurk>,
     /// what stays: fear and comfort of places, trust from -1 to 1, how used it is to a mouse that rushes about
     pub fear: [f32; N],
     pub cosy: [f32; N],
@@ -332,6 +341,7 @@ pub struct Mind {
 impl Mind {
     pub fn new(seed: u64) -> Mind {
         Mind {
+            lurk: None,
             fear: [0.; N],
             cosy: [0.; N],
             trust: 0.,
@@ -646,13 +656,28 @@ impl Mind {
             };
             self.wants(2, how, None);
         }
+        if kind == 5 && (self.want == 2 || self.lurk.is_some()) {
+            let stirred = self.speed > 150. && d < 9.;
+            let first = self.lurk.is_none();
+            let l = self.lurk.get_or_insert_with(|| {
+                crate::huntsman::Lurk::new(s.pixel(s.world_of(b)), whole, self.dice.from(3., 8.))
+            });
+            if first || !l.done(b, s, stirred, &mut self.dice, dt) {
+                l.act(b, s);
+                WANT.store(2, Relaxed);
+                return None;
+            }
+            self.lurk = None;
+            self.alarm = 0.;
+            self.wants(0, 4, None);
+        }
         // is it done with what it wanted?
         let g = self.goal.map(|c| gap(s, c));
         if g.map_or(false, |g| g < 0.7) {
             self.reached += dt;
         }
         let done = match self.want {
-            0 => self.since > 5.,
+            0 => self.since > if kind == 5 { 30. } else { 5. },
             1 => self.sure <= 0. || self.since > 25.,
             2 => self.since > 6. && self.alarm < 0.75 || self.since > 14.,
             3 => self.tired < 0.05 || self.sure > 0.9 && self.alarm > 0.3,

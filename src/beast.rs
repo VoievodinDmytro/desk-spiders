@@ -98,6 +98,9 @@ pub trait Animal {
     fn dancing(&self) -> Option<(usize, f32)> {
         None
     }
+    fn span(&self) -> f32 {
+        8.8
+    }
     fn threat(&self) -> bool {
         false
     }
@@ -161,6 +164,12 @@ pub trait Animal {
     }
     /// the front legs close round this point, one frame at a time
     fn prey(&mut self, _: V) {}
+    /// waits for the fly to come instead of stalking it
+    fn ambushes(&self) -> bool {
+        false
+    }
+    /// lets it go beyond the edge of the screen
+    fn hide(&mut self, _: bool) {}
     /// gathers itself before a strike, one frame at a time: 1 as a live one does
     fn coil(&mut self, _: f32) {}
     /// a snap turn: how fast it may turn this frame while it is led
@@ -792,6 +801,10 @@ pub struct Ball {
     pub kind: f32,
 }
 pub struct Beast {
+    hidden: bool,
+    waving: bool,
+    aim: f32,
+    more: bool,
     pub quirk: Habit,
     /** the thing it looks at, how long it still minds it, till the next turn, where the retinas point, the head aside */
     seen: Option<V>,
@@ -953,7 +966,9 @@ impl Animal for Beast {
                 self.p,
                 to,
                 0.,
-                if self.jerks {
+                if crate::huntsman::flat(&self.k) {
+                    0.05 + far / 60.
+                } else if self.jerks {
                     0.07 + far / 30.
                 } else {
                     0.16 + far / 14.
@@ -981,6 +996,15 @@ impl Animal for Beast {
     }
     fn prey(&mut self, at: V) {
         self.held = Some(at);
+    }
+    fn ambushes(&self) -> bool {
+        crate::huntsman::flat(&self.k)
+    }
+    fn hide(&mut self, yes: bool) {
+        self.hidden = yes;
+        if yes && self.mood == Mood::Threat {
+            self.go(Mood::Rest);
+        } /* no rearing up: it is gone at once */
     }
     fn bite(&self) -> f32 {
         if self.k.leap {
@@ -1016,6 +1040,13 @@ impl Animal for Beast {
     }
     fn afraid(&self) -> bool {
         self.afraid.is_some()
+    }
+    fn span(&self) -> f32 {
+        if crate::huntsman::flat(&self.k) {
+            11.8 /* its feet were measured 5.6 away */
+        } else {
+            8.8
+        }
     }
     fn dancing(&self) -> Option<(usize, f32)> {
         if (1..8).contains(&self.meme) && self.m > 0.3 {
@@ -1126,7 +1157,7 @@ impl Animal for Beast {
         self.quirk.ask();
     }
     fn habits(&self) -> bool {
-        self.quirk.busy()
+        !crate::huntsman::flat(&self.k) && self.quirk.busy()
     }
     fn notice(&mut self) {
         self.quirk.notice();
@@ -1203,6 +1234,10 @@ impl Beast {
             soft: 1.,
         };
         let mut s = Beast {
+            hidden: false,
+            waving: false,
+            aim: 0.,
+            more: false,
             quirk: Habit::new(seed.wrapping_mul(2654435761) >> 7),
             k,
             p,
@@ -1356,7 +1391,7 @@ impl Beast {
     fn inside(&self, v: V) -> V {
         let r = self.room;
         let (w, h) = (r[1].0 - r[0].0, r[1].1 - r[0].1);
-        if w > 8. {
+        if w > 8. && !self.hidden {
             V(
                 v.0.clamp(r[0].0 - w * 0.158 + 2.0, r[1].0 + w * 0.158 - 2.0),
                 v.1.clamp(r[0].1 - h * 0.231 + 1.4, r[1].1 + h * 0.308 - 2.2),
@@ -1374,7 +1409,7 @@ impl Beast {
         // even in fright she does not leave the screen; the room is the inner part of it
         let r = self.room;
         let (w, h) = (r[1].0 - r[0].0, r[1].1 - r[0].1);
-        if w > 8. && self.hop == 0. {
+        if w > 8. && self.hop == 0. && !self.hidden {
             let q = V(
                 self.p
                     .0
@@ -1456,7 +1491,12 @@ impl Beast {
                         self.dice.from(r[0].1, r[1].1),
                         0.,
                     );
-                    self.wait = self.dice.from(9., 18.);
+                    self.wait = self.dice.from(9., 18.)
+                        * if crate::huntsman::flat(&self.k) {
+                            3.5
+                        } else {
+                            1.
+                        };
                     self.go(Mood::Walk);
                 }
             }
@@ -1803,31 +1843,36 @@ impl Beast {
                                     0.35
                                 };
                 }
-                self.rest = match (self.run, long) {
-                    (true, _) if calm => self.dice.from(5., 12.),
-                    (false, _) if calm => self.dice.from(0.25, 0.6),
-                    (true, true) => self.dice.from(0.7, 2.4),
-                    (true, _) if self.k.leap => self.dice.from(0.10, 0.38),
-                    (_, false) if self.k.leap => {
-                        if hurried {
-                            self.dice.from(0.04, 0.16)
-                        } else {
-                            self.dice.from(0.08, 0.70)
+                self.rest = if crate::huntsman::flat(&self.k) {
+                    self.fast = hurried || self.dice.one() < 0.85;
+                    crate::huntsman::rest(self.run, hurried, &mut self.dice)
+                } else {
+                    match (self.run, long) {
+                        (true, _) if calm => self.dice.from(5., 12.),
+                        (false, _) if calm => self.dice.from(0.25, 0.6),
+                        (true, true) => self.dice.from(0.7, 2.4),
+                        (true, _) if self.k.leap => self.dice.from(0.10, 0.38),
+                        (_, false) if self.k.leap => {
+                            if hurried {
+                                self.dice.from(0.04, 0.16)
+                            } else {
+                                self.dice.from(0.08, 0.70)
+                            }
                         }
-                    }
-                    (true, _) => {
-                        if self.fast {
-                            self.dice.from(0.30, 0.80)
-                        } else {
-                            self.dice.from(0.9, 2.6)
+                        (true, _) => {
+                            if self.fast {
+                                self.dice.from(0.30, 0.80)
+                            } else {
+                                self.dice.from(0.9, 2.6)
+                            }
                         }
-                    }
-                    (_, true) => self.dice.from(0.10, 0.6),
-                    _ => {
-                        if hurried {
-                            self.dice.from(0.05, 0.25)
-                        } else {
-                            self.dice.from(0.35, 1.5)
+                        (_, true) => self.dice.from(0.10, 0.6),
+                        _ => {
+                            if hurried {
+                                self.dice.from(0.05, 0.25)
+                            } else {
+                                self.dice.from(0.35, 1.5)
+                            }
                         }
                     }
                 };
@@ -1858,7 +1903,11 @@ impl Beast {
                             9.
                         }
                     } else if self.run {
-                        11.
+                        if crate::huntsman::flat(&self.k) {
+                            24. /* off at once */
+                        } else {
+                            11.
+                        }
                     } else {
                         15.
                     };
@@ -1976,7 +2025,18 @@ impl Beast {
                 } else {
                     self.broad = false;
                     let most = if patient { 0.45 } else { 0.36 };
-                    if turn.abs() <= most
+                    if crate::huntsman::flat(&self.k) {
+                        self.twist = 0.; /* no leaning: it comes round in a jerk, then stands a second or more */
+                        if self.waving {
+                            turn = around(self.aim - self.h); /* the way is fixed when it sets off: what moves on meanwhile waits for the next turn */
+                        } else if turn.abs() > 0.28 && self.t - self.spun > 1.3 {
+                            /* one jerk takes it this far at most, or each leg would have to patter */
+                            self.more = turn.abs() > 1.8;
+                            self.aim = self.h + turn.clamp(-1.8, 1.8);
+                        } else {
+                            turn = 0.;
+                        }
+                    } else if turn.abs() <= most
                         || patient && self.poise > 0.
                         || !self.whirls() && self.t - self.spun < 0.65 * self.tempo
                     /* just turned: it leans and waits */
@@ -2141,7 +2201,23 @@ impl Beast {
                 None
             };
         }
-        if stride {
+        let was_waving = self.waving;
+        self.waving = stride
+            && crate::huntsman::flat(&self.k)
+            && self.stepping.is_none()
+            && self.hop == 0.
+            && self.dash.is_none()
+            && self.v.abs() < 1.5;
+        if was_waving && !self.waving {
+            self.spun = if self.more {
+                self.t - 0.7 /* the rest of a long turn follows after 0.6 s */
+            } else {
+                self.t
+            }; /* and now it stands */
+        }
+        if self.waving {
+            self.wave(dt, turn);
+        } else if stride {
             self.pivot(dt, turn, true);
             for i in 0..8 {
                 if self.feet[i].u < 1. && self.stepping.is_some() {
@@ -2178,7 +2254,12 @@ impl Beast {
         // the real gait, one for every speed and for turning: four legs stand like nails while the other four fly, then they change. The clock is the ground that passes under the feet
         self.bolts = !self.k.leap && self.v.abs() > if self.bolts { 3.3 } else { 3.95 }; /* the cartoon walks in its own way, but in a dash the slow wave cannot keep up and the hind legs would drag */
         let race = self.stepping.is_none()
-            && (self.jerks || self.bolts || snap && self.w.abs() > 4.)
+            && !self.waving
+            && (self.jerks
+                || self.bolts
+                || snap && self.w.abs() > 4.
+                // the cartoon huntsman too: its long legs cannot wait for the slow wave
+                || crate::huntsman::flat(&self.k))
             && self.hop == 0.
             && self.dance < 0.02
             && self.m < 0.02
@@ -2187,7 +2268,13 @@ impl Beast {
             let reach = self.k.legs.iter().map(|l| l.reach).fold(9., f32::min);
             let ground = self.v.abs()
                 + 0.95 /* the long hind legs sweep more than the shortest */ * self.w.abs() * reach;
-            let half = reach * (0.23 + 0.13 * (self.v.abs() / self.k.quick[1]).min(1.));
+            let half = reach
+                * (0.23 + 0.13 * (self.v.abs() / self.k.quick[1]).min(1.))
+                * if crate::huntsman::flat(&self.k) {
+                    0.70 /* legs this far out have little to spare */
+                } else {
+                    1.
+                };
             let going = ground > 0.25 || self.dash.is_some() || self.plan.is_some();
             /* running spiders move two sets of four by turns (Spagna et al. 2011, J. Arachnol. 39:84); they leave the floor altogether only above some fifty body lengths a second, far beyond these. So a set lifts only when every foot is down.
             The period is the time of one set; whole frames, or a part of one is lost in each swing */
@@ -2195,14 +2282,17 @@ impl Beast {
                 (to - from).len() / long * 1.5
             }); /* setting off it steps already as for the speed it is after, or the first four take too long */
             let period = half / (0.58 * ground.max(soon).max(0.01));
-            let swing = (period.min(0.15) / dt.max(1e-4))
-                .round()
-                .max(if self.dash.is_some() {
-                    2. /* a dash outruns longer steps than the legs have */
-                } else {
-                    3.
-                })
-                * dt;
+            let swing = (period.min(if crate::huntsman::flat(&self.k) {
+                0.10 /* a stroke, then it stands */
+            } else {
+                0.15
+            }) / dt.max(1e-4))
+            .round()
+            .max(if self.dash.is_some() {
+                2. /* a dash outruns longer steps than the legs have */
+            } else {
+                3.
+            }) * dt;
             if going {
                 self.gait += dt * 0.5 / period.max(swing);
                 self.last.0 += dt;
@@ -2316,7 +2406,13 @@ impl Beast {
                     } else {
                         0.
                     };
-                    f.pace = if going { swing - late } else { 0.13 };
+                    f.pace = if going {
+                        swing - late
+                    } else if crate::huntsman::flat(&self.k) {
+                        0.09
+                    } else {
+                        0.13
+                    };
                     if self.plan.is_some() {
                         f.pace = 0.10;
                     }
@@ -2352,7 +2448,18 @@ impl Beast {
                                 + (from + (to - from) * smooth(((t + later) / long).min(1.))
                                     - self.p)
                         }
-                        None => self.home(i, if going { later.min(0.45) } else { 0. }),
+                        None => {
+                            let at = self.home(i, if going { later.min(0.45) } else { 0. });
+                            // setting off: by the time a hind foot stands the body is faster than now, and
+                            // aimed by the present speed it would be left out of reach and dragged; a front
+                            // one aimed further would be out of reach if the run is cut short
+                            if self.k.leap && going && i / 2 == 3 {
+                                let gain = (want * 0.8 - self.v).max(0.) * later.min(0.45) * 0.65;
+                                at + V(gain, 0., 0.).turn(self.h)
+                            } else {
+                                at
+                            }
+                        }
                     };
                     self.feet[i].new = new;
                 }
@@ -2376,7 +2483,7 @@ impl Beast {
             .collect();
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (miss, i) in order {
-            if self.hop >= 1. || race || self.stepping.is_some() {
+            if self.hop >= 1. || race || self.waving || self.stepping.is_some() {
                 break;
             }
             let air = |j: usize| self.feet[j].u < 0.82;
@@ -2663,6 +2770,91 @@ impl Beast {
         }
         self.stepping = Some(s);
     }
+    /// the flat one turns with a wave down each side: one leg of a side in the air at a time, and no foot is put closer than 12 degrees to a neighbour's
+    fn wave(&mut self, dt: f32, turn: f32) {
+        const GAP: f32 = 0.35;
+        const TRAIL: f32 = 0.5; /* how far a standing foot may be left behind by the body */
+        let way = turn.signum();
+        let p = self.p;
+        let angle = |v: V| {
+            let d = (v - p).flat();
+            d.1.atan2(d.0)
+        };
+        let nominal: [f32; 8] =
+            std::array::from_fn(|i| self.k.legs[i / 2].angle.to_radians() * side(i));
+        let mut ring: [usize; 8] = std::array::from_fn(|i| i);
+        ring.sort_by(|a, b| nominal[*a].total_cmp(&nominal[*b]));
+        let trail = |b: &Self, i: usize| around(b.h + nominal[i] - angle(b.feet[i].at)) * way;
+        // the body goes only as far as the foot left furthest behind lets it
+        let room = (0..8)
+            .filter(|i| self.feet[*i].u >= 1.)
+            .map(|i| TRAIL - trail(self, i))
+            .fold(9., f32::min)
+            .max(0.);
+        let dh = (6.5 * dt).min(turn.abs()).min(room) * way;
+        self.h += dh;
+        self.w = 0. /* nothing carries it on once the wave stops */;
+        for s in [1f32, -1.] {
+            if (0..8).any(|i| side(i) == s && self.feet[i].u < 1.) {
+                continue;
+            }
+            let lead = (turn.abs() - dh.abs()).clamp(0., 0.33) * way;
+            let mut best: Option<(f32, usize, f32)> = None;
+            for n in 0..8 {
+                let i = ring[n];
+                if side(i) != s || self.arms[i].max(self.groom[i]) >= 0.25 {
+                    continue;
+                }
+                // where it may be put: between its two neighbours, counting where one in the air is going
+                let of = |j: usize| {
+                    angle(if self.feet[j].u < 1. {
+                        self.feet[j].new
+                    } else {
+                        self.feet[j].at
+                    })
+                };
+                let now = angle(self.feet[i].at);
+                let lo = around(of(ring[(n + 7) % 8]) + GAP - now);
+                let hi = around(of(ring[(n + 1) % 8]) - GAP - now);
+                let want = around(self.h + nominal[i] + lead - now);
+                let to = if lo <= hi {
+                    want.clamp(lo, hi)
+                } else {
+                    (lo + hi) / 2.
+                };
+                if to.abs() < 0.09 {
+                    continue;
+                }
+                // the most left behind goes first, and of those the one with free floor ahead
+                let score = trail(self, i) + 0.5 * to * way;
+                if best.map_or(true, |b| score > b.0) {
+                    best = Some((score, i, now + to));
+                }
+            }
+            if let Some((_, i, a)) = best {
+                let r = self.k.legs[i / 2].reach;
+                let c = self.k.legs[i / 2].angle.to_radians() * s;
+                let h = self.home(i, 0.);
+                let _ = c;
+                let r = if (h - p).flat().len() > 0.1 {
+                    (h - p).flat().len()
+                } else {
+                    r
+                };
+                self.went_up(i);
+                self.cause[i] = 6 /* turning on the spot */;
+                let z = self.height(i);
+                let f = &mut self.feet[i];
+                f.old = f.at;
+                f.new = p + V(a.cos(), a.sin(), 0.) * r;
+                f.new.2 = f.at.2;
+                f.z0 = z;
+                f.u = 0.;
+                f.pace = 0.05;
+                f.soft = 0.3;
+            }
+        }
+    }
     /// how high the foot is in its step
     fn height(&self, i: usize) -> f32 {
         let f = &self.feet[i];
@@ -2826,6 +3018,9 @@ impl Beast {
     }
     /// every species has one habit of its own, seen when it sits in peace
     fn habit_step(&mut self, dt: f32) {
+        if crate::huntsman::flat(&self.k) {
+            return;
+        } /* it only sits, flat and still */
         let calm = !self.driven
             && self.mood == Mood::Rest
             && !self.asleep
@@ -3272,7 +3467,7 @@ impl Beast {
         .unit();
         let toe = (toe + (way - toe) * at_mouth).unit();
         let g = tip - toe * e - root;
-        let (la, lb) = (a + b * 0.92, c + d);
+        let (a, c, la, lb) = crate::huntsman::stretch(&self.k, g.len(), a, c, a + b * 0.92, c + d);
         let len = g
             .len()
             .min((la + lb) * 0.975)
@@ -3281,6 +3476,11 @@ impl Beast {
         let y = (la * la - x * x).max(0.).sqrt();
         let g = g.unit();
         let n = (V(0., 0., 1.) - g * g.2 + V(1e-6, 1e-6, 1e-6)).unit();
+        let n = if crate::huntsman::flat(&self.k) {
+            crate::huntsman::knee(g, k, sd)
+        } else {
+            n
+        };
         let n = if dead > 0. && self.film {
             let limp =
                 V(-g.1, g.0, 0.).unit() * sd * [0.55, 0.55, -0.55, -0.55][k] + V(0., 0., 0.62);
@@ -3704,6 +3904,9 @@ impl Beast {
                 kind: u.kind,
             });
         }
+        if crate::huntsman::flat(&self.k) {
+            crate::huntsman::eyes(o, &m, &mut bs);
+        }
         for (n, e) in self.k.beads.iter().enumerate() {
             for q in [1f32, -1.] {
                 let big = !self.k.leap && n == 0;
@@ -3858,6 +4061,12 @@ impl Skin {
         c.map(|v| (v * 255.) as u8)
     }
     pub fn on(&self, c: C, hair: bool) -> C {
+        if c[2] < 0. {
+            /* the sign is the speckle flag */
+            let mut r = self.on([c[0], c[1], -c[2]], hair);
+            r[2] = -r[2];
+            return r;
+        }
         if self.base == [0.; 3] {
             return c;
         }

@@ -8,6 +8,7 @@ mod debut;
 mod desk;
 mod fly;
 mod gl;
+mod huntsman;
 mod keep;
 mod lang;
 mod math;
@@ -34,7 +35,9 @@ mod mac;
 #[cfg(target_os = "macos")]
 use mac as sys;
 fn kind(s: &str) -> i32 {
-    if s.contains("jump") {
+    if s.contains("hunts") {
+        5
+    } else if s.contains("jump") {
         4
     } else if s.contains("harvest") {
         3
@@ -104,6 +107,7 @@ fn main() {
         "--hunt" => trial::hunt(w(1) == "stats"),
         "--hunter" => trial::hunter(w(1)),
         "--run" => trial::runs(w(1)),
+        "--promo" => trial::promo(w(1), w(2)),
         "--stop" => trial::stops(w(1)),
         "--sound" => audio::check(w(1)),
         "--stutter" => trial::stutter(w(1)),
