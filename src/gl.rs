@@ -15,8 +15,8 @@ gl! {
     GenFramebuffers(I, *mut U); BindFramebuffer(U, U); FramebufferTexture2D(U, U, U, U, I); DeleteFramebuffers(I, *const U); GenRenderbuffers(I, *mut U); BindRenderbuffer(U, U); RenderbufferStorage(U, U, I, I); FramebufferRenderbuffer(U, U, U, U); DeleteRenderbuffers(I, *const U);
     CreateShader(U) -> U; ShaderSource(U, I, *const *const c_char, *const I); CompileShader(U); GetShaderiv(U, U, *mut I); GetShaderInfoLog(U, I, *mut I, *mut c_char); CreateProgram() -> U; AttachShader(U, U); LinkProgram(U); GetProgramiv(U, U, *mut I); GetProgramInfoLog(U, I, *mut I, *mut c_char); UseProgram(U); GetUniformLocation(U, *const c_char) -> I; GetAttribLocation(U, *const c_char) -> I;
     Uniform1i(I, I); Uniform2i(I, I, I); Uniform1f(I, F); Uniform2f(I, F, F); Uniform3f(I, F, F, F); Uniform4f(I, F, F, F, F); Uniform3fv(I, I, *const F); Uniform4fv(I, I, *const F); UniformMatrix3fv(I, I, u8, *const F);
-    GenVertexArrays(I, *mut U); BindVertexArray(U); GenBuffers(I, *mut U); BindBuffer(U, U); BufferData(U, isize, P, U); EnableVertexAttribArray(U); VertexAttribPointer(U, I, U, u8, I, P); VertexAttribDivisor(U, U); DrawArrays(U, I, I); MapBuffer(U, U) -> *const u8; UnmapBuffer(U) -> u8; DeleteBuffers(I, *const U); DeleteProgram(U); DrawArraysInstanced(U, I, I, I);
-    DrawBuffers(I, *const U); Scissor(I, I, I, I); Viewport(I, I, I, I); Clear(U); ClearColor(F, F, F, F); Enable(U); Disable(U);
+    GenVertexArrays(I, *mut U); BindVertexArray(U); GenBuffers(I, *mut U); BindBuffer(U, U); BufferData(U, isize, P, U); EnableVertexAttribArray(U); VertexAttribPointer(U, I, U, u8, I, P); VertexAttribDivisor(U, U); DrawArrays(U, I, I); MapBuffer(U, U) -> *const u8; UnmapBuffer(U) -> u8; DrawArraysInstanced(U, I, I, I);
+    Viewport(I, I, I, I); Clear(U); ClearColor(F, F, F, F); Enable(U); Disable(U);
 }
 impl Gl {
     pub fn tex(&self, w: i32, h: i32, inner: i32, form: u32, kind: u32, data: *const u8) -> u32 {

@@ -148,6 +148,15 @@ extern "C" {
     static _NSConcreteStackBlock: c_void;
     fn clock() -> usize;
     fn pthread_set_qos_class_self_np(class: u32, less: i32) -> i32;
+    fn kqueue() -> i32;
+    fn kevent(
+        q: i32,
+        put: *const Alarm,
+        puts: i32,
+        got: *mut Alarm,
+        gots: i32,
+        limit: *const c_void,
+    ) -> i32;
     fn dlopen(n: *const c_char, how: i32) -> Id;
     fn dlsym(m: Id, n: *const c_char) -> *const c_void;
 }
@@ -354,8 +363,39 @@ fn pressed_since(was: Option<u32>, now: u32) -> bool {
     was.is_some_and(|w| w != now)
 }
 pub fn pump() {}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Alarm {
+    id: usize,
+    filter: i16,
+    flags: u16,
+    how: u32,
+    after: isize,
+    own: Id,
+}
+fn rang(count: i32, flags: u16) -> bool {
+    const ERROR: u16 = 0x4000;
+    count == 1 && flags & ERROR == 0
+}
 pub fn rest(ms: u32) {
-    std::thread::sleep(Duration::from_millis(ms as u64));
+    const TIMER: i16 = -7;
+    const ADD_ONCE: u16 = 0x1 | 0x10;
+    const MICROSECONDS: u32 = 0x2;
+    const ON_TIME: u32 = 0x20;
+    thread_local!(static QUEUE: i32 = unsafe { kqueue() });
+    let alarm = Alarm {
+        id: 1,
+        filter: TIMER,
+        flags: ADD_ONCE,
+        how: MICROSECONDS | ON_TIME,
+        after: ms as isize * 1000,
+        own: null_mut(),
+    };
+    let mut got = alarm;
+    let count = QUEUE.with(|q| unsafe { kevent(*q, &alarm, 1, &mut got, 1, null()) });
+    if !rang(count, got.flags) {
+        std::thread::sleep(Duration::from_millis(ms as u64));
+    }
 }
 pub fn card() -> Gl {
     const PROFILE: i32 = 99;
@@ -406,7 +446,9 @@ fn hides_menu_bar(options: usize) -> bool {
 pub fn busy() -> bool {
     static FRONT: AtomicI32 = AtomicI32::new(0);
     static BARE: AtomicBool = AtomicBool::new(false);
-    in_main(|| unsafe {
+    const LONGEST_WAIT: Duration = Duration::from_millis(250);
+    let (told, answer) = channel();
+    in_main(move || unsafe {
         let app = send!(send!(class(c"NSWorkspace"), c"sharedWorkspace" => Id), c"frontmostApplication" => Id);
         FRONT.store(
             if app.is_null() {
@@ -418,7 +460,9 @@ pub fn busy() -> bool {
         );
         let how = send!(program(), c"currentSystemPresentationOptions" => usize);
         BARE.store(hides_menu_bar(how), Relaxed);
+        let _ = told.send(());
     });
+    let _ = answer.recv_timeout(LONGEST_WAIT);
     covered(
         &windows(),
         FRONT.load(Relaxed),
@@ -1307,6 +1351,25 @@ mod tests {
         assert_eq!(seen_or_theme(Some([90; 256]), true), [90; 256]);
         assert_eq!(seen_or_theme(None, true), [25; 256]);
         assert_eq!(seen_or_theme(None, false), [230; 256]);
+    }
+    #[test]
+    fn only_a_timer_that_was_set_rings() {
+        for (count, flags, is) in [
+            (1, 0x11, true),
+            (1, 0x4011, false),
+            (0, 0x11, false),
+            (-1, 0x11, false),
+        ] {
+            assert_eq!(rang(count, flags), is, "{count} {flags:#x}");
+        }
+    }
+    #[test]
+    fn a_rest_is_not_shorter_than_asked() {
+        for ms in [1, 20] {
+            let begin = Instant::now();
+            rest(ms);
+            assert!(begin.elapsed() >= Duration::from_millis(ms as u64), "{ms}");
+        }
     }
     #[test]
     fn a_press_between_two_looks() {

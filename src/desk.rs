@@ -147,8 +147,8 @@ impl Room {
     }
 }
 /// is it time to ask whether something lies over the whole screen: a hidden one does not need to know
-fn asks_again(hidden: bool, since: f32) -> bool {
-    !hidden && since > 0.7
+fn asks_again(hidden: bool, now: f32, last: Option<f32>) -> bool {
+    !hidden && last.is_none_or(|t| now - t > 0.7)
 }
 /// it is not on the screen now; a test goes on over a full screen too
 fn away(hidden: bool, full: bool, testing: bool) -> bool {
@@ -341,7 +341,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     };
     let mut part = [0f32; 3];
     let begin = Instant::now();
-    let (mut last, mut look, mut meter) = (begin, 0f32, Meter::default());
+    let (mut last, mut look, mut meter) = (begin, None, Meter::default());
     while QUIT.load(Relaxed) == 0 {
         sys::pump();
         let now = begin.elapsed().as_secs_f32();
@@ -369,8 +369,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             pet.canvas(w, h);
         }
         let hidden = HIDE.load(Relaxed) == 1;
-        if asks_again(hidden, now - look) {
-            look = now;
+        if asks_again(hidden, now, look) {
+            look = Some(now);
             full = sys::busy();
             if shown {
                 pet.lift();
@@ -705,8 +705,18 @@ mod tests {
     }
     #[test]
     fn a_hidden_one_does_not_ask_about_the_screen() {
-        for (hidden, since, asks) in [(false, 0.8, true), (false, 0.7, false), (true, 0.8, false)] {
-            assert_eq!(asks_again(hidden, since), asks, "{hidden} {since}");
+        for (hidden, now, last, asks) in [
+            (false, 0., None, true),
+            (true, 0., None, false),
+            (false, 0.8, Some(0.), true),
+            (false, 0.7, Some(0.), false),
+            (true, 0.8, Some(0.), false),
+        ] {
+            assert_eq!(
+                asks_again(hidden, now, last),
+                asks,
+                "{hidden} {now} {last:?}"
+            );
         }
     }
     #[test]
