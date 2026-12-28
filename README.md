@@ -32,6 +32,17 @@ The settings are kept in `spiders.txt` next to the program, what it remembers in
 
 On a Mac (macOS 14 or later) it may look at the screen only with your leave. It asks for it when you choose *Behind the letters → By itself* in the menu, and never before; the leave works after a restart of the program. Without it the body goes by the light or dark theme of the system.
 
+## What it costs
+
+Version 0.2.0, medium size, on a small laptop: Intel i3-1115G4, its built-in graphics, 8 GB of memory, Windows 10.
+
+| | Processor, of one core | Video card |
+|---|---|---|
+| Ordinary life: sits, looks about, sometimes walks | 0.5-1.4 % | about 2-3 % |
+| The heaviest case: dances without a stop | 6-7 % | not measured |
+
+Memory: 47 MB of its own (92 MB with the shared libraries of Windows), and 50 MB for the video card. The program is one file of 0.7 MB. When the spider is still it is redrawn only a few times a second, when it moves about 30 times, in a fast dash up to 60.
+
 ## Build
 
 Rust 1.89 or later, no dependencies, only OpenGL 3.3 and the API of the system:
@@ -44,7 +55,7 @@ On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and
 
 What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else is common.
 
-The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best. On a laptop with an Intel i3-1115G4 it took 3-5 % of one core on the move and under 1 % at rest.
+The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best.
 
 The film is made by the program itself, without recording the screen: `tools/film.py` (needs numpy, Pillow and ffmpeg).
 
