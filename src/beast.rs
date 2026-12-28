@@ -17,6 +17,8 @@ pub struct Kind {
     pub probe: bool,
     /// a jumper: looks round in jerks, sits down and flies
     pub leap: bool,
+    /// how fast a real one creeps and dashes, in its own units a second
+    pub quick: [f32; 2],
 }
 pub trait Animal {
     fn step(&mut self, dt: f32, touch: Option<V>);
@@ -57,7 +59,7 @@ pub fn tarantula() -> Kind {
             lump(false, V(0.60, 0.13, -0.04), V(0.27, 0.135, 0.20), COAL, 1.), lump(false, V(0.60, -0.13, -0.04), V(0.27, 0.135, 0.20), COAL, 1.), lump(false, V(0.46, 0., 0.285), V(0.105, 0.115, 0.070), SOOT, 0.),
             lump(true, V(-2.02, 0.12, 0.12), V(0.20, 0.05, 0.05), SOOT, 1.), lump(true, V(-2.02, -0.12, 0.12), V(0.20, 0.05, 0.05), SOOT, 1.)],
         beads: vec![[0.560, 0.046, 0.330, 0.044], [0.515, 0.120, 0.300, 0.040], [0.455, 0.072, 0.355, 0.030], [0.420, 0.125, 0.320, 0.032]],
-        coats: vec![Coat { lump: 1, count: 900, long: 0.26, col: [1.0, 0.46, 0.20] }, Coat { lump: 0, count: 170, long: 0.07, col: SAND }, Coat { lump: 3, count: 90, long: 0.15, col: EMBER }, Coat { lump: 4, count: 90, long: 0.15, col: EMBER }], feeler: 0.098, palps: [COAL, EMBER, COAL, SAND], gloss: false, stride: 1., jaw: 1., probe: false, leap: false,
+        coats: vec![Coat { lump: 1, count: 900, long: 0.26, col: [1.0, 0.46, 0.20] }, Coat { lump: 0, count: 170, long: 0.07, col: SAND }, Coat { lump: 3, count: 90, long: 0.15, col: EMBER }, Coat { lump: 4, count: 90, long: 0.15, col: EMBER }], feeler: 0.098, palps: [COAL, EMBER, COAL, SAND], gloss: false, stride: 1., jaw: 1., probe: false, leap: false, quick: [2.2, 11.5],
     }
 }
 /// the black widow off her thread: thin lacquered legs with high knees, a small front and a heavy round abdomen
@@ -69,7 +71,7 @@ pub fn widow() -> Kind {
         legs: [leg(0.36, 0.17, 30., 2.30, [1.10, 0.26, 0.90, 0.86, 0.26]), leg(0.22, 0.23, 66., 1.75, [0.84, 0.22, 0.66, 0.64, 0.22]), leg(0.05, 0.23, 108., 1.40, [0.64, 0.18, 0.52, 0.50, 0.20]), leg(-0.10, 0.17, 149., 2.30, [1.08, 0.26, 0.86, 0.90, 0.26])],
         thick: [0.088, 0.076, 0.070, 0.056, 0.044, 0.024], paint: [(INK, INK), (DEEP, DEEP), (INK, INK), (DEEP, INK), (INK, INK)], fuzz: (5, 0.07),
         body: vec![lump(false, V(0.14, 0., 0.02), V(0.40, 0.30, 0.20), INK, 4.), lump(false, V(-0.26, 0., 0.05), V(0.13, 0.10, 0.10), DEEP, 4.), lump(true, V(-0.92, 0., 0.26), V(0.70, 0.64, 0.64), INK, 3.), lump(true, V(-1.56, 0., 0.08), V(0.12, 0.09, 0.09), DEEP, 4.)],
-        beads: vec![[0.50, 0.045, 0.110, 0.026], [0.48, 0.130, 0.090, 0.026], [0.44, 0.050, 0.165, 0.026], [0.42, 0.140, 0.140, 0.026]], coats: vec![], feeler: 0.042, palps: [DEEP, DEEP, INK, INK], gloss: true, stride: 1., jaw: 1., probe: false, leap: false,
+        beads: vec![[0.50, 0.045, 0.110, 0.026], [0.48, 0.130, 0.090, 0.026], [0.44, 0.050, 0.165, 0.026], [0.42, 0.140, 0.140, 0.026]], coats: vec![], feeler: 0.042, palps: [DEEP, DEEP, INK, INK], gloss: true, stride: 1., jaw: 1., probe: false, leap: false, quick: [2.0, 7.5],
     }
 }
 /// the harvestman: no spider at all. One small body without a waist, two eyes on a hump, and legs like hairs with the knees high above it
@@ -81,7 +83,7 @@ pub fn harvestman() -> Kind {
         legs: [leg(0.27, 0.20, 36., 2.70, [1.60, 0.24, 1.50, 0.70, 0.55]), leg(0.10, 0.27, 63., 3.40, [2.00, 0.26, 1.90, 0.90, 0.80]), leg(-0.08, 0.27, 104., 2.55, [1.50, 0.24, 1.42, 0.66, 0.52]), leg(-0.24, 0.20, 146., 3.05, [1.85, 0.25, 1.72, 0.80, 0.62])],
         thick: [0.050, 0.040, 0.038, 0.030, 0.022, 0.012], paint: [(DARK, BARK), (PALE, PALE), (BARK, PALE), (DARK, PALE), (BARK, BARK)], fuzz: (0, 0.05),
         body: vec![lump(V(-0.08, 0., 0.05), V(0.62, 0.45, 0.35), BARK, 5.), lump(V(0.17, 0., 0.38), V(0.095, 0.090, 0.090), DARK, 0.)],
-        beads: vec![[0.185, 0.070, 0.405, 0.050]], coats: vec![], feeler: 0.036, palps: [BARK, BARK, PALE, PALE], gloss: false, stride: 2.1, jaw: 0.60, probe: true, leap: false,
+        beads: vec![[0.185, 0.070, 0.405, 0.050]], coats: vec![], feeler: 0.036, palps: [BARK, BARK, PALE, PALE], gloss: false, stride: 2.1, jaw: 0.60, probe: true, leap: false, quick: [5.0, 9.0],
     }
 }
 
@@ -96,7 +98,7 @@ pub fn jumper() -> Kind {
         body: vec![lump(false, V(0.08, 0., 0.10), V(0.58, 0.56, 0.42), COAT, 9.), lump(true, V(-0.96, 0., 0.10), V(0.64, 0.50, 0.43), COAT, 6.), lump(false, V(-0.42, 0., 0.02), V(0.16, 0.14, 0.13), SOOT, 1.),
             lump(false, V(0.60, 0.150, -0.24), V(0.14, 0.120, 0.21), JADE, 8.), lump(false, V(0.60, -0.150, -0.24), V(0.14, 0.120, 0.21), JADE, 8.), lump(false, V(0.44, 0., 0.08), V(0.21, 0.55, 0.36), [0.74, 0.68, 0.62], 1.)],
         beads: vec![[0.600, 0.235, 0.140, 0.205], [0.490, 0.525, 0.190, 0.120], [0.160, 0.500, 0.340, 0.045], [-0.12, 0.450, 0.370, 0.075]],
-        coats: vec![Coat { lump: 1, count: 260, long: 0.12, col: FELT }, Coat { lump: 0, count: 260, long: 0.10, col: FELT }, Coat { lump: 5, count: 50, long: 0.09, col: MILK }], feeler: 0.074, palps: [COAT, MILK, COAT, MILK], gloss: false, stride: 0.7, jaw: 0.66, probe: false, leap: true,
+        coats: vec![Coat { lump: 1, count: 260, long: 0.12, col: FELT }, Coat { lump: 0, count: 260, long: 0.10, col: FELT }, Coat { lump: 5, count: 50, long: 0.09, col: MILK }], feeler: 0.074, palps: [COAT, MILK, COAT, MILK], gloss: false, stride: 0.7, jaw: 0.66, probe: false, leap: true, quick: [4.5, 9.0],
     }
 }
 
@@ -112,7 +114,7 @@ pub struct Limb { pub a: V, pub ra: f32, pub b: V, pub rb: f32, pub ca: C, pub c
 #[repr(C)]
 pub struct Ball { pub at: V, pub half: V, pub m: M, pub col: C, pub kind: f32 }
 pub struct Beast {
-    pub k: Kind, pub p: V, pub h: f32, pub mood: Mood, pub hurry: f32, asleep: bool, stays: bool, afraid: Option<V>, room: [V; 2], v: f32, w: f32, t: f32, rear: f32, low: f32, bend: f32, sway: f32, reach: f32, dances: bool, shakes: bool, meme: i32, m: f32, mt: f32, go: [f32; 5], over: f32, film: bool, dance: f32, beat: f32, arms: [f32; 8], lag: f32, clock: f32, wait: f32, goal: V, face: f32, feet: [Foot; 8], dice: Dice, /** 0 on the ground, to 1 sitting down, to 2 in the air */ hop: f32, from: V, to: V, rest: f32, sky: f32, glance: f32, run: bool, jerks: bool,
+    pub k: Kind, pub p: V, pub h: f32, pub mood: Mood, pub hurry: f32, asleep: bool, stays: bool, afraid: Option<V>, room: [V; 2], v: f32, w: f32, t: f32, rear: f32, low: f32, bend: f32, sway: f32, reach: f32, dances: bool, shakes: bool, meme: i32, m: f32, mt: f32, go: [f32; 5], over: f32, film: bool, dance: f32, beat: f32, arms: [f32; 8], lag: f32, clock: f32, wait: f32, goal: V, face: f32, feet: [Foot; 8], dice: Dice, /** 0 on the ground, to 1 sitting down, to 2 in the air */ hop: f32, from: V, to: V, rest: f32, sky: f32, glance: f32, run: bool, fast: bool, jerks: bool, /** the running gait: four legs down, four in the air */ gait: f32, into: f32,
     limbs: Vec<Limb>, balls: Vec<Ball>,
 }
 impl Animal for Beast {
@@ -125,7 +127,7 @@ fn side(i: usize) -> f32 { 1. - 2. * (i % 2) as f32 }
 impl Beast {
     pub fn new(k: Kind, p: V, h: f32, seed: u64) -> Beast {
         let f = Foot { at: V(0., 0., 0.), old: V(0., 0., 0.), new: V(0., 0., 0.), u: 1., pace: 0.3 };
-        let mut s = Beast { k, p, h, mood: Mood::Rest, hurry: 0., asleep: false, stays: false, afraid: None, room: [V(-2.4, -1.3, 0.), V(2.4, 1.6, 0.)], v: 0., w: 0., t: 0., rear: 0., low: 0., bend: 0., sway: 0., reach: 0., dances: false, shakes: false, meme: 0, m: 0., mt: 0., go: [0.; 5], over: 0., film: true, dance: 0., beat: 0., arms: [0.; 8], lag: h, clock: 0., wait: 11., goal: p, face: h, feet: [f; 8], dice: Dice(seed | 1), hop: 0., from: p, to: p, rest: 0., sky: 0., glance: 1., run: false, jerks: false, limbs: vec![], balls: vec![] };
+        let mut s = Beast { k, p, h, mood: Mood::Rest, hurry: 0., asleep: false, stays: false, afraid: None, room: [V(-2.4, -1.3, 0.), V(2.4, 1.6, 0.)], v: 0., w: 0., t: 0., rear: 0., low: 0., bend: 0., sway: 0., reach: 0., dances: false, shakes: false, meme: 0, m: 0., mt: 0., go: [0.; 5], over: 0., film: true, dance: 0., beat: 0., arms: [0.; 8], lag: h, clock: 0., wait: 11., goal: p, face: h, feet: [f; 8], dice: Dice(seed | 1), hop: 0., from: p, to: p, rest: 0., sky: 0., glance: 1., run: false, fast: false, jerks: false, gait: 0., into: 0., limbs: vec![], balls: vec![] };
         s.land(); s.pose(); s
     }
     pub fn land(&mut self) { for i in 0..8 { let j = V(self.dice.from(-0.08, 0.08), self.dice.from(-0.08, 0.08), 0.); self.feet[i].at = self.home(i, 0.) + j; self.feet[i].u = 1.; } }
@@ -143,7 +145,7 @@ impl Beast {
         }
         match self.mood {
             Mood::Rest => { if self.k.leap && !self.asleep { self.glance -= dt; if self.glance < 0. { self.glance = self.dice.from(0.7, 4.5); self.face = -FRAC_PI_2 + self.dice.from(-0.85, 0.85) * self.dice.one(); } } face = Some(self.face); if self.asleep { low = 0.32 * self.k.high; } if self.clock > self.wait && !self.asleep && !self.stays { let r = self.room; self.goal = V(self.dice.from(r[0].0, r[1].0), self.dice.from(r[0].1, r[1].1), 0.); self.wait = self.dice.from(9., 18.); self.go(Mood::Walk); } }
-            Mood::Notice => { low = 0.14; if self.clock > 0.55 { self.go(Mood::Walk); } }
+            Mood::Notice => { low = 0.14; if self.clock > if self.jerks { 0.13 } else { 0.55 } { self.go(Mood::Walk); } }
             Mood::Walk => { goal = Some(self.goal); if (self.goal - self.p).flat().len() < 0.30 { self.go(Mood::Feel); } }
             Mood::Feel => { low = 0.05; if self.clock > 2.4 { self.face = -FRAC_PI_2 + self.dice.from(-0.75, 0.75); self.go(Mood::Rest); } }
             Mood::Threat => { if self.k.probe { face = Some(self.h); } else { rear = 1.; face = Some(-FRAC_PI_2 - 0.15); } if self.clock > 3.4 { self.face = -FRAC_PI_2 + self.dice.from(-0.5, 0.5); self.go(Mood::Rest); } }
@@ -169,20 +171,29 @@ impl Beast {
         else if let Some(f) = face { turn = around(f - self.h); if turn.abs() < 0.06 { turn = 0.; } }
         if on && figure == 1 { turn = if (self.beat / 32.) as i32 % 2 == 0 { 0.70 } else { -0.70 }; } if on && figure == 3 { let q = self.dance * 0.55 * self.k.speed * (self.beat * PI).sin().abs() * slide; self.p = self.p + V(0., q * dt, 0.).turn(self.h); }
         let mut brake = 4.; if let (Some(a), Mood::Walk | Mood::Notice) = (self.afraid, self.mood) { let d = (a - self.p).flat(); let ahead = d.unit().dot(V(self.h.cos(), self.h.sin(), 0.)); if d.len() < 5.5 && ahead > -0.1 { want = -1.5 * self.k.speed * (0.25 + ahead.max(0.)); brake = 16.; } }
-        // real ones do not stroll: they stand like a stone, dash, and stand again
-        if self.jerks && !self.k.leap && matches!(self.mood, Mood::Walk) { self.rest -= dt; let long = self.k.probe; if self.rest <= 0. { self.run = !self.run; self.rest = if self.run { self.dice.from(0.45, 1.3) * if long { 1.5 } else { 1. } } else { self.dice.from(0.12, if self.hurry > 1.2 { 0.30 } else { 0.95 }) * if long { 0.6 } else { 1. } }; } if want > 0. { want *= if !self.run { 0. } else if long { 1.35 } else { 1.75 }; brake = if self.run { 10. } else { 18. }; } if !self.run { turn *= 0.15; } } else if !self.k.leap { self.run = false; self.rest = 0.; }
+        // the true pace, by measurements: a tarantula runs 20-50 cm a second and hurries by more steps, not by longer ones. They stand like a stone, creep or dash, and stand again
+        if self.jerks && self.hop == 0. && matches!(self.mood, Mood::Walk) { let (long, hurried) = (self.k.probe, self.hurry > 1.2); self.rest -= dt;
+            let left = goal.map_or(0., |g| (g - self.p).flat().len()); let aimed = turn.abs() < 0.12;
+            if self.k.leap && self.rest <= 0. && !self.run && !aimed { self.rest = 0.03; } // first it turns its face there
+            else if self.k.leap && self.rest <= 0. && !self.run && left > 3.4 && self.dice.one() < if hurried { 0.85 } else { 0.55 } { let far = (left - 0.05).min(self.dice.from(5.0, 11.0)); self.from = self.p; self.to = self.p + (goal.unwrap() - self.p).flat().unit() * far; self.hop = 0.001; self.rest = 0.1; }
+            else if self.rest <= 0. { self.run = !self.run; if self.run { self.fast = hurried || self.hurry > 0.5 && self.dice.one() < if (self.goal - self.p).flat().len() > 5. { 0.75 } else { 0.35 }; } self.rest = match (self.run, long) { (true, true) => self.dice.from(0.7, 2.4), (true, _) if self.k.leap => self.dice.from(0.10, 0.38), (_, false) if self.k.leap => if hurried { self.dice.from(0.04, 0.16) } else { self.dice.from(0.08, 0.70) }, (true, _) => if self.fast { self.dice.from(0.22, 0.60) } else { self.dice.from(0.5, 2.0) }, (_, true) => self.dice.from(0.10, 0.6), _ => if hurried { self.dice.from(0.05, 0.28) } else { self.dice.from(0.25, 1.7) } }; }
+            if want >= 0. { if let Some(g) = goal { let l = (g - self.p).flat().len(); want = if self.run { self.k.quick[self.fast as usize].min(l * 8.) * turn.cos().max(0.).powi(2) } else { 0. }; brake = if self.run { 16. } else { 34. }; } } if !self.run && !self.k.leap { turn = 0.; }
+        } else if !self.k.leap { self.run = false; self.rest = 0.; }
         if self.k.leap { self.rest -= dt;
-            if self.hop == 0. { if let (Some(g), Mood::Walk) = (goal, self.mood) { let d = (g - self.p).flat(); let l = d.len(); if l > 0.9 && turn.abs() < 0.10 { want = 0.; if self.rest <= 0. { let far = (l - 0.05).min(self.dice.from(1.7, 3.1)); self.from = self.p; self.to = self.p + d.unit() * far; self.hop = 0.001; } } else if l > 0.9 { want = 0.; } } }
-            else if self.hop < 1. { want = 0.; turn = 0.; self.low += (0.24 - self.low) * ez(dt, 22.); self.hop += dt / 0.20; if self.hop >= 1. { self.hop = 1.; self.from = self.p; } }
-            else { want = 0.; turn = 0.; self.v = 0.; self.w = 0.; let far = (self.to - self.from).len(); self.hop += dt / (0.17 + 0.085 * far); let u = (self.hop - 1.).min(1.); self.p = self.from + (self.to - self.from) * u; self.sky = 4. * (0.16 + 0.27 * far) * u * (1. - u); self.low += (-0.04 - self.low) * ez(dt, 20.);
+            if self.hop == 0. && self.jerks {} else if self.hop == 0. { if let (Some(g), Mood::Walk) = (goal, self.mood) { let d = (g - self.p).flat(); let l = d.len(); if l > 0.9 && turn.abs() < 0.10 { want = 0.; if self.rest <= 0. { let far = (l - 0.05).min(self.dice.from(3.2, 6.5)); self.from = self.p; self.to = self.p + d.unit() * far; self.hop = 0.001; } } else if l > 0.9 { want = 0.; } } }
+            else if self.hop < 1. { want = 0.; turn = 0.; self.low += (0.24 - self.low) * ez(dt, 22.); self.hop += dt / if self.jerks { 0.13 } else { 0.20 }; if self.hop >= 1. { self.hop = 1.; self.from = self.p; } }
+            else { want = 0.; turn = 0.; self.v = 0.; self.w = 0.; let far = (self.to - self.from).len(); self.hop += dt / if self.jerks { 0.07 + far / 34. } else { 0.14 + far / 17. }; let u = (self.hop - 1.).min(1.); self.p = self.from + (self.to - self.from) * u; self.sky = 4. * (0.20 + if self.jerks { 0.13 } else { 0.20 } * far) * u * (1. - u); self.low += (-0.04 - self.low) * ez(dt, 20.);
                 let ahead = V(self.h.cos(), self.h.sin(), 0.); for i in 0..8 { let reach = if i < 4 { 0.30 } else { -0.34 } * (1. - u * u); let at = self.home(i, 0.) + ahead * reach; let f = &mut self.feet[i]; f.at = at; f.old = at; f.new = at; f.u = 1.; }
-                if u >= 1. { self.hop = 0.; self.sky = 0.; self.low = 0.17; self.rest = if self.hurry > 1.2 { self.dice.from(0.02, 0.10) } else { self.dice.from(0.12, 0.75) }; } } }
-        self.v += (want - self.v) * ez(dt, brake); self.w += ({ let most = self.k.turn * (1. + 0.35 * (self.hurry - 1.).max(0.)) * if self.run && !self.k.leap { 1.7 } else { 1. }; (turn * if self.k.leap { 9. } else { 2.8 }).clamp(-most, most) } - self.w) * ez(dt, if self.k.leap { 22. } else { 7. }); self.h += self.w * dt; self.p = self.p + V(self.v * dt, 0., 0.).turn(self.h); self.lag += around(self.h - self.lag) * ez(dt, 3.2);
+                if u >= 1. { self.run = false; self.hop = 0.; self.sky = 0.; self.low = 0.17; self.rest = if self.hurry > 1.2 { self.dice.from(0.02, 0.10) } else { self.dice.from(0.12, 0.75) }; } } }
+        let quick = self.jerks && !self.k.leap && self.mood != Mood::Rest; self.v += (want - self.v) * ez(dt, brake); self.w += ({ let most = if quick { 9. } else { self.k.turn * (1. + 0.35 * (self.hurry - 1.).max(0.)) }; (turn * if self.k.leap || quick { 9. } else { 2.2 }).clamp(-most, most) } - self.w) * ez(dt, if self.k.leap || quick { 22. } else { 4. }); self.h += self.w * dt; self.p = self.p + V(self.v * dt, 0., 0.).turn(self.h); self.lag += around(self.h - self.lag) * ez(dt, 3.2);
         let rush = self.v.abs() + self.w.abs() * 1.5; let pace = (0.42 * self.k.pace).max(if rush > 0.1 { self.k.pace.min(0.30 * self.k.stride / rush) } else { self.k.pace });
-        for f in &mut self.feet { if f.u < 1. { f.u = (f.u + dt / f.pace).min(1.); f.at = f.old + (f.new - f.old) * smooth(f.u); } }
+        let race = self.jerks && self.hop == 0. && self.v.abs() > 2.6; self.into = if race { (self.into + dt / 0.13).min(1.) } else { 0. }; if race { // the stride stays, the legs only move more often
+            let half = 0.36 * self.k.legs.iter().map(|l| l.reach).fold(9., f32::min); self.gait += dt * self.v.abs() / (4. * half); let ahead = V(self.h.cos(), self.h.sin(), 0.) * self.v.signum();
+            for i in 0..8 { let (k, s) = (i / 2, i % 2); if self.k.probe && k == 1 { continue; } let k = if self.k.probe && k > 1 { k - 1 } else { k }; let p = (self.gait + 0.5 * ((k + s) % 2) as f32).fract() * 2.; let (off, u) = if p < 1. { (1. - 2. * p, 1.) } else { (2. * smooth(p - 1.) - 1., (p - 1.).max(0.02)) }; let to = self.home(i, 0.) + ahead * (half * off); let k = self.into; let f = &mut self.feet[i]; let to = if k < 1. { f.at + (to - f.at) * (dt / 0.13 / (1. - k + dt / 0.13)).min(1.) } else { to }; let u = if k < 1. { (0.12 + 0.86 * k).min(0.98) } else { u }; f.at = to; f.old = to; f.new = to; f.u = u; f.pace = 0.09; } }
+        if !race { for f in &mut self.feet { if f.u < 1. { f.u = (f.u + dt / f.pace).min(1.); f.at = f.old + (f.new - f.old) * smooth(f.u); } } }
         // a foot goes up only while its neighbours and the one opposite stand: the wave runs by itself
         let mut order: Vec<(f32, usize)> = (if self.rear > 0.25 { 4 } else { 0 }..8).filter(|i| !(self.k.probe && i / 2 == 1) && self.arms[*i] < 0.25).map(|i| ((self.feet[i].at - self.home(i, 0.)).len(), i)).collect(); order.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (miss, i) in order { if self.hop >= 1. { break; }
+        for (miss, i) in order { if self.hop >= 1. || race { break; }
             let air = |j: usize| self.feet[j].u < 0.82; let near = (i >= 2 && air(i - 2)) || (i < 6 && air(i + 2)) || air(i ^ 1);
             if self.feet[i].u >= 1. && miss > self.k.stride * if rush > 0.12 { 0.24 } else { 0.30 } && !near && self.feet.iter().filter(|f| f.u < 1.).count() < self.k.up {
                 let new = self.home(i, pace * 1.6) + V(self.dice.from(-0.05, 0.05), self.dice.from(-0.05, 0.05), 0.); let f = &mut self.feet[i]; f.old = f.at; f.new = new; f.u = 0.; f.pace = pace;
