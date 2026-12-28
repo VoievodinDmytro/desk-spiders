@@ -2,6 +2,10 @@
 
 Spiders made of plain characters that live on your Windows desktop, over your windows. They walk, hunt the mouse, get frightened, sleep and dance.
 
+![Eleven spiders made of characters on a drawn desktop: tarantulas, black widows, harvestmen and jumping spiders, bright letters on the dark side and dark bodies on a white window, with a cobweb and flies.](docs/crowd.png)
+
+*All five kinds together, drawn by the program and put on a made-up desktop. One copy shows one spider. The cobweb and the flies are not in 0.2.0 yet: they come with the next version.*
+
 ![A tarantula drawn with characters walks over a night desktop onto a white window; a black widow comes down on her thread.](docs/walk.gif)
 
 ![The real one: a tarantula waits, dashes and rocks as it stops; a jumping spider runs in short bursts and leaps.](docs/real.gif)
