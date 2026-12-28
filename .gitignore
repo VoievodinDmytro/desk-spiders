@@ -1,3 +1,4 @@
 target/
 __pycache__/
 spiders.txt
+spiders-memory-*.txt

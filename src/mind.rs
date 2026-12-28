@@ -20,18 +20,25 @@ const OWN: [Own; 7] = [Own { t: None, eat: 1., least: 0., good: 1., bad: 1., bas
     Own { t: Some([0.25, 0.25, 1.50, 0.15]), eat: 1., least: 0., good: 1.5, bad: 0.7, base: 0.2, fears: 0.7, roam: 1., sit: -0.1, greet: 0.2, fool: 28. },
     Own { t: Some([0.05, 0.25, 0.08, 1.70]), eat: 0.4, least: 0., good: 1., bad: 0.8, base: 0.1, fears: 1., roam: 0.25, sit: 0.2, greet: -0.1, fool: 90. }];
 /// what is asked before it forgets everything: the more it is used to you, the harder it is to say yes
-pub fn farewell(she: bool, evil: bool) -> String { let (t, h) = (TRUST.load(Relaxed), AGE.load(Relaxed) / 60); let ru = crate::lang::russian();
-    let s = if ru { let (he, his) = if she { ("Она", "неё") } else { ("Он", "него") };
+pub fn farewell(she: bool, evil: bool) -> String { let (t, h) = (TRUST.load(Relaxed), AGE.load(Relaxed) / 60); let l = crate::lang::now();
+    let s = if l == 1 { let (he, his) = if she { ("Она", "неё") } else { ("Он", "него") };
         let s = if evil && t < 20 { format!("{he} зол{} на весь мир, но к тебе уже начал{} привыкать.\nПросто не показывает.", if she { "а" } else { "" }, if she { "а" } else { "" }) }
             else if t >= 55 { format!("{he} узнаёт тебя и сам{} приходит, когда ты рядом.\nПосле этого ты станешь для {his} чужим.", if she { "а" } else { "" }) }
             else if t >= 20 { format!("{he} только-только перестал{} тебя бояться.\nИ этого тоже не вспомнит.", if she { "а" } else { "" }) }
             else if t < -25 { format!("{he} тебя боится, и {} есть за что.\nНо вдруг вы ещё подружитесь?", if she { "ей" } else { "ему" }) }
             else { format!("{he} ещё присматривается к тебе и запоминает каждый угол.\nДом, тихие места, тебя: всё пропадёт.") };
         format!("{s}{}\n\nЗабыть всё?", if h > 0 { format!("\n\nПрожито вместе: {h} ч.") } else { String::new() }) }
+    else if l == 2 { let (he, a) = if she { ("Вона", "а") } else { ("Він", "") };
+        let s = if evil && t < 20 { format!("{he} {} на весь світ, але до тебе вже {}.\nПросто не показує.", if she { "зла" } else { "злий" }, if she { "почала звикати" } else { "почав звикати" }) }
+            else if t >= 55 { format!("{he} впізнає тебе й сам{a} приходить, коли ти поруч.\nПісля цього ти станеш для {} чужим.", if she { "неї" } else { "нього" }) }
+            else if t >= 20 { format!("{he} щойно {} тебе боятися.\nІ цього теж не згадає.", if she { "перестала" } else { "перестав" }) }
+            else if t < -25 { format!("{he} тебе боїться, і {} є чого.\nАле раптом ви ще потоваришуєте?", if she { "їй" } else { "йому" }) }
+            else { format!("{he} ще придивляється до тебе й запам'ятовує кожен куток.\nДім, тихі місця, ти: усе зникне.") };
+        format!("{s}{}\n\nЗабути все?", if h > 0 { format!("\n\nПрожито разом: {h} год.") } else { String::new() }) }
     else { let s = if evil && t < 20 { "It is angry with the whole world, but it was getting used to you.\nIt just does not show it." } else if t >= 55 { "It knows you and comes by itself when you are near.\nAfter this you will be a stranger." } else if t >= 20 { "It has only just stopped being afraid of you.\nIt will not remember that either." } else if t < -25 { "It is afraid of you, and it has its reasons.\nBut what if you could still be friends?" } else { "It is still looking closely at you and learning every corner.\nIts home, the quiet places, you: all will be gone." };
         format!("{s}{}\n\nForget everything?", if h > 0 { format!("\n\nLived together: {h} h.") } else { String::new() }) }; s }
 /// for the menu: what it thinks of you and what it wants now
-pub fn status() -> String { let t = TRUST.load(Relaxed); let (w, r) = (WANTS[WANT.load(Relaxed) as usize], crate::lang::russian()); let how = |a: &str, b: &str| if r { a.to_string() } else { b.to_string() }; format!("{} {t}% ({}), {}", how("Доверие к тебе:", "Trusts you:"), if t < -25 { how("дикий", "wild") } else if t < 20 { how("присматривается", "looks closely") } else if t < 55 { how("привык", "is used to you") } else { how("ручной", "tame") }, crate::lang::tr(w)) }
+pub fn status() -> String { let t = TRUST.load(Relaxed); let w = WANTS[WANT.load(Relaxed) as usize]; let how = crate::lang::pick; format!("{} {t}% ({}), {}", how("Доверие к тебе:", "Довіра до тебе:", "Trusts you:"), if t < -25 { how("дикий", "дикий", "wild") } else if t < 20 { how("присматривается", "придивляється", "looks closely") } else if t < 55 { how("привык", "звик", "is used to you") } else { how("ручной", "ручний", "tame") }, crate::lang::tr(w)) }
 pub struct Mind {
     /// what stays: fear and comfort of places, trust from -1 to 1, how used it is to a mouse that rushes about
     pub fear: [f32; N], pub cosy: [f32; N], pub trust: f32, pub used: f32, pub hunger: f32, pub age: f32, /** lives like a real one: no dances, no waving, more sitting */ pub real: bool,

@@ -4,6 +4,8 @@ Spiders made of plain characters that live on your Windows desktop, over your wi
 
 ![A tarantula drawn with characters walks over a night desktop onto a white window; a black widow comes down on her thread.](docs/walk.gif)
 
+![The real one: a tarantula waits, dashes and rocks as it stops; a jumping spider runs in short bursts and leaps.](docs/real.gif)
+
 ![Four dances: a harvestman sways like a stick insect, a blue tarantula does the crab rave, a pale harvestman spins, a turquoise tarantula nods.](docs/dances.gif)
 
 [The whole film, 28 seconds](docs/spiders.mp4)
@@ -12,16 +14,19 @@ Spiders made of plain characters that live on your Windows desktop, over your wi
 
 Take `desk-spiders.exe` from [Releases](../../releases) and start it. There is nothing to install. The program is not signed, so Windows may ask whether you trust it.
 
-Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock. The menu is in English, or in Russian if your Windows is in Russian, Ukrainian or Belarusian.
+Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock. The menu is in English, Ukrainian and Russian: it follows your Windows, or choose the language in the menu.
 
-- **Four animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman.
-- **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. You can make it bolder, shyer, merrier or lazier, or forbid it to sleep, to stalk the mouse, to be frightened or to dance.
+- **Five animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman and a jumping spider.
+- **A real one or a cartoon.** The real one waits like a stone, creeps and dashes. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
+- **It remembers you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It also remembers the places where it was frightened.
+- **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. Seven characters, from evil to sleepyhead, each with a memory of its own. You can forbid it to sleep, to stalk the mouse, to be frightened or to dance.
 - **Or one thing only:** hunter, shy, asleep, always dancing, meme dances one after another.
 - **Nine colours**, from cobalt blue to bone, three sizes, brightness and transparency.
 - On light places the spider gets a dark body, on dark ones it is only letters.
+- **Effects:** it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs.
 - It hides when a game or a video takes the whole screen.
 
-The settings are kept in `spiders.txt` next to the program. To know how light the place under the spider is, it looks at the brightness of the screen around it; it keeps no pictures and never goes online.
+The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`. To know how light the place under the spider is, it looks at the brightness of the screen around it; it keeps no pictures and never goes online.
 
 ## Build
 
@@ -31,12 +36,16 @@ Rust, no dependencies, only the Windows API and OpenGL 3.3:
 cargo build --release
 ```
 
-The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best. On a laptop with an Intel i3-1115G4 it took 3-5 % of one core.
+The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best. On a laptop with an Intel i3-1115G4 it took 3-5 % of one core on the move and under 1 % at rest.
 
 The film is made by the program itself, without recording the screen: `tools/film.py` (needs numpy, Pillow and ffmpeg).
 
+## Українською
+
+Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. Завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. Усі налаштування й мова меню за правою кнопкою на значку павука біля годинника, покликати павука можна подвійним клацанням.
+
 ## По-русски
 
-Пауки из символов, которые живут поверх рабочего стола: гуляют, охотятся за мышкой, пугаются, спят и танцуют. Скачать `desk-spiders.exe` в [Releases](../../releases) и запустить. Все настройки по правой кнопке на значке паука возле часов, позвать паука можно двойным щелчком.
+Пауки из символов, которые живут поверх рабочего стола: гуляют, охотятся за мышкой, пугаются, спят, танцуют и привыкают к тебе. Скачать `desk-spiders.exe` в [Releases](../../releases) и запустить. Все настройки по правой кнопке на значке паука возле часов, позвать паука можно двойным щелчком.
 
 MIT

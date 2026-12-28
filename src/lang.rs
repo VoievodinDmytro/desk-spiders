@@ -1,4 +1,7 @@
-// The words of the menu are written in Russian; on a Windows in another language they are shown in English.
+// The words of the menu are written in Russian; Ukrainian and English are beside them. Unless one is chosen in the menu, the language is that of Windows, and English for all the rest.
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+/// chosen in the menu: 0 as in Windows, 1 Russian, 2 Ukrainian, 3 English
+pub static LANG: AtomicI32 = AtomicI32::new(0);
 #[link(name = "kernel32")] extern "system" { fn GetUserDefaultUILanguage() -> u16; }
 const WORDS: &[(&str, &str)] = &[
     ("Кто", "Who"), ("Тарантул", "Tarantula"), ("Чёрная вдова: бегает", "Black widow: runs about"), ("Чёрная вдова: висит на нитке", "Black widow: hangs on her thread"), ("Сенокосец", "Harvestman"),
@@ -10,10 +13,32 @@ const WORDS: &[(&str, &str)] = &[
     ("Злой", "Evil"), ("Добрый", "Kind"), ("Трус", "Coward"), ("Любопытный", "Curious"), ("Клоун", "Clown"), ("Соня", "Sleepyhead"),
     ("Эффекты", "Effects"), ("Собирается из букв при появлении", "Comes together out of letters"), ("Помехи от испуга", "Glitches when frightened"), ("След из букв на бегу", "A trail of letters when it runs"), ("Скакун", "Jumping spider"), ("Как настоящий паук", "Like a real spider"), ("Мультяшный: танцует и дурачится", "Cartoon: dances and plays the fool"), ("Размер", "Size"), ("Маленький", "Small"), ("Средний", "Medium"), ("Большой", "Big"), ("Подложка", "Behind the letters"), ("Только символы", "Nothing"), ("Символы с тонкой обводкой", "A thin outline"), ("Тёмное тело", "A dark body"), ("Цветное тело", "A coloured body"), ("Сама: на светлом с тёмным телом", "By itself: a dark body on light places"),
     ("Яркость", "Brightness"), ("Ярче", "Brighter"), ("Обычная", "Usual"), ("Темнее", "Darker"), ("Совсем тусклая", "Very dim"), ("Прозрачность", "Transparency"), ("Нет", "None"), ("Немного", "A little"), ("Наполовину", "Half"), ("Призрак", "Ghost"),
-    ("Бежит на клик (живой: на двойной)", "Runs to a click (alive: to a double one)"), ("Спрятать", "Hide"), ("Выход", "Quit"), ("Паук", "Spider"),
+    ("Бежит на клик (живой: на двойной)", "Runs to a click (alive: to a double one)"), ("Спрятать", "Hide"), ("Выход", "Quit"), ("Паук", "Spider"), ("Язык", "Language"), ("Как в Windows", "As in Windows"), ("Русский", "Русский"), ("Українська", "Українська"), ("English", "English"),
 ];
-pub fn russian() -> bool { matches!(unsafe { GetUserDefaultUILanguage() } & 0x3FF, 0x19 | 0x22 | 0x23) }
-pub fn tr(s: &str) -> &str { if russian() { s } else { english(s).unwrap_or(s) } }
+const UKRAINIAN: &[(&str, &str)] = &[
+    ("Кто", "Хто"), ("Тарантул", "Тарантул"), ("Чёрная вдова: бегает", "Чорна вдова: бігає"), ("Чёрная вдова: висит на нитке", "Чорна вдова: висить на нитці"), ("Сенокосец", "Косарик"), ("Скакун", "Павук-скакун"),
+    ("Цвет", "Колір"), ("Свой, как у породы", "Свій, як у породи"), ("Синий кобальт", "Синій кобальт"), ("Бирюза с огненным брюхом", "Бірюза з вогняним черевцем"), ("Антильская роза", "Антильська троянда"), ("Золотые колени", "Золоті коліна"),
+    ("Кость", "Кістка"), ("Кровь", "Кров"), ("Фосфор", "Фосфор"), ("Лёд", "Лід"), ("Характер", "Характер"), ("Нрав", "Вдача"),
+    ("Смелее", "Сміливіший"), ("Пугливее", "Полохливіший"), ("Веселее", "Веселіший"), ("Ленивее", "Лінивіший"), ("Крадётся за мышкой", "Скрадається за мишкою"), ("Пугается", "Лякається"),
+    ("Танцует", "Танцює"), ("Спит", "Спить"), ("Только одно:", "Лише одне:"), ("Живой: сам решает", "Живий: сам вирішує"), ("Охотник: крадётся за мышкой", "Мисливець: скрадається за мишкою"), ("Пугливый: удирает от мышки", "Полохливий: тікає від мишки"),
+    ("Спит, пока не тронешь", "Спить, поки не торкнешся"), ("Гуляет сам, бежит на клик", "Гуляє сам, біжить на клік"), ("Пугает, потом уходит", "Лякає, потім іде геть"), ("Танцует, на клик перебегает", "Танцює, на клік перебігає"), ("Первый танец: трясётся на ногах", "Перший танець: трясеться на ногах"), ("Мемные танцы подряд", "Мемні танці поспіль"),
+    ("Один танец или поза", "Один танець або поза"), ("Танец с фигурами", "Танець із фігурами"), ("Палочник", "Паличник"), ("Крабий рейв", "Крабовий рейв"), ("Микроволновка", "Мікрохвильовка"), ("Кивающий кот", "Кіт, що киває"),
+    ("Киношная смерть", "Смерть як у кіно"), ("Машет лапкой", "Махає лапкою"), ("Отжимается", "Віджимається"), ("Трясётся на ногах", "Трясеться на ногах"), ("Живой: привыкает к тебе", "Живий: звикає до тебе"), ("Забыть всё и начать жизнь заново", "Забути все й почати життя спочатку"),
+    ("сидит и слушает", "сидить і слухає"), ("охотится", "полює"), ("спасается", "рятується"), ("спит", "спить"), ("изучает новое место", "вивчає нове місце"), ("идёт домой", "іде додому"),
+    ("танцует", "танцює"), ("идёт к тебе", "іде до тебе"), ("идёт на зов", "іде на поклик"), ("Злой", "Злий"), ("Добрый", "Добрий"), ("Трус", "Боягуз"),
+    ("Любопытный", "Цікавий"), ("Клоун", "Клоун"), ("Соня", "Сонько"), ("Эффекты", "Ефекти"), ("Собирается из букв при появлении", "Збирається з літер, коли з'являється"), ("Помехи от испуга", "Перешкоди з переляку"),
+    ("След из букв на бегу", "Слід із літер на бігу"), ("Как настоящий паук", "Як справжній павук"), ("Мультяшный: танцует и дурачится", "Мультяшний: танцює й клеїть дурня"), ("Размер", "Розмір"), ("Маленький", "Маленький"), ("Средний", "Середній"),
+    ("Большой", "Великий"), ("Подложка", "Підкладка"), ("Только символы", "Лише символи"), ("Символы с тонкой обводкой", "Символи з тонким обведенням"), ("Тёмное тело", "Темне тіло"), ("Цветное тело", "Кольорове тіло"),
+    ("Сама: на светлом с тёмным телом", "Сама: на світлому з темним тілом"), ("Яркость", "Яскравість"), ("Ярче", "Яскравіше"), ("Обычная", "Звичайна"), ("Темнее", "Темніше"), ("Совсем тусклая", "Зовсім тьмяна"),
+    ("Прозрачность", "Прозорість"), ("Нет", "Немає"), ("Немного", "Трохи"), ("Наполовину", "Наполовину"), ("Призрак", "Привид"), ("Бежит на клик (живой: на двойной)", "Біжить на клік (живий: на подвійний)"),
+    ("Спрятать", "Сховати"), ("Выход", "Вихід"), ("Паук", "Павук"), ("Язык", "Мова"), ("Как в Windows", "Як у Windows"), ("Русский", "Русский"),
+    ("Українська", "Українська"), ("English", "English"),
+];
+/// 1 Russian, 2 Ukrainian, 3 English
+pub fn now() -> i32 { match LANG.load(Relaxed) { 0 => match unsafe { GetUserDefaultUILanguage() } & 0x3FF { 0x19 | 0x23 => 1, 0x22 => 2, _ => 3 }, l => l } }
+pub fn tr(s: &str) -> &str { match now() { 1 => s, 2 => ukrainian(s).unwrap_or(s), _ => english(s).unwrap_or(s) } }
+pub fn pick<'a>(ru: &'a str, uk: &'a str, en: &'a str) -> &'a str { match now() { 1 => ru, 2 => uk, _ => en } }
+pub fn ukrainian(s: &str) -> Option<&'static str> { UKRAINIAN.iter().find(|w| w.0 == s).map(|w| w.1) }
 pub fn english(s: &str) -> Option<&'static str> { WORDS.iter().find(|w| w.0 == s).map(|w| w.1) }
 /// what the menu would show without a translation
-#[test] fn every_word_is_there() { let all = include_str!("win.rs"); let menu = &all[all.find("unsafe fn menu").unwrap()..all.find("match crate::stay::show").unwrap()]; for s in menu.split('"').skip(1).step_by(2).filter(|s| !s.is_empty()) { assert!(english(s).is_some(), "{s}"); } for s in crate::mode::NAMES.iter().chain(&crate::mode::DANCES).chain(&crate::mind::WANTS).chain(&crate::mind::SELVES).chain(&crate::mode::MAY).chain(&crate::mode::BENT).copied().chain(crate::beast::SKINS.iter().map(|k| k.name)).chain(crate::win::WHO) { assert!(english(s).is_some(), "{s}"); } }
+#[test] fn every_word_is_there() { let all = include_str!("win.rs"); let menu = &all[all.find("unsafe fn menu").unwrap()..all.find("match crate::stay::show").unwrap()]; for s in menu.split('"').skip(1).step_by(2).filter(|s| !s.is_empty()) { assert!(english(s).is_some() && ukrainian(s).is_some(), "{s}"); } for s in crate::mode::NAMES.iter().chain(&crate::mode::DANCES).chain(&crate::mind::WANTS).chain(&crate::mind::SELVES).chain(&crate::mode::MAY).chain(&crate::mode::BENT).copied().chain(crate::beast::SKINS.iter().map(|k| k.name)).chain(crate::win::WHO) { assert!(english(s).is_some() && ukrainian(s).is_some(), "{s}"); } }
