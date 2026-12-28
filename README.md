@@ -28,6 +28,17 @@ Clicks go through the spider, so it does not get in the way of your work. Everyt
 
 The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`. To know how light the place under the spider is, it looks at the brightness of the screen around it; it keeps no pictures and never goes online.
 
+## What it costs
+
+Version 0.2.0, medium size, on a small laptop: Intel i3-1115G4, its built-in graphics, 8 GB of memory, Windows 10.
+
+| | Processor, of one core | Video card |
+|---|---|---|
+| Ordinary life: sits, looks about, sometimes walks | 0.5-1.4 % | about 2-3 % |
+| The heaviest case: dances without a stop | 6-7 % | not measured |
+
+Memory: 47 MB of its own (92 MB with the shared libraries of Windows), and 50 MB for the video card. The program is one file of 0.7 MB. When the spider is still it is redrawn only a few times a second, when it moves about 30 times, in a fast dash up to 60.
+
 ## Build
 
 Rust, no dependencies, only the Windows API and OpenGL 3.3:
@@ -36,7 +47,7 @@ Rust, no dependencies, only the Windows API and OpenGL 3.3:
 cargo build --release
 ```
 
-The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best. On a laptop with an Intel i3-1115G4 it took 3-5 % of one core on the move and under 1 % at rest.
+The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best.
 
 The film is made by the program itself, without recording the screen: `tools/film.py` (needs numpy, Pillow and ffmpeg).
 
