@@ -1,4 +1,4 @@
-use crate::{beast::SKINS, desk::WHO, keep::*, mind::{SELVES, status}, mode::{DANCES, MAY as CAN, NAMES}};
+use crate::{beast::SKINS, desk::WHO, keep::*, lang::{id_of, LANGS}, mind::{SELVES, status}, mode::{DANCES, MAY as CAN, NAMES}};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 pub enum Item { Set(u32, &'static str), Order(u32, &'static str, bool), Head(&'static str), Said(String), More(&'static str, Vec<Item>), Line }
 use Item::*;
@@ -17,7 +17,7 @@ pub fn tree() -> Vec<Item> {
         More("Behind the letters", row(20, &["Nothing", "A thin outline", "A dark body", "A coloured body", "By itself: a dark body on light places"])),
         More("Brightness", row(60, &["Brighter", "Usual", "Darker", "Very dim"])), More("Transparency", row(70, &["None", "A little", "Half", "Ghost"])),
         Set(19, "Runs to a click (alive: to a double one)"), More("Effects", row(120, &["Comes together out of letters", "Glitches when frightened", "A trail of letters when it runs"])),
-        More("Language", vec![Set(130, SYSTEM), Set(132, "Українська"), Set(133, "English")]), Order(2, "Hide", HIDE.load(Relaxed) == 1), Line, Order(3, "Quit", false)]
+        More("Language", [(0, SYSTEM)].into_iter().chain(LANGS).map(|(l, s)| Set(id_of(l), s)).collect()), Order(2, "Hide", HIDE.load(Relaxed) == 1), Line, Order(3, "Quit", false)]
 }
 pub fn order(id: i32, sure: impl FnOnce() -> bool) { match id { 4 => if sure() { FORGET.store(1, Relaxed); }, 2 => { HIDE.fetch_xor(1, Relaxed); } 3 => QUIT.store(1, Relaxed), _ => {} } }
 pub fn doubt() -> &'static str { crate::lang::pick("Точно?", "Are you sure?") }

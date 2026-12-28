@@ -1,6 +1,6 @@
 // Windows: a layered window of the size of the animal, the icon near the clock, the ordinary window.
 #![allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
-use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::{now, tr}, math::*, menu::{badge, doubt, order, sure, tree, Item}, stage::Stage};
+use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::tr, math::*, menu::{badge, doubt, order, sure, tree, Item}, stage::Stage};
 use std::{ffi::c_void, ptr::{null, null_mut}, sync::atomic::{AtomicI32, Ordering::Relaxed}, time::Instant};
 type H = *mut c_void; type W = usize; type L = isize;
 #[repr(C)] #[derive(Clone, Copy, Default)] struct PT { x: i32, y: i32 }
@@ -12,7 +12,7 @@ type H = *mut c_void; type W = usize; type L = isize;
 #[link(name = "user32")] extern "system" {
     fn RegisterClassW(c: *const WC) -> u16; fn CreateWindowExW(ex: u32, c: *const u16, t: *const u16, s: u32, x: i32, y: i32, w: i32, h: i32, p: H, m: H, i: H, l: H) -> H; fn DefWindowProcW(h: H, m: u32, w: W, l: L) -> L; fn PeekMessageW(m: *mut MSG, h: H, a: u32, b: u32, r: u32) -> i32; fn DispatchMessageW(m: *const MSG) -> L; fn TranslateMessage(m: *const MSG) -> i32; fn PostQuitMessage(c: i32);
     fn GetDC(h: H) -> H; fn UpdateLayeredWindow(h: H, d: H, p: *const PT, s: *const PT, src: H, sp: *const PT, k: u32, b: *const u32, f: u32) -> i32; fn ShowWindow(h: H, c: i32) -> i32; fn GetSystemMetrics(i: i32) -> i32; fn GetAsyncKeyState(k: i32) -> i16; fn GetCursorPos(p: *mut PT) -> i32; fn GetClientRect(h: H, r: *mut RC) -> i32; fn GetWindowRect(h: H, r: *mut RC) -> i32; fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, t: i32, f: u32) -> i32; fn SetWindowLongW(h: H, i: i32, v: i32) -> i32; fn GetWindowLongW(h: H, i: i32) -> i32;
-    fn GetWindow(h: H, c: u32) -> H; fn GetForegroundWindow() -> H; fn GetClassNameW(h: H, s: *mut u16, n: i32) -> i32; fn GetWindowThreadProcessId(h: H, p: *mut u32) -> u32; fn SetProcessDpiAwarenessContext(c: isize) -> i32; fn MsgWaitForMultipleObjects(n: u32, h: *const H, a: i32, ms: u32, k: u32) -> u32; fn LoadCursorW(i: H, n: usize) -> H; fn CreateIcon(i: H, w: i32, h: i32, p: u8, b: u8, a: *const u8, x: *const u8) -> H; fn RegisterWindowMessageW(s: *const u16) -> u32;
+    fn GetWindow(h: H, c: u32) -> H; fn GetForegroundWindow() -> H; fn GetClassNameW(h: H, s: *mut u16, n: i32) -> i32; fn GetWindowThreadProcessId(h: H, p: *mut u32) -> u32; fn SetProcessDpiAwarenessContext(c: isize) -> i32; fn MsgWaitForMultipleObjects(n: u32, h: *const H, a: i32, ms: u32, k: u32) -> u32; fn LoadCursorW(i: H, n: usize) -> H; fn DestroyIcon(i: H) -> i32; fn CreateIcon(i: H, w: i32, h: i32, p: u8, b: u8, a: *const u8, x: *const u8) -> H; fn RegisterWindowMessageW(s: *const u16) -> u32;
     fn FindWindowW(c: *const u16, t: *const u16) -> H; fn PostMessageW(h: H, m: u32, w: W, l: L) -> i32;
     fn CreatePopupMenu() -> H; fn AppendMenuW(m: H, f: u32, id: usize, s: *const u16) -> i32; fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, r: i32, h: H, rc: *const RC) -> i32; fn DestroyMenu(m: H) -> i32; fn SetForegroundWindow(h: H) -> i32; fn MessageBoxW(h: H, t: *const u16, c: *const u16, f: u32) -> i32; fn IsWindowVisible(h: H) -> i32;
 }
@@ -37,7 +37,7 @@ unsafe extern "system" fn proc(h: H, m: u32, w: W, l: L) -> L {
 unsafe fn menu(h: H) {
     unsafe fn build(items: Vec<Item>) -> H { let m = CreatePopupMenu(); let add = |f: u32, id: usize, s: &str| { AppendMenuW(m, f, id, wide(s).as_ptr()); }; let tick = |b: bool| if b { 8 } else { 0 };
         for i in items { match i { Item::Set(id, s) => add(tick(on(id)), id as usize, tr(s)), Item::Order(id, s, t) => add(tick(t), id as usize, tr(s)), Item::Head(s) => add(1, 0, tr(s)), Item::Said(s) => add(1, 0, &s), Item::More(s, m) => add(0x10, build(m) as usize, tr(s)), Item::Line => add(0x800, 0, "") } } m }
-    let was = now(); order(crate::stay::show(h, build(tree()), act, on), || ask(h)); if now() != was { icon(h, 1); }
+    order(crate::stay::show(h, build(tree()), act, on), || ask(h)); icon(h, 1);
 }
 /// yes or no, and no is under the Enter key
 fn ask(h: H) -> bool { sure(|text, title| unsafe { MessageBoxW(h, wide(text).as_ptr(), wide(title).as_ptr(), 0x4 | 0x20 | 0x100 | 0x10000 | 0x40000) == 6 }) }
@@ -49,7 +49,7 @@ unsafe fn tray(name: &'static str) -> H { let (a, b) = std::sync::mpsc::channel(
 pub fn rehearse(sub: usize, items: [u32; 2], watched: fn() -> String) { unsafe { SetProcessDpiAwarenessContext(-4); REBORN.store(-1, Relaxed); let h = tray("menu"); say(&watched()); crate::stay::rehearse(h, sub, items, &|s| say(&format!("{s}; {}", watched()))); icon(h, 2); } }
 pub fn file() -> Option<std::path::PathBuf> { Some(std::env::current_exe().ok()?.parent()?.join("spiders.txt")) }
 unsafe fn icon(h: H, what: u32) {
-    let px = badge(); let mut n: NID = std::mem::zeroed(); n.size = 976; n.h = h; n.id = 1; n.flags = 7; n.msg = 0x8001; n.icon = CreateIcon(null_mut(), 32, 32, 1, 32, [0u8; 128].as_ptr(), px.as_ptr()); for (a, b) in n.tip.iter_mut().zip(wide(tr("Spider: right click for the menu"))) { *a = b; } Shell_NotifyIconW(what, &n);
+    let px = badge(); let mut n: NID = std::mem::zeroed(); n.size = 976; n.h = h; n.id = 1; n.flags = 7; n.msg = 0x8001; n.icon = CreateIcon(null_mut(), 32, 32, 1, 32, [0u8; 128].as_ptr(), px.as_ptr()); for (a, b) in n.tip.iter_mut().zip(wide(tr("Spider: right click for the menu"))) { *a = b; } Shell_NotifyIconW(what, &n); DestroyIcon(n.icon);
 }
 unsafe fn open(ex: u32, style: u32, r: (i32, i32, i32, i32), title: &str) -> H { let c = wide("beasts"); RegisterClassW(&WC { style: 0x20, f: proc, a: 0, b: 0, inst: null_mut(), icon: null_mut(), cur: LoadCursorW(null_mut(), 32512), brush: null_mut(), menu: null(), name: c.as_ptr() }); CreateWindowExW(ex, c.as_ptr(), wide(title).as_ptr(), style, r.0, r.1, r.2, r.3, null_mut(), null_mut(), null_mut(), null_mut()) }
 unsafe fn dc(h: H) -> (H, Gl) { let d = GetDC(h); let mut p = [0u8; 40]; p[0] = 40; p[2] = 1; p[4] = 0x25; p[9] = 24; let i = ChoosePixelFormat(d, p.as_ptr()); SetPixelFormat(d, i, p.as_ptr()); let c = wglCreateContext(d); wglMakeCurrent(d, c); (d, Gl::load()) }
