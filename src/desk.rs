@@ -1,4 +1,13 @@
-use crate::{beast::*, keep::*, lang::LANG, math::*, stage::Stage, sys};
+use crate::{
+    beast::*,
+    gl::Gl,
+    keep::*,
+    lang::LANG,
+    math::*,
+    mind::{Mind, SELVES},
+    stage::Stage,
+    sys,
+};
 use std::{sync::atomic::Ordering::Relaxed, time::Instant};
 pub fn seed() -> u64 {
     std::time::SystemTime::now()
@@ -6,14 +15,17 @@ pub fn seed() -> u64 {
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(7)
 }
+pub fn told<T: std::str::FromStr>(name: &str) -> Option<T> {
+    std::env::var(name).ok()?.parse().ok()
+}
 pub type Place = (i32, i32, i32, i32);
-pub fn letters(cw: i32, steps: i32) -> i32 {
+fn letters(cw: i32, steps: i32) -> i32 {
     (cw + steps).clamp(4, 8)
 }
 pub fn wants_notice(terminal: bool, words: usize) -> bool {
     !terminal && words <= 2
 }
-pub fn too_small(w: i32, h: i32) -> bool {
+fn too_small(w: i32, h: i32) -> bool {
     w < 64 || h < 64
 }
 pub fn glow(d: &[u8]) -> [u8; 256] {
@@ -23,19 +35,19 @@ pub fn glow(d: &[u8]) -> [u8; 256] {
 }
 /// how often a picture is ready and what it costs; the first second and a half does not count
 #[derive(Default)]
-pub struct Meter {
+struct Meter {
     frames: i32,
     spent: f64,
     from: f32,
 }
 #[derive(PartialEq, Debug)]
-pub enum Lap {
+enum Lap {
     Warm,
     Going,
     Done(Cost),
 }
 #[derive(PartialEq, Debug)]
-pub struct Cost {
+struct Cost {
     fps: f32,
     core: f64,
     secs: f32,
@@ -46,7 +58,7 @@ impl std::fmt::Display for Cost {
     }
 }
 impl Meter {
-    pub fn frame(&mut self, now: f32, test: f32, cpu: impl FnOnce() -> f64) -> Lap {
+    fn frame(&mut self, now: f32, test: f32, cpu: impl FnOnce() -> f64) -> Lap {
         if test <= 0. {
             return Lap::Going;
         }
@@ -68,6 +80,70 @@ impl Meter {
         } else {
             Lap::Going
         }
+    }
+}
+fn step_time(since: f32) -> f32 {
+    since.min(0.05)
+}
+fn centred(window: (i32, i32), sheet: (i32, i32)) -> (i32, i32) {
+    ((window.0 - sheet.0) / 2, (window.1 - sheet.1) / 2)
+}
+pub struct Room {
+    pub s: Stage,
+    b: Beast,
+    cw: i32,
+    size: (i32, i32, i32),
+    begin: Instant,
+    pub last: Instant,
+    meter: Meter,
+    test: f32,
+}
+impl Room {
+    pub fn new(g: Gl, test: f32) -> Room {
+        let b = Beast::new(tarantula(), V(0., 0., 0.), -1.1, seed());
+        let begin = Instant::now();
+        Room {
+            s: Stage::new(g, &b, 1),
+            b,
+            cw: 5,
+            size: (0, 0, 0),
+            begin,
+            last: begin,
+            meter: Meter::default(),
+            test,
+        }
+    }
+    pub fn step(
+        &mut self,
+        (w, h): (i32, i32),
+        more: i32,
+        click: impl FnOnce() -> Option<(f32, f32)>,
+    ) -> Option<(i32, i32)> {
+        self.cw = letters(self.cw, more);
+        if too_small(w, h) {
+            sys::rest(100);
+            self.last = Instant::now();
+            return None;
+        }
+        if (w, h, self.cw) != self.size {
+            self.size = (w, h, self.cw);
+            self.s.size(w, h, self.cw, 0.);
+        }
+        let dt = step_time(self.last.elapsed().as_secs_f32());
+        self.last = Instant::now();
+        self.s.step(&mut self.b, dt, click());
+        Some(centred((w, h), self.s.sheet()))
+    }
+    pub fn draw(&mut self, at: (i32, i32), window: Option<(i32, i32)>) {
+        self.s.draw(&self.b, 1, at, window);
+    }
+    pub fn done(&mut self) -> bool {
+        let now = self.begin.elapsed().as_secs_f32();
+        let Lap::Done(cost) = self.meter.frame(now, self.test, sys::cpu) else {
+            return false;
+        };
+        sys::say(&format!("window {}x{}: {cost}", self.size.0, self.size.1));
+        true
     }
 }
 /// is it time to ask whether something lies over the whole screen: a hidden one does not need to know
@@ -127,23 +203,37 @@ fn around_me(raw: &[u8; 256], me: &[bool]) -> [u8; 256] {
     }
     l
 }
+fn poked(gap: Option<f32>) -> bool {
+    gap.is_some_and(|d| d < 1.25)
+}
+fn covers(px: &[u8], (w, h): (i32, i32)) -> [bool; 256] {
+    let mut me = [false; 256];
+    for y in (0..h).step_by(5) {
+        for x in (0..w).step_by(5) {
+            if px[((y * w + x) * 4 + 3) as usize] > 8 {
+                me[((h - 1 - y) * 16 / h * 16 + x * 16 / w) as usize] = true;
+            }
+        }
+    }
+    me
+}
 #[derive(Default)]
 struct Wall {
     want: Option<Place>,
     calm: bool,
-    me: Vec<bool>,
+    me: Option<[bool; 256]>,
     seen: Option<f32>,
 }
 /// how light the screen behind the animal is: squeezed into 16 x 16 points in memory, only the brightness is used and nothing is kept.
 /// In a thread of its own, because the system may take a tenth of a second to answer. The animal sees itself there too, so the points it covers are filled from the light around it.
 fn watch(wall: &std::sync::Mutex<Wall>, tell: bool) {
-    let eye = sys::Eye::new();
+    let mut eye = sys::Eye::new();
     loop {
         let (want, calm, me) = {
             let w = wall.lock().unwrap();
-            (w.want, w.calm, w.me.clone())
+            (w.want, w.calm, w.me)
         };
-        if let (Some(at), 256) = (want, me.len()) {
+        if let (Some(at), Some(me)) = (want, me) {
             if let Some(light) = light(&eye.look(at), &me) {
                 if tell {
                     sys::say(&format!("light behind {light:.2}"));
@@ -195,310 +285,298 @@ pub fn beast(kind: i32, seed: u64) -> Box<dyn Animal> {
         Box::new(b)
     }
 }
+type Minds = [[Option<Box<Mind>>; SELVES.len()]; WHO.len()];
+fn to_keep(minds: &Minds, testing: bool) -> Vec<(usize, usize, String)> {
+    let mut all = vec![];
+    if testing {
+        return all;
+    }
+    for (kind, own_ones) in minds.iter().enumerate() {
+        for (own, m) in own_ones.iter().enumerate() {
+            all.extend(m.as_ref().map(|m| (kind, own, m.text())));
+        }
+    }
+    all
+}
 pub fn desk(test: f32, kind: i32, mode: i32) {
-    unsafe {
-        if test == 0. {
-            recall();
-        } else if let Some(n) = std::env::var("FX").ok().and_then(|x| x.parse().ok()) {
-            NOISE.store(n, Relaxed);
+    if test == 0. {
+        recall();
+    } else if let Some(n) = told("FX") {
+        NOISE.store(n, Relaxed);
+    }
+    if kind >= 0 {
+        KIND.store(kind, Relaxed);
+    }
+    if test > 0. {
+        MODE.store(mode, Relaxed);
+    }
+    if test == 0. && !sys::alone() {
+        return;
+    }
+    sys::humble();
+    let g = sys::card();
+    let tray = sys::Tray::new();
+    let mut tongue = LANG.load(Relaxed);
+    let mut pet = sys::Pet::new();
+    let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default()));
+    let eyes = wall.clone();
+    std::thread::spawn(move || watch(&eyes, test > 0.));
+    let mut zoo: [Option<(Stage, Box<dyn Animal>)>; 5] = [None, None, None, None, None];
+    let (mut now_kind, mut mind, mut soul) = (
+        -1,
+        crate::mode::Mode::default(),
+        crate::mode::Soul::new(seed()),
+    );
+    let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
+    let (mut born, mut fled) = (-1, false);
+    let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0);
+    let mut minds = Minds::default();
+    let mut kept = -25f32;
+    let keeps = |minds: &Minds| {
+        for (kind, own, text) in to_keep(minds, test > 0.) {
+            if let Some(f) = memory(kind, own) {
+                let _ = std::fs::write(f, text);
+            }
         }
-        if kind >= 0 {
-            KIND.store(kind, Relaxed);
+    };
+    let mut part = [0f32; 3];
+    let begin = Instant::now();
+    let (mut last, mut look, mut meter) = (begin, 0f32, Meter::default());
+    while QUIT.load(Relaxed) == 0 {
+        sys::pump();
+        let now = begin.elapsed().as_secs_f32();
+        let want = sys::screen();
+        let l = LANG.load(Relaxed);
+        if l != tongue {
+            tongue = l;
+            tray.tip();
         }
-        if test > 0. {
-            MODE.store(mode, Relaxed);
+        let kind = KIND.load(Relaxed);
+        if kind != now_kind {
+            now_kind = kind;
+            size = 0;
         }
-        if test == 0. && !sys::alone() {
-            return;
+        let (s, b) = zoo[kind as usize].get_or_insert_with(|| {
+            let b = beast(kind, seed());
+            (Stage::new(g.clone(), &*b, 2), b)
+        });
+        let b: &mut dyn Animal = &mut **b;
+        if SIZE.load(Relaxed) != size || want != whole {
+            size = SIZE.load(Relaxed);
+            whole = want;
+            s.size(whole.0, whole.1, if size < 80 { 4 } else { 5 }, size as f32);
+            let (w, h) = s.sheet();
+            pet.canvas(w, h);
         }
-        sys::humble();
-        let g = sys::card();
-        let tray = sys::Tray::new();
-        let mut tongue = LANG.load(Relaxed);
-        let mut pet = sys::Pet::new();
-        let mut bits: *mut u8 = std::ptr::null_mut();
-        let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default()));
-        let eyes = wall.clone();
-        std::thread::spawn(move || watch(&eyes, test > 0.));
-        let mut zoo: [Option<(Stage, Box<dyn Animal>)>; 5] = [None, None, None, None, None];
-        let (mut now_kind, mut mind, mut soul) = (
-            -1,
-            crate::mode::Mode::default(),
-            crate::mode::Soul::new(seed()),
-        );
-        let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
-        let (mut born, mut fled) = (-1, false);
-        let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0);
-        let mut minds: [Option<Box<crate::mind::Mind>>; 35] = std::array::from_fn(|_| None);
-        let mut kept = -25f32;
-        let keeps = |m: &[Option<Box<crate::mind::Mind>>; 35]| {
-            if test == 0. {
-                for (i, m) in m.iter().enumerate() {
-                    if let (Some(m), Some(f)) = (m, memory(i)) {
-                        let _ = std::fs::write(f, m.text());
-                    }
-                }
+        let hidden = HIDE.load(Relaxed) == 1;
+        if asks_again(hidden, now - look) {
+            look = now;
+            full = sys::busy();
+            if shown {
+                pet.lift();
             }
-        };
-        let mut part = [0f32; 3];
-        let begin = Instant::now();
-        let (mut last, mut look, mut meter) = (begin, 0f32, Meter::default());
-        while QUIT.load(Relaxed) == 0 {
-            sys::pump();
-            let now = begin.elapsed().as_secs_f32();
-            let want = sys::screen();
-            let l = LANG.load(Relaxed);
-            if l != tongue {
-                tongue = l;
-                tray.tip();
+        }
+        if away(hidden, full, test > 0.) {
+            wall.lock().unwrap().want = None;
+            if shown {
+                pet.show(false);
+                shown = false;
             }
-            let kind = KIND.load(Relaxed);
-            if kind != now_kind {
-                now_kind = kind;
-                size = 0;
-            }
-            let (s, b) = zoo[kind as usize].get_or_insert_with(|| {
-                let b = beast(kind, seed());
-                (Stage::new(g.clone(), &*b, 2), b)
-            });
-            let b: &mut dyn Animal = &mut **b;
-            if SIZE.load(Relaxed) != size || want != whole {
-                size = SIZE.load(Relaxed);
-                whole = want;
-                s.size(whole.0, whole.1, if size < 80 { 4 } else { 5 }, size as f32);
-                let (w, h) = s.sheet();
-                bits = pet.canvas(w, h);
-            }
-            let hidden = HIDE.load(Relaxed) == 1;
-            if asks_again(hidden, now - look) {
-                look = now;
-                full = sys::busy();
-                if shown {
-                    pet.lift();
-                }
-            }
-            if away(hidden, full, test > 0.) {
-                wall.lock().unwrap().want = None;
-                if shown {
-                    pet.show(false);
-                    shown = false;
-                }
-                sys::rest(250);
-                last = Instant::now();
-                continue;
-            }
-            let (down, since) = sys::pressed();
-            let mut click = None;
-            if (down || since) && !held && CLICK.load(Relaxed) == 1 {
-                let p = sys::mouse();
-                click = Some((p.0 as f32, p.1 as f32));
-            }
-            held = down;
-            let dt = last.elapsed().as_secs_f32().min(0.08);
+            sys::rest(250);
             last = Instant::now();
-            if test > 0.
-                && MODE.load(Relaxed) == 0
-                && (now / 2.5) as i32 != ((now - dt) / 2.5) as i32
-            {
-                click = Some(if (now / 2.5) as i32 % 2 == 0 {
-                    (whole.0 as f32 * 0.25, whole.1 as f32 * 0.6)
-                } else {
-                    (whole.0 as f32 * 0.7, whole.1 as f32 * 0.4)
+            continue;
+        }
+        let (down, since) = sys::pressed();
+        let p = sys::mouse();
+        let at = (p.0 as f32, p.1 as f32);
+        let mut click = None;
+        if (down || since) && !held && CLICK.load(Relaxed) == 1 {
+            click = Some(at);
+        }
+        held = down;
+        let dt = last.elapsed().as_secs_f32().min(0.08);
+        last = Instant::now();
+        if test > 0. && MODE.load(Relaxed) == 0 && (now / 2.5) as i32 != ((now - dt) / 2.5) as i32 {
+            click = Some(if (now / 2.5) as i32 % 2 == 0 {
+                (whole.0 as f32 * 0.25, whole.1 as f32 * 0.6)
+            } else {
+                (whole.0 as f32 * 0.7, whole.1 as f32 * 0.4)
+            });
+        }
+        let click = match MODE.load(Relaxed) {
+            0 => soul.step(
+                kind as usize,
+                MAY.load(Relaxed),
+                BENT.load(Relaxed),
+                b,
+                s,
+                at,
+                whole,
+                click,
+                dt,
+            ),
+            ALIVE => {
+                let (who, own) = (kind as usize, OWN.load(Relaxed) as usize);
+                let m = minds[who][own].get_or_insert_with(|| {
+                    let mut m = Box::new(Mind::new(seed()));
+                    if let (true, Some(t)) = (
+                        test == 0.,
+                        memory(who, own).and_then(|f| std::fs::read_to_string(f).ok()),
+                    ) {
+                        m.read(&t);
+                    }
+                    m
                 });
-            }
-            let p = sys::mouse();
-            let at = (p.0 as f32, p.1 as f32);
-            let click = match MODE.load(Relaxed) {
-                0 => soul.step(
-                    kind as usize,
+                if FORGET.swap(0, Relaxed) == 1 {
+                    **m = Mind::new(seed());
+                    keeps(&minds);
+                }
+                if now - kept > 30. {
+                    kept = now;
+                    keeps(&minds);
+                }
+                let m = minds[who][own].as_mut().unwrap();
+                m.real = JERKS.load(Relaxed) == 1;
+                m.step(
+                    who,
                     MAY.load(Relaxed),
-                    BENT.load(Relaxed),
+                    own as i32,
                     b,
                     s,
                     at,
                     whole,
                     click,
                     dt,
-                ),
-                20 => {
-                    let who = kind as usize * 7 + OWN.load(Relaxed).clamp(0, 6) as usize;
-                    let m = minds[who].get_or_insert_with(|| {
-                        let mut m = Box::new(crate::mind::Mind::new(seed()));
-                        if let (true, Some(t)) = (
-                            test == 0.,
-                            memory(who).and_then(|f| std::fs::read_to_string(f).ok()),
-                        ) {
-                            m.read(&t);
-                        }
-                        m
-                    });
-                    if FORGET.swap(0, Relaxed) == 1 {
-                        **m = crate::mind::Mind::new(seed());
-                        keeps(&minds);
-                    }
-                    if now - kept > 30. {
-                        kept = now;
-                        keeps(&minds);
-                    }
-                    let m = minds[who].as_mut().unwrap();
-                    m.real = JERKS.load(Relaxed) == 1;
-                    m.step(
-                        kind as usize,
-                        MAY.load(Relaxed),
-                        OWN.load(Relaxed),
-                        b,
-                        s,
-                        at,
-                        whole,
-                        click,
-                        dt,
-                    )
-                }
-                m => mind.step(m, b, s, at, whole, click, dt),
-            };
-            s.step(b, dt, click);
-            if test > 0. && MODE.load(Relaxed) > 0 && now as i32 != (now - dt) as i32 {
-                let d = s
-                    .world(at.0, at.1)
-                    .map(|m| (m - s.world_of(b)).flat().len())
-                    .unwrap_or(-1.);
-                sys::say(&format!(
-                    "{:.0}s mouse {},{} distance {d:.1} {}",
-                    now,
-                    p.0,
-                    p.1,
-                    b.mood()
-                ));
+                )
             }
-            {
-                let mut w = wall.lock().unwrap();
-                w.want = watched(BACK.load(Relaxed), s.cell0, s.cw, s.sheet());
-                w.calm = b.calm();
-                if let Some(l) = w.seen.take() {
-                    s.behind(l);
-                }
-            }
-            let flees = match MODE.load(Relaxed) {
-                0 => matches!(soul.drive, 2 | 5 | 9),
-                20 => crate::mind::WANT.load(Relaxed) == 2,
-                _ => false,
-            };
-            let poked = click.map_or(false, |c| {
-                s.world(c.0, c.1)
-                    .map_or(false, |p| (p - s.world_of(b)).flat().len() < 1.25)
-            });
-            b.jerky(JERKS.load(Relaxed) == 1);
-            let fx = NOISE.load(Relaxed);
-            s.noisy = fx & 4 > 0;
-            if born != kind || !shown {
-                born = kind;
-                if fx & 1 > 0 {
-                    s.torn = 1.7;
-                }
-            } else if fx & 2 > 0 && (flees && !fled || poked) {
-                s.torn = s.torn.max(1.);
-            }
-            fled = flees;
-            s.skin = SKIN.load(Relaxed) as usize;
-            s.bright = LIGHT.load(Relaxed) as f32 / 100.;
-            s.clear = CLEAR.load(Relaxed) as f32 / 100.;
-            let (w, h) = s.sheet();
-            // while it sits, only the breath moves: a few pictures a second are enough for that, and the video card may sleep. It thinks and listens as often as before, so it wakes at once
-            let look_ = [
-                s.skin as i32,
-                LIGHT.load(Relaxed),
-                CLEAR.load(Relaxed),
-                BACK.load(Relaxed),
-                size,
-                kind,
-            ];
-            if s.speed > 0.5 {
-                ran = now;
-            }
-            let nap = match MODE.load(Relaxed) {
-                3 => true,
-                20 => crate::mind::WANT.load(Relaxed) == 3,
-                _ => false,
-            };
-            let due = !shown
-                || !b.calm()
-                || look_ != looked
-                || s.torn > 0.
-                || s.changing()
-                || s.noisy && now - ran < 2.
-                || now - painted > if nap { 0.38 } else { 0.21 };
-            if due {
-                painted = now;
-                looked = look_;
-                drawn += 1;
-                let z0 = Instant::now();
-                s.draw(b, BACK.load(Relaxed), (0, 0), None);
-                let z1 = z0.elapsed();
-                let ready = s.earlier(bits);
-                let z2 = z0.elapsed();
-                {
-                    let px = std::slice::from_raw_parts(bits, (w * h * 4) as usize);
-                    let mut me = vec![false; 256];
-                    for y in (0..h).step_by(5) {
-                        for x in (0..w).step_by(5) {
-                            if px[((y * w + x) * 4 + 3) as usize] > 8 {
-                                me[((h - 1 - y) * 16 / h * 16 + x * 16 / w) as usize] = true;
-                            }
-                        }
-                    }
-                    wall.lock().unwrap().me = me;
-                }
-                if let Some(at) = ready {
-                    pet.put((at.0 * s.cw, at.1 * s.cw * 2), (w, h));
-                    if !shown {
-                        pet.show(true);
-                        shown = true;
-                    }
-                }
-                if test > 0. {
-                    let z3 = z0.elapsed();
-                    for (a, t) in part.iter_mut().zip([z1, z2 - z1, z3 - z2]) {
-                        *a += t.as_secs_f32() * 1000.;
-                    }
-                }
-            }
-            match meter.frame(now, test, sys::cpu) {
-                Lap::Going => {}
-                Lap::Warm => {
-                    drawn = 0;
-                    part = [0.; 3];
-                }
-                Lap::Done(cost) => {
-                    sys::say(&format!(
-                        "draw, read, put on the screen, ms: {:.1?}",
-                        part.map(|x| x / (drawn as f32).max(1.))
-                    ));
-                    sys::say(&format!(
-                        "desk {}x{}: {:.0} fps, drawn {:.0}, {:.1}% of a core, visible {}",
-                        w,
-                        h,
-                        cost.fps,
-                        drawn as f32 / cost.secs,
-                        cost.core,
-                        pet.visible()
-                    ));
-                    break;
-                }
-            }
-            let rest = (if b.calm() && !s.changing() && s.torn <= 0. {
-                85.
-            } else if s.speed > 3.5 {
-                15.
-            } else {
-                29.
-            }) - last.elapsed().as_secs_f32() * 1000.;
-            if rest > 0. {
-                sys::rest(rest as u32);
+            m => mind.step(m, b, s, at, whole, click, dt),
+        };
+        s.step(b, dt, click);
+        if test > 0. && MODE.load(Relaxed) > 0 && now as i32 != (now - dt) as i32 {
+            let d = s.gap(b, at).unwrap_or(-1.);
+            sys::say(&format!(
+                "{:.0}s mouse {},{} distance {d:.1} {}",
+                now,
+                p.0,
+                p.1,
+                b.mood()
+            ));
+        }
+        {
+            let mut w = wall.lock().unwrap();
+            w.want = watched(BACK.load(Relaxed), s.cell0, s.cw, s.sheet());
+            w.calm = b.calm();
+            if let Some(l) = w.seen.take() {
+                s.behind(l);
             }
         }
-        keeps(&minds);
-        tray.gone();
+        let flees = match MODE.load(Relaxed) {
+            0 => matches!(soul.drive, 2 | 5 | 9),
+            ALIVE => crate::mind::WANT.load(Relaxed) == 2,
+            _ => false,
+        };
+        let poked = poked(click.and_then(|c| s.gap(b, c)));
+        b.jerky(JERKS.load(Relaxed) == 1);
+        let fx = NOISE.load(Relaxed);
+        s.noisy = fx & 4 > 0;
+        if born != kind || !shown {
+            born = kind;
+            if fx & 1 > 0 {
+                s.torn = 1.7;
+            }
+        } else if fx & 2 > 0 && (flees && !fled || poked) {
+            s.torn = s.torn.max(1.);
+        }
+        fled = flees;
+        s.skin = SKIN.load(Relaxed) as usize;
+        s.bright = LIGHT.load(Relaxed) as f32 / 100.;
+        s.clear = CLEAR.load(Relaxed) as f32 / 100.;
+        let (w, h) = s.sheet();
+        // while it sits, only the breath moves: a few pictures a second are enough for that, and the video card may sleep. It thinks and listens as often as before, so it wakes at once
+        let look_ = [
+            s.skin as i32,
+            LIGHT.load(Relaxed),
+            CLEAR.load(Relaxed),
+            BACK.load(Relaxed),
+            size,
+            kind,
+        ];
+        if s.speed > 0.5 {
+            ran = now;
+        }
+        let nap = match MODE.load(Relaxed) {
+            3 => true,
+            ALIVE => crate::mind::WANT.load(Relaxed) == 3,
+            _ => false,
+        };
+        let due = !shown
+            || !b.calm()
+            || look_ != looked
+            || s.torn > 0.
+            || s.changing()
+            || s.noisy && now - ran < 2.
+            || now - painted > if nap { 0.38 } else { 0.21 };
+        if due {
+            painted = now;
+            looked = look_;
+            drawn += 1;
+            let z0 = Instant::now();
+            s.draw(b, BACK.load(Relaxed), (0, 0), None);
+            let z1 = z0.elapsed();
+            let ready = s.earlier(pet.px());
+            let z2 = z0.elapsed();
+            let me = covers(pet.px(), (w, h));
+            wall.lock().unwrap().me = Some(me);
+            if let Some(at) = ready {
+                pet.put((at.0 * s.cw, at.1 * s.cw * 2), (w, h), whole);
+                if !shown {
+                    pet.show(true);
+                    shown = true;
+                }
+            }
+            if test > 0. {
+                let z3 = z0.elapsed();
+                for (a, t) in part.iter_mut().zip([z1, z2 - z1, z3 - z2]) {
+                    *a += t.as_secs_f32() * 1000.;
+                }
+            }
+        }
+        match meter.frame(now, test, sys::cpu) {
+            Lap::Going => {}
+            Lap::Warm => {
+                drawn = 0;
+                part = [0.; 3];
+            }
+            Lap::Done(cost) => {
+                sys::say(&format!(
+                    "draw, read, put on the screen, ms: {:.1?}",
+                    part.map(|x| x / (drawn as f32).max(1.))
+                ));
+                sys::say(&format!(
+                    "desk {}x{}: {:.0} fps, drawn {:.0}, {:.1}% of a core, visible {}",
+                    w,
+                    h,
+                    cost.fps,
+                    drawn as f32 / cost.secs,
+                    cost.core,
+                    pet.visible()
+                ));
+                break;
+            }
+        }
+        let rest = (if b.calm() && !s.changing() && s.torn <= 0. {
+            85.
+        } else if s.speed > 3.5 {
+            15.
+        } else {
+            29.
+        }) - last.elapsed().as_secs_f32() * 1000.;
+        if rest > 0. {
+            sys::rest(rest as u32);
+        }
     }
+    keeps(&minds);
+    tray.gone();
 }
 #[cfg(test)]
 mod tests {
@@ -524,6 +602,49 @@ mod tests {
             }
         }
         assert!((light(&raw, &me).unwrap() - 200. / 255.).abs() < 0.01);
+    }
+    #[test]
+    fn what_the_animal_covers() {
+        let size = (160, 320);
+        for (x, y, alpha, point) in [
+            (0, 0, 255, Some(240)),
+            (155, 315, 255, Some(15)),
+            (80, 315, 9, Some(8)),
+            (80, 315, 8, None),
+        ] {
+            let mut px = vec![0u8; 160 * 320 * 4];
+            px[(y * 160 + x) * 4 + 3] = alpha;
+            let me = covers(&px, size);
+            assert_eq!(me.iter().position(|p| *p), point, "{x} {y} {alpha}");
+            assert_eq!(me.iter().filter(|p| **p).count(), point.iter().count());
+        }
+    }
+    #[test]
+    fn a_poke_is_a_click_beside_it() {
+        for (gap, is) in [
+            (None, false),
+            (Some(0.), true),
+            (Some(1.24), true),
+            (Some(1.25), false),
+        ] {
+            assert_eq!(poked(gap), is, "{gap:?}");
+        }
+    }
+    #[test]
+    fn a_test_leaves_no_memories() {
+        let mut minds = Minds::default();
+        assert_eq!(to_keep(&minds, false), []);
+        let m = Box::new(Mind::new(1));
+        let text = m.text();
+        minds[3][5] = Some(m);
+        assert_eq!(to_keep(&minds, false), [(3, 5, text)]);
+        assert_eq!(to_keep(&minds, true), []);
+    }
+    #[test]
+    fn the_picture_of_the_window() {
+        assert_eq!(centred((1000, 700), (990, 690)), (5, 5));
+        assert_eq!(centred((1000, 700), (1000, 701)), (0, 0));
+        assert_eq!((step_time(0.016), step_time(3.)), (0.016, 0.05));
     }
     #[test]
     fn letters_have_a_smallest_and_a_biggest_size() {

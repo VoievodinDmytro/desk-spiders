@@ -1,48 +1,10 @@
 // The part of OpenGL that is used here, taken straight from the driver.
 #![allow(non_snake_case)]
-use std::ffi::{c_char, c_void, CString};
-#[cfg(windows)]
-mod driver {
-    use std::ffi::{c_char, c_void, CStr};
-    #[link(name = "opengl32")]
-    extern "system" {
-        fn wglGetProcAddress(n: *const c_char) -> *const c_void;
-    }
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn LoadLibraryA(n: *const c_char) -> *mut c_void;
-        fn GetProcAddress(m: *mut c_void, n: *const c_char) -> *const c_void;
-    }
-    pub unsafe fn find(c: &CStr) -> *const c_void {
-        let p = wglGetProcAddress(c.as_ptr());
-        if (p as isize) < 4 && (p as isize) > -2 {
-            GetProcAddress(LoadLibraryA(c"opengl32.dll".as_ptr()), c.as_ptr())
-        } else {
-            p
-        }
-    }
-}
-#[cfg(target_os = "macos")]
-mod driver {
-    use std::ffi::{c_char, c_int, c_void, CStr};
-    extern "C" {
-        fn dlopen(n: *const c_char, how: c_int) -> *mut c_void;
-        fn dlsym(m: *mut c_void, n: *const c_char) -> *const c_void;
-    }
-    pub unsafe fn find(c: &CStr) -> *const c_void {
-        dlsym(
-            dlopen(
-                c"/System/Library/Frameworks/OpenGL.framework/OpenGL".as_ptr(),
-                1,
-            ),
-            c.as_ptr(),
-        )
-    }
-}
+use std::ffi::{c_char, c_void, CStr, CString};
 macro_rules! gl { ($($n:ident($($a:ty),*) $(-> $r:ty)?;)*) => {
     #[derive(Clone)]
     pub struct Gl { $(pub $n: unsafe extern "system" fn($($a),*) $(-> $r)?,)* }
-    impl Gl { pub fn load() -> Gl { unsafe { let get = |n: &str| { let p = driver::find(&CString::new(n).unwrap()); if p.is_null() { panic!("OpenGL has no {n}"); } p };
+    impl Gl { pub fn load(find: impl Fn(&CStr) -> *const c_void) -> Gl { unsafe { let get = |n: &str| { let p = find(&CString::new(n).unwrap()); if p.is_null() { panic!("OpenGL has no {n}"); } p };
         Gl { $($n: std::mem::transmute(get(concat!("gl", stringify!($n)))),)* } } } } } }
 type U = u32;
 type I = i32;

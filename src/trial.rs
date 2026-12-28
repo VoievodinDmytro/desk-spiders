@@ -1,5 +1,7 @@
 use crate::{
-    desk::{beast, WHO},
+    beast::Animal,
+    desk::{beast, told, WHO},
+    gl::Gl,
     keep::*,
     lang::{LANG, LANGS},
     math::*,
@@ -7,6 +9,22 @@ use crate::{
     sys,
 };
 use std::{sync::atomic::Ordering::Relaxed, time::Instant};
+const WHOLE: (i32, i32) = (1920, 1080);
+fn scene(g: &Gl, kind: i32, seed: u64) -> (Box<dyn Animal>, Stage) {
+    let b = beast(kind, seed);
+    let mut s = Stage::new(g.clone(), &*b, 2);
+    s.size(WHOLE.0, WHOLE.1, 4, 62.);
+    (b, s)
+}
+fn has(name: &str) -> bool {
+    std::env::var(name).is_ok()
+}
+fn shares(times: &[f32], names: &[&str], whole: f32) -> String {
+    let all = times.iter().zip(names).filter(|x| *x.0 > 0.);
+    all.map(|(t, n)| format!("{n} {:.0}%", t / whole))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 /// a picture into a file, no window: over the desktop it lies on a half light, half dark wall
 pub fn shot(
     file: &str,
@@ -20,35 +38,22 @@ pub fn shot(
         BACK.store(b, Relaxed);
     }
     let g = sys::card();
-    let (w, h) = (1920, 1080);
+    let (w, h) = WHOLE;
     let mut b = beast(kind, 77);
     let mut s = Stage::new(g, &*b, if over { 2 } else { 1 });
-    s.skin = std::env::var("SKIN")
-        .ok()
-        .and_then(|x| x.parse().ok())
-        .unwrap_or(0);
-    if !over {
-        b.rush(0.);
-    }
+    s.skin = told("SKIN").unwrap_or(0);
     if over {
         s.size(w, h, 4, 62.);
     } else {
+        b.rush(0.);
         s.size(w, h, 5, 0.);
     }
-    b.jerky(std::env::var("JERKS").is_ok());
-    b.dance(std::env::var("DANCE").is_ok());
-    b.meme(
-        std::env::var("MEME")
-            .ok()
-            .and_then(|x| x.parse().ok())
-            .unwrap_or(0),
-    );
-    b.sleep(std::env::var("SLEEP").is_ok());
+    b.jerky(has("JERKS"));
+    b.dance(has("DANCE"));
+    b.meme(told("MEME").unwrap_or(0));
+    b.sleep(has("SLEEP"));
     let n = (secs * 60.) as i32;
-    let torn: f32 = std::env::var("TORN")
-        .ok()
-        .and_then(|x| x.parse().ok())
-        .unwrap_or(0.);
+    let torn = told("TORN").unwrap_or(0.);
     for i in 0..=n {
         let c = clicks
             .iter()
@@ -64,8 +69,7 @@ pub fn shot(
         }
     }
     let (a, t) = s.sheet();
-    let mut p = vec![0u8; (a * t * 4) as usize];
-    s.pixels(p.as_mut_ptr());
+    let mut p = s.pixels();
     if over {
         for y in 0..t {
             for x in 0..a {
@@ -99,12 +103,10 @@ pub fn shot(
 pub fn film(kind: i32, secs: f32, skin: usize, seed: u64, events: &[String]) {
     use std::io::Write;
     let g = sys::card();
-    let (w, h) = (1920, 1080);
-    let mut b = beast(kind, seed);
-    let mut s = Stage::new(g, &*b, 2);
+    let (w, h) = WHOLE;
+    let (mut b, mut s) = scene(&g, kind, seed);
     s.skin = skin;
-    b.jerky(std::env::var("JERKS").is_ok());
-    s.size(w, h, 4, 62.);
+    b.jerky(has("JERKS"));
     s.behind(0.1);
     let mut e: Vec<(i32, u8, Vec<f32>)> = events
         .iter()
@@ -136,12 +138,10 @@ pub fn film(kind: i32, secs: f32, skin: usize, seed: u64, events: &[String]) {
         if i % 2 == 1 {
             s.draw(&*b, 4, (0, 0), None);
             let (a, t) = s.sheet();
-            let mut p = vec![0u8; (a * t * 4) as usize];
-            s.pixels(p.as_mut_ptr());
             for v in [s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2, a, t] {
                 out.write_all(&v.to_le_bytes()).unwrap();
             }
-            if out.write_all(&p).is_err() {
+            if out.write_all(&s.pixels()).is_err() {
                 return;
             }
         }
@@ -151,9 +151,7 @@ pub fn film(kind: i32, secs: f32, skin: usize, seed: u64, events: &[String]) {
 /// from a dark wall to a light one at 30 frames a second: how much of the body shows, and the biggest step between two frames
 pub fn fade() {
     let g = sys::card();
-    let mut b = beast(0, 5);
-    let mut s = Stage::new(g, &*b, 2);
-    s.size(1920, 1080, 4, 62.);
+    let (mut b, mut s) = scene(&g, 0, 5);
     s.behind(0.1);
     let (mut was, mut most) = (0f32, 0f32);
     let mut line = String::new();
@@ -173,18 +171,10 @@ pub fn fade() {
 /// every mode with an invented mouse: it moves for 6 seconds, stands for 10; the distance to it and what the animal does
 pub fn trial() {
     let g = sys::card();
-    let whole = (1920, 1080);
     for still in [false, true] {
-        for kind in if still {
-            [0, 1, 3].iter()
-        } else {
-            [0, 1, 2, 3].iter()
-        } {
-            let kind = *kind;
+        for &kind in if still { &[0, 1, 3][..] } else { &[0, 1, 2, 3] } {
             for mode in 0..if kind == 3 { 1 } else { 4 } {
-                let mut b = beast(kind, 5);
-                let mut s = Stage::new(g.clone(), &*b, 2);
-                s.size(whole.0, whole.1, 4, 62.);
+                let (mut b, mut s) = scene(&g, kind, 5);
                 let mut m = crate::mode::Mode::default();
                 let mut line = String::new();
                 for i in 0..32 * 16 {
@@ -196,15 +186,13 @@ pub fn trial() {
                         &mut *b,
                         &mut s,
                         mouse,
-                        whole,
+                        WHOLE,
                         None,
                         1. / 32.,
                     );
                     s.step(&mut *b, 1. / 32., c);
                     if i % 64 == 63 {
-                        let d = (s.world(mouse.0, mouse.1).unwrap() - s.world_of(&*b))
-                            .flat()
-                            .len();
+                        let d = s.gap(&*b, mouse).unwrap();
                         line += &format!(" {:.1}{}", d, b.mood().chars().next().unwrap());
                     }
                 }
@@ -222,11 +210,8 @@ pub fn trial() {
 /// the mouse jumps in front of the shy ones every 2 seconds: how long and how far they still go at it
 pub fn scare() {
     let g = sys::card();
-    let whole = (1920, 1080);
     for kind in 0..2 {
-        let mut b = beast(kind, 5);
-        let mut s = Stage::new(g.clone(), &*b, 2);
-        s.size(whole.0, whole.1, 4, 62.);
+        let (mut b, mut s) = scene(&g, kind, 5);
         let mut m = crate::mode::Mode::default();
         let mut mouse = (700f32, 500f32);
         let (mut bad, mut nearest, mut most, mut at, mut line) =
@@ -255,7 +240,7 @@ pub fn scare() {
                 line += &format!(" {:.1}", at);
                 at = 0.;
             }
-            let c = m.step(2, &mut *b, &mut s, mouse, whole, None, 1. / 32.);
+            let c = m.step(2, &mut *b, &mut s, mouse, WHOLE, None, 1. / 32.);
             if let Some(c) = c {
                 goals += &format!(" {:.0},{:.0}", c.0 / 19.2, c.1 / 10.8);
             }
@@ -277,14 +262,11 @@ pub fn scare() {
 /// a click with every temper: how near to it the animal comes, and what it does 8 seconds later with the mouse still there
 pub fn call() {
     let g = sys::card();
-    let whole = (1920, 1080);
     for kind in [0, 1, 3, 4] {
         let mut line = String::new();
         for mode in 0..18 {
-            let mut b = beast(kind, 5);
-            let mut s = Stage::new(g.clone(), &*b, 2);
-            s.size(whole.0, whole.1, 4, 62.);
-            b.jerky(std::env::var("JERKS").is_ok());
+            let (mut b, mut s) = scene(&g, kind, 5);
+            b.jerky(has("JERKS"));
             let mut m = crate::mode::Mode::default();
             let q = (560f32, 700f32);
             let mut best = 99f32;
@@ -295,12 +277,12 @@ pub fn call() {
                     &mut *b,
                     &mut s,
                     q,
-                    whole,
+                    WHOLE,
                     if i == 32 { Some(q) } else { None },
                     1. / 32.,
                 );
                 s.step(&mut *b, 1. / 32., c);
-                last = (s.world(q.0, q.1).unwrap() - s.world_of(&*b)).flat().len();
+                last = s.gap(&*b, q).unwrap();
                 best = best.min(last);
             }
             line += &format!(" | {mode}: {best:.1} {last:.1} {}", b.mood());
@@ -314,10 +296,8 @@ pub fn pace() {
     let g = sys::card();
     for kind in [0, 1, 3, 4] {
         for real in [false, true] {
-            let mut b = beast(kind, 5);
+            let (mut b, mut s) = scene(&g, kind, 5);
             b.jerky(real);
-            let mut s = Stage::new(g.clone(), &*b, 2);
-            s.size(1920, 1080, 4, 62.);
             let dt = 1. / 60.;
             let (mut top, mut stood, mut slid, mut n, mut ups, mut got) =
                 (0f32, 0, 0f32, 0, 0, vec![]);
@@ -377,8 +357,7 @@ pub fn pace() {
 /// two lives of forty minutes with a memory: a gentle person calls it and moves slowly, a rough one swings the mouse at it and pokes; then what a step of the brain costs
 pub fn brains() {
     let g = sys::card();
-    let whole = (1920, 1080);
-    let who: Vec<(usize, i32)> = if std::env::var("OWN").is_ok() {
+    let who: Vec<(usize, i32)> = if has("OWN") {
         (1..7)
             .map(|o| (0, o))
             .chain([(1, 1), (3, 3), (3, 5)])
@@ -388,12 +367,10 @@ pub fn brains() {
     };
     for (kind, own) in who {
         for rough in [false, true] {
-            let mut b = beast(kind as i32, 5);
-            let mut s = Stage::new(g.clone(), &*b, 2);
-            s.size(whole.0, whole.1, 4, 62.);
+            let (mut b, mut s) = scene(&g, kind as i32, 5);
             s.behind(0.1);
             let mut m = crate::mind::Mind::new(99);
-            m.real = std::env::var("JERKS").is_ok();
+            m.real = has("JERKS");
             b.jerky(m.real);
             let mut d = Dice(4242);
             let (mut q, mut to, mut wait) = ((900f32, 500f32), (900f32, 500f32), 0f32);
@@ -435,20 +412,18 @@ pub fn brains() {
                 }
                 let k = if rough { 0.30 } else { 0.05 };
                 q = (q.0 + (to.0 - q.0) * k, q.1 + (to.1 - q.1) * k);
-                let c = m.step(kind, 15, own, &mut *b, &mut s, q, whole, c, dt);
+                let c = m.step(kind, 15, own, &mut *b, &mut s, q, WHOLE, c, dt);
                 s.step(&mut *b, dt, c);
                 sum[m.want] += dt;
                 if i > 25 * 1800 && !away {
-                    near += s
-                        .world(q.0, q.1)
-                        .map_or(0., |p| (p - s.world_of(&*b)).flat().len());
+                    near += s.gap(&*b, q).unwrap_or(0.);
                     n += 1.;
                 }
                 if i % (25 * 400) == 9999 {
                     line += &format!(" {:.0}%", m.trust * 100.);
                 }
             }
-            println!("{} {} / {}: trust{line}; used to a fright {:.0}%, frightening places {}, home {:?}, to the mouse at the end {:.1}; {}", WHO[kind], crate::mind::SELVES[own as usize], if rough { "rough" } else { "gentle" }, m.used * 100., m.fear.iter().filter(|x| **x > 0.3).count(), m.home().map(|h| (h % 16, h / 16)), near / n, (0..9).filter(|i| sum[*i] > 0.).map(|i| format!("{} {:.0}%", crate::mind::WANTS[i], sum[i] / 24.)).collect::<Vec<_>>().join(", "));
+            println!("{} {} / {}: trust{line}; used to a fright {:.0}%, frightening places {}, home {:?}, to the mouse at the end {:.1}; {}", WHO[kind], crate::mind::SELVES[own as usize], if rough { "rough" } else { "gentle" }, m.used * 100., m.fear.iter().filter(|x| **x > 0.3).count(), m.home().map(|h| (h % 16, h / 16)), near / n, shares(&sum, &crate::mind::WANTS, 24.));
             let mut x = crate::mind::Mind::new(1);
             x.read(&m.text());
             assert!(
@@ -457,9 +432,7 @@ pub fn brains() {
             );
         }
     }
-    let mut b = beast(0, 5);
-    let mut s = Stage::new(g.clone(), &*b, 2);
-    s.size(whole.0, whole.1, 4, 62.);
+    let (mut b, mut s) = scene(&g, 0, 5);
     let (mut a, mut z) = (crate::mind::Mind::new(3), crate::mode::Soul::new(3));
     let n = 300000;
     let t = Instant::now();
@@ -471,7 +444,7 @@ pub fn brains() {
             &mut *b,
             &mut s,
             (900. + (i % 700) as f32, 500.),
-            whole,
+            WHOLE,
             None,
             0.03,
         );
@@ -486,7 +459,7 @@ pub fn brains() {
             &mut *b,
             &mut s,
             (900. + (i % 700) as f32, 500.),
-            whole,
+            WHOLE,
             None,
             0.03,
         );
@@ -501,7 +474,6 @@ pub fn brains() {
 /// twelve minutes of a life in a second: somebody works with the mouse, goes away after seven minutes; how much time went on what
 pub fn life() {
     let g = sys::card();
-    let whole = (1920, 1080);
     let word = [
         "",
         "stalks",
@@ -520,9 +492,7 @@ pub fn life() {
         } else {
             vec![(0, 15)]
         } {
-            let mut b = beast(kind as i32, 5);
-            let mut s = Stage::new(g.clone(), &*b, 2);
-            s.size(whole.0, whole.1, 4, 62.);
+            let (mut b, mut s) = scene(&g, kind as i32, 5);
             let mut m = crate::mode::Soul::new(99 + kind as u64);
             let mut d = Dice(4242);
             let (mut q, mut to, mut wait) = ((900f32, 500f32), (900f32, 500f32), 0f32);
@@ -544,7 +514,7 @@ pub fn life() {
                     }
                     q = (q.0 + (to.0 - q.0) * 0.22, q.1 + (to.1 - q.1) * 0.22);
                 }
-                let c = m.step(kind, may, bent, &mut *b, &mut s, q, whole, c, dt);
+                let c = m.step(kind, may, bent, &mut *b, &mut s, q, WHOLE, c, dt);
                 s.step(&mut *b, dt, c);
                 sum[m.drive as usize] += dt;
                 if m.drive != old {
@@ -558,11 +528,7 @@ pub fn life() {
                 "{} temper {bent} may {may}: clicks {clicks}, came {}; {}\n  {line}",
                 WHO[kind],
                 m.came,
-                (1..10)
-                    .filter(|i| sum[*i] > 0.)
-                    .map(|i| format!("{} {:.0}%", word[i], sum[i] / 7.2))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                shares(&sum[1..], &word[1..], 7.2)
             );
         }
     }
@@ -573,22 +539,22 @@ pub fn sad() {
     for (l, _) in LANGS {
         LANG.store(l, Relaxed);
         println!("-- {l}: {}", crate::mind::status());
-        for (kind, own, t, m) in [
-            (0, 0, 80, 600),
-            (1, 0, 80, 0),
-            (0, 0, 30, 0),
-            (1, 0, 30, 0),
-            (0, 0, 0, 0),
-            (0, 0, -60, 0),
-            (1, 0, -60, 0),
-            (0, 1, -40, 0),
-            (1, 1, -40, 0),
+        for (she, evil, t, m) in [
+            (false, false, 80, 600),
+            (true, false, 80, 0),
+            (false, false, 30, 0),
+            (true, false, 30, 0),
+            (false, false, 0, 0),
+            (false, false, -60, 0),
+            (true, false, -60, 0),
+            (false, true, -40, 0),
+            (true, true, -40, 0),
         ] {
             crate::mind::TRUST.store(t, Relaxed);
             crate::mind::AGE.store(m, Relaxed);
             println!(
                 "[{t}] {}\n",
-                crate::mind::farewell(kind == 1, own == 1).replace('\n', " / ")
+                crate::mind::farewell(she, evil).replace('\n', " / ")
             );
         }
     }

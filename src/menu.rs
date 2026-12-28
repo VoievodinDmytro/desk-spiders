@@ -16,11 +16,6 @@ pub enum Item {
     Line,
 }
 use Item::*;
-pub const SYSTEM: &str = if cfg!(target_os = "macos") {
-    "As in macOS"
-} else {
-    "As in Windows"
-};
 /// ids from FIRST on are settings; below are orders, after which the menu closes
 const FIRST: u32 = 10;
 pub fn is_setting(id: u32) -> bool {
@@ -31,7 +26,7 @@ fn row(first: u32, names: &[&'static str]) -> Vec<Item> {
 }
 pub fn tree() -> Vec<Item> {
     let mut how = vec![Set(39, "Alive: gets used to you")];
-    if MODE.load(Relaxed) == 20 {
+    if MODE.load(Relaxed) == ALIVE {
         how.extend([
             Said(status()),
             Order(4, "Forget everything and begin a new life", false),
@@ -100,7 +95,7 @@ pub fn tree() -> Vec<Item> {
         ),
         More(
             "Language",
-            [(0, SYSTEM)]
+            [(0, crate::sys::SYSTEM)]
                 .into_iter()
                 .chain(LANGS)
                 .map(|(l, s)| Set(id_of(l), s))
@@ -111,18 +106,36 @@ pub fn tree() -> Vec<Item> {
         Order(3, "Quit", false),
     ]
 }
-pub fn order(id: i32, sure: impl FnOnce() -> bool) {
+#[derive(PartialEq, Debug)]
+enum Choice {
+    Setting(u32),
+    Forget,
+    Hide,
+    Quit,
+    Nothing,
+}
+fn chosen(id: u32) -> Choice {
     match id {
-        4 => {
+        2 => Choice::Hide,
+        3 => Choice::Quit,
+        4 => Choice::Forget,
+        id if is_setting(id) => Choice::Setting(id),
+        _ => Choice::Nothing,
+    }
+}
+pub fn choose(id: u32, sure: impl FnOnce() -> bool) {
+    match chosen(id) {
+        Choice::Setting(id) => act(id),
+        Choice::Forget => {
             if sure() {
                 FORGET.store(1, Relaxed);
             }
         }
-        2 => {
+        Choice::Hide => {
             HIDE.fetch_xor(1, Relaxed);
         }
-        3 => QUIT.store(1, Relaxed),
-        _ => {}
+        Choice::Quit => QUIT.store(1, Relaxed),
+        Choice::Nothing => {}
     }
 }
 pub fn doubt() -> &'static str {
@@ -208,10 +221,25 @@ mod tests {
     #[test]
     fn it_forgets_only_when_you_are_sure() {
         FORGET.store(0, Relaxed);
-        order(4, || false);
+        choose(4, || false);
         assert_eq!(FORGET.load(Relaxed), 0);
-        order(4, || true);
+        choose(4, || true);
         assert_eq!(FORGET.swap(0, Relaxed), 1);
+    }
+    #[test]
+    fn what_a_number_means() {
+        for (id, choice) in [
+            (0, Choice::Nothing),
+            (1, Choice::Nothing),
+            (2, Choice::Hide),
+            (3, Choice::Quit),
+            (4, Choice::Forget),
+            (9, Choice::Nothing),
+            (10, Choice::Setting(10)),
+            (133, Choice::Setting(133)),
+        ] {
+            assert_eq!(chosen(id), choice, "{id}");
+        }
     }
     #[test]
     fn it_is_not_asked_twice_at_once() {

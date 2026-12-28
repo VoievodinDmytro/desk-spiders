@@ -120,11 +120,10 @@ unsafe extern "system" fn seen(code: i32, w: usize, l: isize) -> isize {
     }
     CallNextHookEx(null_mut(), code, w, l)
 }
-/// shows the menu at the mouse; settings are done inside, the answer is an order or 0
-pub unsafe fn show(h: H, menu: H) -> i32 {
+/// shows the menu at the mouse; settings are done inside, the answer is an order or 0; by the keyboard a setting comes out here
+pub unsafe fn show(h: H, menu: H) -> u32 {
     ROOT.store(menu as isize, Relaxed);
     DO_WINDOW.store(h as isize, Relaxed);
-    ticks(menu);
     let hook = SetWindowsHookExW(-1, seen, null_mut(), GetCurrentThreadId());
     let mut p = P::default();
     GetCursorPos(&mut p);
@@ -132,12 +131,7 @@ pub unsafe fn show(h: H, menu: H) -> i32 {
     let c = TrackPopupMenu(menu, 0x182, p.x, p.y, 0, h, null());
     UnhookWindowsHookEx(hook);
     DestroyMenu(menu);
-    if is_setting(c as u32) {
-        act(c as u32);
-        0
-    } else {
-        c
-    } // by the keyboard a setting comes out here
+    c as u32
 }
 pub unsafe fn listen() {
     let mut m: M = std::mem::zeroed();

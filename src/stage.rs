@@ -27,8 +27,8 @@ pub struct Stage {
     turn: usize,
     old: (i32, i32),
     pub cw: i32,
-    pub cols: i32,
-    pub rows: i32,
+    cols: i32,
+    rows: i32,
     pub unit: f32,
     full: (f32, f32),
     pub cell0: (i32, i32),
@@ -581,7 +581,7 @@ impl Stage {
         }
     }
     /// the picture of the frame before this one and its place in cells: nobody waits for the video card
-    pub fn earlier(&mut self, to: *mut u8) -> Option<(i32, i32)> {
+    pub fn earlier(&mut self, to: &mut [u8]) -> Option<(i32, i32)> {
         unsafe {
             let g = &self.g;
             let (w, h) = self.sheet();
@@ -594,7 +594,7 @@ impl Stage {
                 (g.BindBuffer)(0x88EB, self.post[self.odd]);
                 let p = (g.MapBuffer)(0x88EB, 0x88B8);
                 if !p.is_null() {
-                    std::ptr::copy_nonoverlapping(p, to, (w * h * 4) as usize);
+                    to.copy_from_slice(std::slice::from_raw_parts(p, (w * h * 4) as usize));
                 }
                 (g.UnmapBuffer)(0x88EB);
             }
@@ -631,6 +631,10 @@ impl Stage {
             p
         }
     }
+    pub fn gap(&self, b: &dyn Animal, at: (f32, f32)) -> Option<f32> {
+        self.world(at.0, at.1)
+            .map(|p| (p - self.world_of(b)).flat().len())
+    }
     /// how light it is behind the animal, 0..1: the body comes out as much as it is light there, with no threshold to jump over
     pub fn behind(&mut self, light: f32) {
         self.lit = smooth(((light - 0.08) / 0.24).clamp(0., 1.));
@@ -640,12 +644,14 @@ impl Stage {
         }
     }
     /// the last picture, blue first, from the lower row up, as Windows likes it
-    pub fn pixels(&self, to: *mut u8) {
+    pub fn pixels(&self) -> Vec<u8> {
+        let g = &self.g;
+        let (w, h) = self.sheet();
+        let mut to = vec![0; (w * h * 4) as usize];
         unsafe {
-            let g = &self.g;
-            let (w, h) = self.sheet();
             (g.BindFramebuffer)(0x8D40, self.picture.0);
-            (g.ReadPixels)(0, 0, w, h, 0x80E1, 0x1401, to as _);
+            (g.ReadPixels)(0, 0, w, h, 0x80E1, 0x1401, to.as_mut_ptr() as _);
         }
+        to
     }
 }

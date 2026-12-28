@@ -1,15 +1,11 @@
 use crate::{
-    beast::*,
-    desk::{glow, letters, seed, too_small, wants_notice, Lap, Meter, Place},
+    desk::{glow, wants_notice, Place, Room},
     gl::Gl,
     keep::*,
-    lang::{pick, tr},
-    math::*,
-    menu::{badge, is_setting, order, sure, tree, Item},
-    stage::Stage,
+    lang::{by_tag, pick, tr},
+    menu::{self, badge, is_setting, sure, tree, Item},
 };
 use std::{
-    cell::RefCell,
     ffi::{c_char, c_void, CStr, CString},
     ptr::{addr_of, null, null_mut},
     time::{Duration, Instant},
@@ -23,6 +19,7 @@ use std::{
         Arc, Mutex, OnceLock,
     },
 };
+pub const SYSTEM: &str = "As in macOS";
 type Id = *mut c_void;
 type Sel = *const c_void;
 #[repr(C)]
@@ -152,6 +149,7 @@ extern "C" {
     fn clock() -> usize;
     fn pthread_set_qos_class_self_np(class: u32, less: i32) -> i32;
     fn dlopen(n: *const c_char, how: i32) -> Id;
+    fn dlsym(m: Id, n: *const c_char) -> *const c_void;
 }
 
 fn class(n: &CStr) -> Id {
@@ -297,8 +295,7 @@ fn begin(policy: isize, life: impl FnOnce() + Send + 'static) {
     }
 }
 pub fn alone() -> bool {
-    let Some(f) = file().and_then(|f| std::fs::File::create(f.with_file_name("spiders.lock")).ok())
-    else {
+    let Some(f) = folder().and_then(|f| std::fs::File::create(f.join("spiders.lock")).ok()) else {
         return true;
     };
     let first = is_first(&f.try_lock());
@@ -314,18 +311,19 @@ pub fn humble() {
         pthread_set_qos_class_self_np(UTILITY, 0);
     }
 }
-pub fn file() -> Option<std::path::PathBuf> {
+pub fn folder() -> Option<std::path::PathBuf> {
     let d = std::path::PathBuf::from(std::env::var_os("HOME")?)
         .join("Library/Application Support/desk-spiders");
     std::fs::create_dir_all(&d).ok()?;
-    Some(d.join("spiders.txt"))
+    Some(d)
 }
-pub fn tongue() -> String {
-    let _pool = Pool::new();
-    unsafe {
+pub fn tongue() -> i32 {
+    static ONCE: OnceLock<i32> = OnceLock::new();
+    *ONCE.get_or_init(|| unsafe {
+        let _pool = Pool::new();
         let all = Owned(CFLocaleCopyPreferredLanguages());
-        each(all.0).next().map_or(String::new(), |s| string(s))
-    }
+        by_tag(&each(all.0).next().map_or(String::new(), |s| string(s)))
+    })
 }
 pub fn cpu() -> f64 {
     unsafe { clock() as f64 / 1e6 }
@@ -374,7 +372,11 @@ pub fn card() -> Gl {
             panic!("OpenGL 3.3 is not here");
         }
         CGLSetCurrentContext(c);
-        Gl::load()
+        let all = dlopen(
+            c"/System/Library/Frameworks/OpenGL.framework/OpenGL".as_ptr(),
+            1,
+        );
+        Gl::load(|n| dlsym(all, n.as_ptr()))
     }
 }
 
@@ -568,16 +570,18 @@ impl Pet {
         });
         Pet { px: vec![] }
     }
-    pub fn canvas(&mut self, w: i32, h: i32) -> *mut u8 {
+    pub fn canvas(&mut self, w: i32, h: i32) {
         self.px = vec![0; (w * h * 4) as usize];
-        self.px.as_mut_ptr()
     }
-    pub fn put(&mut self, at: (i32, i32), size: (i32, i32)) {
+    pub fn px(&mut self) -> &mut [u8] {
+        &mut self.px
+    }
+    pub fn put(&mut self, at: (i32, i32), size: (i32, i32), whole: (i32, i32)) {
         hang(Frame {
             px: upright(&self.px, size.0),
             at,
             size,
-            whole: screen(),
+            whole,
             solid: false,
         });
     }
@@ -624,38 +628,35 @@ unsafe fn hand() -> Id {
     extern "C" fn quit(_: Id, _: Sel, _: Id) -> usize { const TERMINATE_LATER: usize = 2; QUIT.store(1, Relaxed); TERMINATE_LATER }
     extern "C" fn resized(_: Id, _: Sel, note: Id) { unsafe { measure(send!(note, c"object" => Id)) } }
     extern "C" fn closed(_: Id, _: Sel, _: Id) { QUIT.store(1, Relaxed); }
-    send!(kind(c"NSObject", c"SpiderHand", &[(c"menuNeedsUpdate:", open as _, c"v@:@"), (c"pick:", pick as _, c"v@:@"), (c"applicationShouldTerminate:", quit as _, c"Q@:@"), (c"windowWillClose:", closed as _, c"v@:@"), (c"windowDidResize:", resized as _, c"v@:@")]), c"new" => Id) as usize }) as Id
+    send!(kind(c"NSObject", c"SpiderHand", &[(c"menuNeedsUpdate:", open as _, c"v@:@"), (c"pick:", pick as _, c"v@:@"), (c"applicationShouldTerminate:", quit as _, c"Q@:@"), (c"windowWillClose:", closed as _, c"v@:@"), (c"windowDidResize:", resized as _, c"v@:@"), (c"windowDidMiniaturize:", resized as _, c"v@:@"), (c"windowDidDeminiaturize:", resized as _, c"v@:@")]), c"new" => Id) as usize }) as Id
 }
 fn choose(id: u32) {
-    if !is_setting(id) {
-        order(id as i32, ask);
-        return;
-    }
-    act(id);
+    menu::choose(id, ask);
     unsafe {
-        if must_ask(id, CGPreflightScreenCaptureAccess()) {
+        if must_ask(id, || CGPreflightScreenCaptureAccess()) {
             CGRequestScreenCaptureAccess();
         }
     }
 }
-fn must_ask(id: u32, allowed: bool) -> bool {
-    looks_at_screen(id) && !allowed
+fn must_ask(id: u32, allowed: impl FnOnce() -> bool) -> bool {
+    looks_at_screen(id) && !allowed()
 }
-unsafe fn menu() -> Id {
+unsafe fn empty_menu() -> Id {
     let m = new(c"NSMenu");
     send!(m, c"setAutoenablesItems:", bool: false);
     m
 }
 unsafe fn fill(menu: Id, items: Vec<Item>) {
     let put = |s: &str, id: u32, can: bool, tick: bool| {
-        let i = send!(send!(class(c"NSMenuItem"), c"alloc" => Id), c"initWithTitle:action:keyEquivalent:", Id: text(s), Sel: if id > 0 { sel(c"pick:") } else { null() }, Id: text("") => Id);
-        send!(i, c"setTag:", isize: id as isize);
-        send!(i, c"setTarget:", Id: hand());
-        send!(i, c"setEnabled:", bool: can);
-        send!(i, c"setState:", isize: tick as isize);
-        send!(menu, c"addItem:", Id: i);
-        CFRelease(i);
-        i
+        let i = Owned(
+            send!(send!(class(c"NSMenuItem"), c"alloc" => Id), c"initWithTitle:action:keyEquivalent:", Id: text(s), Sel: if id > 0 { sel(c"pick:") } else { null() }, Id: text("") => Id),
+        );
+        send!(i.0, c"setTag:", isize: id as isize);
+        send!(i.0, c"setTarget:", Id: hand());
+        send!(i.0, c"setEnabled:", bool: can);
+        send!(i.0, c"setState:", isize: tick as isize);
+        send!(menu, c"addItem:", Id: i.0);
+        i.0
     };
     for i in items {
         match i {
@@ -673,10 +674,9 @@ unsafe fn fill(menu: Id, items: Vec<Item>) {
                 put(&s, 0, false, false);
             }
             Item::More(s, inner) => {
-                let (i, m) = (put(tr(s), 0, true, false), self::menu());
-                fill(m, inner);
-                send!(i, c"setSubmenu:", Id: m);
-                CFRelease(m);
+                let (i, m) = (put(tr(s), 0, true, false), Owned(empty_menu()));
+                fill(m.0, inner);
+                send!(i, c"setSubmenu:", Id: m.0);
             }
             Item::Line => {
                 send!(menu, c"addItem:", Id: send!(class(c"NSMenuItem"), c"separatorItem" => Id))
@@ -727,15 +727,16 @@ unsafe fn row(item: Id, s: &str) {
         ) as usize
     }) as Id;
     static TALL: OnceLock<f64> = OnceLock::new();
-    let tall = *TALL.get_or_init(|| { let h = |n| { let m = menu(); for _ in 0..n { send!(m, c"addItemWithTitle:action:keyEquivalent:", Id: text("A"), Sel: null(), Id: text("") => Id); } let h = send!(m, c"size" => Size).h; CFRelease(m); h }; h(2) - h(1) });
+    let tall = *TALL.get_or_init(|| { let h = |n| { let m = Owned(empty_menu()); for _ in 0..n { send!(m.0, c"addItemWithTitle:action:keyEquivalent:", Id: text("A"), Sel: null(), Id: text("") => Id); } send!(m.0, c"size" => Size).h }; h(2) - h(1) });
     let wide = send!(text(s), c"sizeWithAttributes:", Id: ink(false) => Size).w;
-    let v = send!(send!(c, c"alloc" => Id), c"initWithFrame:", Rect: rect(0., 0., (TEXT + wide + 18.).ceil(), tall) => Id);
-    send!(v, c"setAutoresizingMask:", usize: 2);
-    send!(v, c"setAccessibilityElement:", bool: true);
-    send!(v, c"setAccessibilityRole:", Id: text("AXMenuItem"));
-    send!(v, c"setAccessibilityLabel:", Id: text(s));
-    send!(item, c"setView:", Id: v);
-    CFRelease(v);
+    let v = Owned(
+        send!(send!(c, c"alloc" => Id), c"initWithFrame:", Rect: rect(0., 0., (TEXT + wide + 18.).ceil(), tall) => Id),
+    );
+    send!(v.0, c"setAutoresizingMask:", usize: 2);
+    send!(v.0, c"setAccessibilityElement:", bool: true);
+    send!(v.0, c"setAccessibilityRole:", Id: text("AXMenuItem"));
+    send!(v.0, c"setAccessibilityLabel:", Id: text(s));
+    send!(item, c"setView:", Id: v.0);
 }
 unsafe fn ink(lit: bool) -> Id {
     let font = send!(class(c"NSFont"), c"menuFontOfSize:", f64: 0. => Id);
@@ -815,13 +816,13 @@ pub fn answer() {
         }
     }
 }
-pub fn rehearse(sub: usize, items: [u32; 2], watched: fn() -> String) {
+pub fn rehearse(sub: usize, items: [u32; 2]) {
     unsafe {
         let _pool = Pool::new();
         program();
-        let m = menu();
+        let m = empty_menu();
         send!(hand(), c"menuNeedsUpdate:", Id: m);
-        say(&watched());
+        say(&state());
         let inner = send!(send!(m, c"itemAtIndex:", usize: sub => Id), c"submenu" => Id);
         for i in items {
             let it = send!(inner, c"itemAtIndex:", usize: i as usize => Id);
@@ -832,7 +833,7 @@ pub fn rehearse(sub: usize, items: [u32; 2], watched: fn() -> String) {
                 "clicked {}, tick {was} -> {}; {}",
                 string(send!(it, c"title" => Id)),
                 tick(),
-                watched()
+                state()
             ));
         }
     }
@@ -851,17 +852,16 @@ impl Tray {
                 send!(send!(class(c"NSStatusBar"), c"systemStatusBar" => Id), c"statusItemWithLength:", f64: -2. => Id),
             );
             let b = send!(i, c"button" => Id);
-            let p = image(badge().to_vec(), 32, 32, STRAIGHT);
-            let pic = send!(send!(class(c"NSImage"), c"alloc" => Id), c"initWithCGImage:size:", Id: p, Size: Size { w: 18., h: 18. } => Id);
-            send!(b, c"setImage:", Id: pic);
+            let p = Owned(image(badge().to_vec(), 32, 32, STRAIGHT));
+            let pic = Owned(
+                send!(send!(class(c"NSImage"), c"alloc" => Id), c"initWithCGImage:size:", Id: p.0, Size: Size { w: 18., h: 18. } => Id),
+            );
+            send!(b, c"setImage:", Id: pic.0);
             name(b);
             BUTTON.store(b, Relaxed);
-            CFRelease(pic);
-            CFRelease(p);
-            let m = menu();
-            send!(m, c"setDelegate:", Id: hand());
-            send!(i, c"setMenu:", Id: m);
-            CFRelease(m);
+            let m = Owned(empty_menu());
+            send!(m.0, c"setDelegate:", Id: hand());
+            send!(i, c"setMenu:", Id: m.0);
         });
         Tray
     }
@@ -924,7 +924,30 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// a display and its size
 type Of = (u32, (i32, i32));
 pub struct Eye {
-    filter: RefCell<Option<(Of, Owned)>>,
+    filter: Option<(Of, Owned)>,
+    leave: Leave,
+}
+#[derive(Default)]
+struct Leave {
+    allowed: bool,
+    failed: bool,
+    asked: Option<Instant>,
+}
+impl Leave {
+    fn asks(&self, now: Instant) -> bool {
+        (!self.allowed || self.failed)
+            && self.asked.is_none_or(|t| now - t > Duration::from_secs(10))
+    }
+    fn answered(allowed: bool, now: Instant) -> Leave {
+        Leave {
+            allowed,
+            failed: false,
+            asked: Some(now),
+        }
+    }
+    fn looked(&mut self, got: bool) {
+        self.failed = !got;
+    }
 }
 fn on_screen(at: Place, screen: (i32, i32)) -> Option<Place> {
     let (x, y) = (at.0.max(0), at.1.max(0));
@@ -952,22 +975,18 @@ fn spread(seen: &[u8; 256], part: Place, at: Place) -> [u8; 256] {
 fn seen_or_theme(seen: Option<[u8; 256]>, dark: bool) -> [u8; 256] {
     seen.unwrap_or([if dark { 25 } else { 230 }; 256])
 }
-fn theme() -> Option<String> {
+fn theme() -> String {
     let _pool = Pool::new();
     unsafe {
         let v = Owned(CFPreferencesCopyAppValue(
             text("AppleInterfaceStyle"),
             kCFPreferencesAnyApplication,
         ));
-        if v.0.is_null() {
-            None
-        } else {
-            Some(string(v.0))
-        }
+        string(v.0)
     }
 }
-fn is_dark(theme: Option<&str>) -> bool {
-    theme == Some("Dark")
+fn is_dark(theme: &str) -> bool {
+    theme == "Dark"
 }
 impl Eye {
     pub fn new() -> Eye {
@@ -978,26 +997,33 @@ impl Eye {
             );
         }
         Eye {
-            filter: RefCell::new(None),
+            filter: None,
+            leave: Leave::default(),
         }
     }
-    pub fn look(&self, at: Place) -> [u8; 256] {
-        let seen = if unsafe { CGPreflightScreenCaptureAccess() } {
-            self.see(at)
-        } else {
-            None
+    pub fn look(&mut self, at: Place) -> [u8; 256] {
+        let now = Instant::now();
+        if self.leave.asks(now) {
+            self.leave = Leave::answered(unsafe { CGPreflightScreenCaptureAccess() }, now);
+        }
+        let seen = match on_screen(at, screen()) {
+            Some(part) if self.leave.allowed => {
+                let seen = self.see(at, part);
+                self.leave.looked(seen.is_some());
+                seen
+            }
+            _ => None,
         };
-        seen_or_theme(seen, is_dark(theme().as_deref()))
+        seen_or_theme(seen, is_dark(&theme()))
     }
-    fn aim(&self, now: Of) -> Option<Id> {
+    fn aim(&mut self, now: Of) -> Option<Id> {
         unsafe {
-            let mut kept = self.filter.borrow_mut();
-            if let Some((of, f)) = &*kept {
+            if let Some((of, f)) = &self.filter {
                 if *of == now {
                     return Some(f.0);
                 }
             }
-            *kept = None;
+            self.filter = None;
             let all = answer_within(
                 PATIENCE,
                 |b| send!(class(c"SCShareableContent"), c"getShareableContentWithCompletionHandler:", Id: b),
@@ -1005,20 +1031,18 @@ impl Eye {
             let list = send!(all.0, c"displays" => Id);
             let d = each(list).find(|d| send!(*d, c"displayID" => u32) == now.0)?;
             let f = send!(send!(class(c"SCContentFilter"), c"alloc" => Id), c"initWithDisplay:excludingWindows:", Id: d, Id: send!(class(c"NSArray"), c"array" => Id) => Id);
-            *kept = Some((now, Owned(f)));
+            self.filter = Some((now, Owned(f)));
             Some(f)
         }
     }
-    fn see(&self, at: Place) -> Option<[u8; 256]> {
+    fn see(&mut self, at: Place, part: Place) -> Option<[u8; 256]> {
         unsafe {
             let _pool = Pool::new();
             let shots = class(c"SCScreenshotManager");
             if shots.is_null() {
                 return None;
             }
-            let whole = screen();
-            let part = on_screen(at, whole)?;
-            let f = self.aim((CGMainDisplayID(), whole))?;
+            let f = self.aim((CGMainDisplayID(), screen()))?;
             let how = Owned(new(c"SCStreamConfiguration"));
             send!(how.0, c"setWidth:", usize: 16);
             send!(how.0, c"setHeight:", usize: 16);
@@ -1061,9 +1085,17 @@ fn key(s: &str) -> Option<Key> {
         _ => None,
     }
 }
+fn field(in_dock: bool, inside: Size) -> (i32, i32) {
+    if in_dock {
+        (0, 0)
+    } else {
+        (inside.w as i32, inside.h as i32)
+    }
+}
 unsafe fn measure(win: Id) {
-    let b = bounds(send!(win, c"contentView" => Id)).size;
-    *FIELD.lock().unwrap() = (b.w as i32, b.h as i32);
+    let inside = bounds(send!(win, c"contentView" => Id)).size;
+    let in_dock = send!(win, c"isMiniaturized" => bool);
+    *FIELD.lock().unwrap() = field(in_dock, inside);
 }
 fn click_at(p: Point, height: i32) -> (f32, f32) {
     (p.x.max(0.) as f32, (height as f64 - p.y).max(0.) as f32)
@@ -1102,43 +1134,30 @@ pub fn window(test: f32) {
     begin(REGULAR, move || {
         let (sw, sh) = screen();
         in_main(move || unsafe { glass(sw * 3 / 4, sh * 3 / 4) });
-        let mut b = Beast::new(tarantula(), V(0., 0., 0.), -1.1, seed());
-        let mut s = Stage::new(card(), &b, 1);
-        let (mut size, mut cw, mut px) = ((0, 0, 0), 5, vec![]);
-        let begin = Instant::now();
-        let (mut last, mut meter) = (begin, Meter::default());
+        let mut room = Room::new(card(), test);
+        let mut px = vec![];
         while QUIT.load(Relaxed) == 0 {
-            cw = letters(cw, KEY.swap(0, Relaxed));
-            let (w, h) = *FIELD.lock().unwrap();
-            if too_small(w, h) {
-                rest(100);
-                last = Instant::now();
+            let whole = *FIELD.lock().unwrap();
+            let click = || HIT.lock().unwrap().take();
+            let Some(at) = room.step(whole, KEY.swap(0, Relaxed), click) else {
                 continue;
+            };
+            room.draw((0, 0), None);
+            let size = room.s.sheet();
+            px.resize((size.0 * size.1 * 4) as usize, 0);
+            if room.s.earlier(&mut px).is_some() {
+                hang(Frame {
+                    px: upright(&px, size.0),
+                    at,
+                    size,
+                    whole,
+                    solid: true,
+                });
             }
-            if (w, h, cw) != size {
-                size = (w, h, cw);
-                s.size(w, h, cw, 0.);
-            }
-            let (a, t) = s.sheet();
-            px.resize((a * t * 4) as usize, 0);
-            let click = HIT.lock().unwrap().take();
-            let dt = last.elapsed().as_secs_f32().min(0.05);
-            last = Instant::now();
-            s.step(&mut b, dt, click);
-            s.draw(&b, 1, (0, 0), None);
-            s.pixels(px.as_mut_ptr());
-            hang(Frame {
-                px: upright(&px, a),
-                at: ((w - a) / 2, (h - t) / 2),
-                size: (a, t),
-                whole: (w, h),
-                solid: true,
-            });
-            if let Lap::Done(cost) = meter.frame(begin.elapsed().as_secs_f32(), test, cpu) {
-                say(&format!("window {w}x{h}: {cost}"));
+            if room.done() {
                 break;
             }
-            let left = 16. - last.elapsed().as_secs_f32() * 1000.;
+            let left = 16. - room.last.elapsed().as_secs_f32() * 1000.;
             if left > 0. {
                 rest(left as u32);
             }
@@ -1230,8 +1249,35 @@ mod tests {
             (23, false, false),
             (15, false, false),
         ] {
-            assert_eq!(must_ask(id, allowed), asks, "{id} {allowed}");
+            assert_eq!(must_ask(id, || allowed), asks, "{id} {allowed}");
         }
+    }
+    #[test]
+    fn a_leave_once_given_is_not_asked_about() {
+        let begin = Instant::now();
+        assert!(Leave::default().asks(begin));
+        for (allowed, looks, secs, asks) in [
+            (true, &[][..], 99, false),
+            (true, &[true], 99, false),
+            (true, &[false], 10, false),
+            (true, &[false], 11, true),
+            (true, &[false, true], 11, false),
+            (false, &[], 10, false),
+            (false, &[], 11, true),
+        ] {
+            let mut leave = Leave::answered(allowed, begin);
+            for got in looks {
+                leave.looked(*got);
+            }
+            let now = begin + Duration::from_secs(secs);
+            assert_eq!(leave.asks(now), asks, "{allowed} {looks:?} {secs}");
+        }
+    }
+    #[test]
+    fn a_window_in_the_dock_has_no_place_for_a_picture() {
+        let inside = Size { w: 1134.5, h: 736. };
+        assert_eq!(field(false, inside), (1134, 736));
+        assert_eq!(field(true, inside), (0, 0));
     }
     #[test]
     fn only_what_is_on_the_screen() {
@@ -1275,8 +1321,8 @@ mod tests {
     }
     #[test]
     fn the_dark_theme() {
-        for (theme, dark) in [(None, false), (Some("Dark"), true), (Some("Light"), false)] {
-            assert_eq!(is_dark(theme), dark, "{theme:?}");
+        for (theme, dark) in [("", false), ("Dark", true), ("Light", false)] {
+            assert_eq!(is_dark(theme), dark, "{theme}");
         }
     }
     #[test]
@@ -1363,9 +1409,10 @@ mod tests {
     #[test]
     #[ignore = "needs the leave to record the screen"]
     fn it_sees_the_screen() {
-        let e = Eye::new();
-        let l = e.see((0, 0, S.0, S.1)).expect("the screen was not seen");
+        let mut e = Eye::new();
+        let mut see = |at| e.see(at, on_screen(at, screen()).unwrap());
+        let l = see((0, 0, S.0, S.1)).expect("the screen was not seen");
         assert!(l.iter().any(|v| *v != l[0]), "all of one light: {}", l[0]);
-        assert!(e.see((-200, 300, 546, 546)).is_some());
+        assert!(see((-200, 300, 546, 546)).is_some());
     }
 }

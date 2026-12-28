@@ -83,7 +83,7 @@ fn main() {
         "--life" => trial::life(),
         "--menu" => {
             keep::TRIAL.store(true, std::sync::atomic::Ordering::Relaxed);
-            sys::rehearse(5, [5, 7], keep::state)
+            sys::rehearse(5, [5, 7])
         }
         "--trial" => trial::trial(),
         "--window" => sys::window(0.),

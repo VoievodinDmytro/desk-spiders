@@ -2,31 +2,20 @@
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 /// chosen in the menu: 0 as in the system, 2 Ukrainian, 3 English
 pub static LANG: AtomicI32 = AtomicI32::new(0);
-#[cfg(windows)]
-fn system() -> i32 {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetUserDefaultUILanguage() -> u16;
-    }
-    by_id(unsafe { GetUserDefaultUILanguage() })
-}
+const UK: i32 = 2;
+const EN: i32 = 3;
 #[cfg(any(windows, test))]
-fn by_id(id: u16) -> i32 {
+pub fn by_id(id: u16) -> i32 {
     match id & 0x3FF {
-        0x22 => 2,
-        _ => 3,
+        0x22 => UK,
+        _ => EN,
     }
-}
-#[cfg(target_os = "macos")]
-fn system() -> i32 {
-    static ONCE: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    *ONCE.get_or_init(|| by_tag(&crate::mac::tongue()))
 }
 #[cfg(any(target_os = "macos", test))]
-fn by_tag(tag: &str) -> i32 {
+pub fn by_tag(tag: &str) -> i32 {
     match tag.split(['-', '_']).next().unwrap_or("") {
-        "uk" => 2,
-        _ => 3,
+        "uk" => UK,
+        _ => EN,
     }
 }
 const UKRAINIAN: &[(&str, &str)] = &[
@@ -157,13 +146,13 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ),
 ];
 /// 2 Ukrainian, 3 English
-pub fn now() -> i32 {
+fn now() -> i32 {
     match LANG.load(Relaxed) {
-        0 => system(),
+        0 => crate::sys::tongue(),
         l => l,
     }
 }
-pub const LANGS: [(i32, &str); 2] = [(2, "Українська"), (3, "English")];
+pub const LANGS: [(i32, &str); 2] = [(UK, "Українська"), (EN, "English")];
 const FIRST_ID: u32 = 130;
 pub fn id_of(l: i32) -> u32 {
     FIRST_ID + l as u32
@@ -181,17 +170,21 @@ pub fn kept(l: i32) -> i32 {
 }
 pub fn tr(s: &str) -> &str {
     match now() {
-        2 => ukrainian(s).unwrap_or(s),
+        UK => ukrainian(s).unwrap_or(s),
         _ => s,
     }
 }
 pub fn pick<'a>(uk: &'a str, en: &'a str) -> &'a str {
-    match now() {
-        2 => uk,
-        _ => en,
+    if speaks_ukrainian() {
+        uk
+    } else {
+        en
     }
 }
-pub fn ukrainian(s: &str) -> Option<&'static str> {
+pub fn speaks_ukrainian() -> bool {
+    now() == UK
+}
+fn ukrainian(s: &str) -> Option<&'static str> {
     UKRAINIAN.iter().find(|w| w.0 == s).map(|w| w.1)
 }
 #[cfg(test)]

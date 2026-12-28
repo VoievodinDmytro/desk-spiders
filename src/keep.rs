@@ -6,12 +6,13 @@ pub static MAY: AtomicI32 = AtomicI32::new(15);
 pub static BENT: AtomicI32 = AtomicI32::new(0);
 pub static LIGHT: AtomicI32 = AtomicI32::new(100);
 pub static CLEAR: AtomicI32 = AtomicI32::new(100);
-pub static MODE: AtomicI32 = AtomicI32::new(20);
+pub static MODE: AtomicI32 = AtomicI32::new(ALIVE);
 pub static SIZE: AtomicI32 = AtomicI32::new(62);
 pub static BACK: AtomicI32 = AtomicI32::new(ITSELF);
 pub static CLICK: AtomicI32 = AtomicI32::new(1);
 pub static HIDE: AtomicI32 = AtomicI32::new(0);
 pub static QUIT: AtomicI32 = AtomicI32::new(0);
+pub const ALIVE: i32 = 20;
 /// behind the letters: it looks at the screen and decides for itself
 pub const ITSELF: i32 = 4;
 /// what it is at heart: 1 a real spider, 0 a cartoon
@@ -19,7 +20,7 @@ pub static JERKS: AtomicI32 = AtomicI32::new(1);
 /// what is saved, in its order in the file, and what may come back from there
 static KEPT: [(&AtomicI32, fn(i32) -> i32); 14] = [
     (&KIND, |v| v.clamp(0, 4)),
-    (&MODE, |v| if v <= 0 { 20 } else { v.min(20) }),
+    (&MODE, |v| if v <= 0 { ALIVE } else { v.min(ALIVE) }),
     (&SIZE, |v| v.clamp(42, 90)),
     (&BACK, |v| v.clamp(0, 4)),
     (&CLICK, |v| v.clamp(0, 1)),
@@ -76,14 +77,14 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         15 | 16 => (&JERKS, Is(16 - id as i32)),
         19 => (&CLICK, Bit(0)),
         20..=24 => (&BACK, Is(i)),
-        30..=38 => (&MODE, Or(i, 20)),
-        39 => (&MODE, Or(20, 4)),
+        30..=38 => (&MODE, Or(i, ALIVE)),
+        39 => (&MODE, Or(ALIVE, 4)),
         40..=44 => (&KIND, Is(i)),
         50..=58 => (&SKIN, Is(i)),
         60..=63 => (&LIGHT, Is(LIGHTS[i as usize])),
         70..=73 => (&CLEAR, Is(CLEARS[i as usize])),
         80..=83 => (&MAY, Bit(i)),
-        100..=108 => (&MODE, Or(if i == 8 { 7 } else { 10 + i }, 20)),
+        100..=108 => (&MODE, Or(if i == 8 { 7 } else { 10 + i }, ALIVE)),
         110..=116 => (&OWN, Is(i)),
         120..=122 => (&NOISE, Bit(i)),
         _ => (&LANG, Is(of_id(id)?)),
@@ -97,8 +98,8 @@ pub fn looks_at_screen(id: u32) -> bool {
 /// what goes with a row: temper is only for the living ones, and a clown is never a real spider
 fn also(id: u32) -> Vec<(&'static AtomicI32, i32)> {
     match id {
-        115 => vec![(&JERKS, 0), (&MODE, 20)],
-        15 | 16 | 80..=83 | 110..=116 => vec![(&MODE, 20)],
+        115 => vec![(&JERKS, 0), (&MODE, ALIVE)],
+        15 | 16 | 80..=83 | 110..=116 => vec![(&MODE, ALIVE)],
         _ => vec![],
     }
 }
@@ -125,12 +126,15 @@ pub fn state() -> String {
         BENT.load(Relaxed)
     )
 }
-/// every kind with every character is an animal of its own, with its own memory; which = kind * 7 + character
-pub fn memory(which: usize) -> Option<std::path::PathBuf> {
-    Some(crate::sys::file()?.with_file_name(memory_name(which)))
+fn file(name: &str) -> Option<std::path::PathBuf> {
+    Some(crate::sys::folder()?.join(name))
 }
-fn memory_name(which: usize) -> String {
-    let (kind, own) = (which / 7, which % 7);
+const SETTINGS: &str = "spiders.txt";
+/// every kind with every character is an animal of its own, with its own memory
+pub fn memory(kind: usize, own: usize) -> Option<std::path::PathBuf> {
+    file(&memory_name(kind, own))
+}
+fn memory_name(kind: usize, own: usize) -> String {
     if own == 0 {
         format!("spiders-memory-{kind}.txt")
     } else {
@@ -139,7 +143,7 @@ fn memory_name(which: usize) -> String {
 }
 // what was chosen last time
 fn keep() {
-    if let Some(f) = crate::sys::file() {
+    if let Some(f) = file(SETTINGS) {
         let _ = std::fs::write(
             f,
             KEPT.iter()
@@ -156,7 +160,7 @@ fn saved(s: &str) -> Vec<(&'static AtomicI32, i32)> {
         .collect()
 }
 pub fn recall() {
-    if let Some(s) = crate::sys::file().and_then(|f| std::fs::read_to_string(f).ok()) {
+    if let Some(s) = file(SETTINGS).and_then(|f| std::fs::read_to_string(f).ok()) {
         for (a, v) in saved(&s) {
             a.store(v, Relaxed);
         }
@@ -168,13 +172,13 @@ mod tests {
     use crate::menu::{flat, tree, Item};
     #[test]
     fn every_animal_has_a_file_of_its_own() {
-        for (which, name) in [
-            (0, "spiders-memory-0.txt"),
-            (6, "spiders-memory-0-6.txt"),
-            (7, "spiders-memory-1.txt"),
-            (34, "spiders-memory-4-6.txt"),
+        for (kind, own, name) in [
+            (0, 0, "spiders-memory-0.txt"),
+            (0, 6, "spiders-memory-0-6.txt"),
+            (1, 0, "spiders-memory-1.txt"),
+            (4, 6, "spiders-memory-4-6.txt"),
         ] {
-            assert_eq!(memory_name(which), name);
+            assert_eq!(memory_name(kind, own), name);
         }
     }
     #[test]

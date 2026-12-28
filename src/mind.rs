@@ -196,8 +196,7 @@ const OWN: [Own; 7] = [
 /// what is asked before it forgets everything: the more it is used to you, the harder it is to say yes
 pub fn farewell(she: bool, evil: bool) -> String {
     let (t, h) = (TRUST.load(Relaxed), AGE.load(Relaxed) / 60);
-    let l = crate::lang::now();
-    let s = if l == 2 {
+    if crate::lang::speaks_ukrainian() {
         let (he, a) = if she {
             ("Вона", "а")
         } else {
@@ -260,8 +259,7 @@ pub fn farewell(she: bool, evil: bool) -> String {
                 String::new()
             }
         )
-    };
-    s
+    }
 }
 /// for the menu: what it thinks of you and what it wants now
 pub fn status() -> String {
