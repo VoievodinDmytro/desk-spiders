@@ -1,40 +1,226 @@
-use crate::{beast::SKINS, desk::WHO, keep::*, lang::{id_of, LANGS}, mind::{SELVES, status}, mode::{DANCES, MAY as CAN, NAMES}};
+use crate::{
+    beast::SKINS,
+    desk::WHO,
+    keep::*,
+    lang::{id_of, LANGS},
+    mind::{status, SELVES},
+    mode::{DANCES, MAY as CAN, NAMES},
+};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
-pub enum Item { Set(u32, &'static str), Order(u32, &'static str, bool), Head(&'static str), Said(String), More(&'static str, Vec<Item>), Line }
+pub enum Item {
+    Set(u32, &'static str),
+    Order(u32, &'static str, bool),
+    Head(&'static str),
+    Said(String),
+    More(&'static str, Vec<Item>),
+    Line,
+}
 use Item::*;
-pub const SYSTEM: &str = if cfg!(target_os = "macos") { "As in macOS" } else { "As in Windows" };
+pub const SYSTEM: &str = if cfg!(target_os = "macos") {
+    "As in macOS"
+} else {
+    "As in Windows"
+};
 /// ids from FIRST on are settings; below are orders, after which the menu closes
 const FIRST: u32 = 10;
-pub fn is_setting(id: u32) -> bool { id >= FIRST }
-fn row(first: u32, names: &[&'static str]) -> Vec<Item> { names.iter().zip(first..).map(|(n, i)| Set(i, n)).collect() }
-pub fn tree() -> Vec<Item> {
-    let mut how = vec![Set(39, "Alive: gets used to you")]; if MODE.load(Relaxed) == 20 { how.extend([Said(status()), Order(4, "Forget everything and begin a new life", false)]); }
-    how.extend([Line, More("Temper", row(110, &SELVES))]); how.extend(row(80, &CAN)); how.extend([Line, Head("One thing only:")]);
-    how.extend(NAMES.iter().zip(30..).skip(1).filter(|x| x.1 != 37).map(|(n, i)| Set(i, n))); how.push(More("One dance or pose", row(100, &DANCES)));
-    vec![Set(15, "Like a real spider"), Set(16, "Cartoon: dances and plays the fool"), Line,
-        More("Who", row(40, &WHO)), More("Colour", SKINS.iter().zip(50..).map(|(k, i)| Set(i, k.name)).collect()), More("Character", how), Line,
-        More("Size", row(10, &["Small", "Medium", "Big"])),
-        More("Behind the letters", row(20, &["Nothing", "A thin outline", "A dark body", "A coloured body", "By itself: a dark body on light places"])),
-        More("Brightness", row(60, &["Brighter", "Usual", "Darker", "Very dim"])), More("Transparency", row(70, &["None", "A little", "Half", "Ghost"])),
-        Set(19, "Runs to a click (alive: to a double one)"), More("Effects", row(120, &["Comes together out of letters", "Glitches when frightened", "A trail of letters when it runs"])),
-        More("Language", [(0, SYSTEM)].into_iter().chain(LANGS).map(|(l, s)| Set(id_of(l), s)).collect()), Order(2, "Hide", HIDE.load(Relaxed) == 1), Line, Order(3, "Quit", false)]
+pub fn is_setting(id: u32) -> bool {
+    id >= FIRST
 }
-pub fn order(id: i32, sure: impl FnOnce() -> bool) { match id { 4 => if sure() { FORGET.store(1, Relaxed); }, 2 => { HIDE.fetch_xor(1, Relaxed); } 3 => QUIT.store(1, Relaxed), _ => {} } }
-pub fn doubt() -> &'static str { crate::lang::pick("Точно?", "Are you sure?") }
+fn row(first: u32, names: &[&'static str]) -> Vec<Item> {
+    names.iter().zip(first..).map(|(n, i)| Set(i, n)).collect()
+}
+pub fn tree() -> Vec<Item> {
+    let mut how = vec![Set(39, "Alive: gets used to you")];
+    if MODE.load(Relaxed) == 20 {
+        how.extend([
+            Said(status()),
+            Order(4, "Forget everything and begin a new life", false),
+        ]);
+    }
+    how.extend([Line, More("Temper", row(110, &SELVES))]);
+    how.extend(row(80, &CAN));
+    how.extend([Line, Head("One thing only:")]);
+    how.extend(
+        NAMES
+            .iter()
+            .zip(30..)
+            .skip(1)
+            .filter(|x| x.1 != 37)
+            .map(|(n, i)| Set(i, n)),
+    );
+    how.push(More("One dance or pose", row(100, &DANCES)));
+    vec![
+        Set(15, "Like a real spider"),
+        Set(16, "Cartoon: dances and plays the fool"),
+        Line,
+        More("Who", row(40, &WHO)),
+        More(
+            "Colour",
+            SKINS
+                .iter()
+                .zip(50..)
+                .map(|(k, i)| Set(i, k.name))
+                .collect(),
+        ),
+        More("Character", how),
+        Line,
+        More("Size", row(10, &["Small", "Medium", "Big"])),
+        More(
+            "Behind the letters",
+            row(
+                20,
+                &[
+                    "Nothing",
+                    "A thin outline",
+                    "A dark body",
+                    "A coloured body",
+                    "By itself: a dark body on light places",
+                ],
+            ),
+        ),
+        More(
+            "Brightness",
+            row(60, &["Brighter", "Usual", "Darker", "Very dim"]),
+        ),
+        More(
+            "Transparency",
+            row(70, &["None", "A little", "Half", "Ghost"]),
+        ),
+        Set(19, "Runs to a click (alive: to a double one)"),
+        More(
+            "Effects",
+            row(
+                120,
+                &[
+                    "Comes together out of letters",
+                    "Glitches when frightened",
+                    "A trail of letters when it runs",
+                ],
+            ),
+        ),
+        More(
+            "Language",
+            [(0, SYSTEM)]
+                .into_iter()
+                .chain(LANGS)
+                .map(|(l, s)| Set(id_of(l), s))
+                .collect(),
+        ),
+        Order(2, "Hide", HIDE.load(Relaxed) == 1),
+        Line,
+        Order(3, "Quit", false),
+    ]
+}
+pub fn order(id: i32, sure: impl FnOnce() -> bool) {
+    match id {
+        4 => {
+            if sure() {
+                FORGET.store(1, Relaxed);
+            }
+        }
+        2 => {
+            HIDE.fetch_xor(1, Relaxed);
+        }
+        3 => QUIT.store(1, Relaxed),
+        _ => {}
+    }
+}
+pub fn doubt() -> &'static str {
+    crate::lang::pick("Точно?", "Are you sure?")
+}
 pub fn sure(ask: impl FnOnce(&str, &str) -> bool) -> bool {
-    static BUSY: AtomicI32 = AtomicI32::new(0); if BUSY.swap(1, Relaxed) == 1 { return false; }
-    let k = KIND.load(Relaxed); let t = crate::mind::farewell(k == 1 || k == 2, OWN.load(Relaxed) == 1); let yes = ask(&t, doubt()); BUSY.store(0, Relaxed); yes
+    static BUSY: AtomicI32 = AtomicI32::new(0);
+    if BUSY.swap(1, Relaxed) == 1 {
+        return false;
+    }
+    let k = KIND.load(Relaxed);
+    let t = crate::mind::farewell(k == 1 || k == 2, OWN.load(Relaxed) == 1);
+    let yes = ask(&t, doubt());
+    BUSY.store(0, Relaxed);
+    yes
 }
 pub fn badge() -> [u8; 4096] {
-    let mut px = [0u8; 32 * 32 * 4]; let seg = |x: f32, y: f32, a: (f32, f32), b: (f32, f32)| { let (dx, dy) = (b.0 - a.0, b.1 - a.1); let k = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0., 1.); (x - a.0 - dx * k).hypot(y - a.1 - dy * k) };
-    for y in 0..32 { for x in 0..32 { let (u, v) = (x as f32 - 15.5, y as f32 - 15.5); let a = u.abs(); let mut d = 9f32; for (k, e) in [(-6f32, -13f32), (-3., -6.), (2., 4.), (6., 13.)] { d = d.min(seg(a, v, (3., -1.), (10., k * 1.4 - 1.))).min(seg(a, v, (10., k * 1.4 - 1.), (14.5, e))); }
-        let c = if (u / 5.).hypot((v - 6.) / 6.5) < 1. { [120, 90, 100, 255] } else if (u / 4.2).hypot((v + 4.) / 4.) < 1. { [140, 160, 190, 255] } else { [40, 130, 255, ((1.7 - d).clamp(0., 1.) * 255.) as u8] }; px[(y * 32 + x) * 4..][..4].copy_from_slice(&c); } }
+    let mut px = [0u8; 32 * 32 * 4];
+    let seg = |x: f32, y: f32, a: (f32, f32), b: (f32, f32)| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let k = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+        (x - a.0 - dx * k).hypot(y - a.1 - dy * k)
+    };
+    for y in 0..32 {
+        for x in 0..32 {
+            let (u, v) = (x as f32 - 15.5, y as f32 - 15.5);
+            let a = u.abs();
+            let mut d = 9f32;
+            for (k, e) in [(-6f32, -13f32), (-3., -6.), (2., 4.), (6., 13.)] {
+                d = d.min(seg(a, v, (3., -1.), (10., k * 1.4 - 1.))).min(seg(
+                    a,
+                    v,
+                    (10., k * 1.4 - 1.),
+                    (14.5, e),
+                ));
+            }
+            let c = if (u / 5.).hypot((v - 6.) / 6.5) < 1. {
+                [120, 90, 100, 255]
+            } else if (u / 4.2).hypot((v + 4.) / 4.) < 1. {
+                [140, 160, 190, 255]
+            } else {
+                [40, 130, 255, ((1.7 - d).clamp(0., 1.) * 255.) as u8]
+            };
+            px[(y * 32 + x) * 4..][..4].copy_from_slice(&c);
+        }
+    }
     px
 }
 /// all the rows without the submenus; the name of a submenu is a head
-#[cfg(test)] pub fn flat(m: Vec<Item>) -> Vec<Item> { m.into_iter().flat_map(|i| match i { More(s, inner) => std::iter::once(Head(s)).chain(flat(inner)).collect(), i => vec![i] }).collect() }
-#[cfg(test)] mod tests { use super::*;
-    #[test] fn no_number_stands_twice_and_settings_begin_at_ten() { let mut all = vec![]; for i in flat(tree()) { match i { Set(id, _) => { assert!(is_setting(id)); all.push(id); } Order(id, ..) => { assert!(!is_setting(id)); all.push(id); } _ => {} } } let n = all.len(); all.sort(); all.dedup(); assert_eq!(all.len(), n); }
-    #[test] fn it_forgets_only_when_you_are_sure() { FORGET.store(0, Relaxed); order(4, || false); assert_eq!(FORGET.load(Relaxed), 0); order(4, || true); assert_eq!(FORGET.swap(0, Relaxed), 1); }
-    #[test] fn it_is_not_asked_twice_at_once() { let mut inner = None; assert!(sure(|_, _| { inner = Some(sure(|_, _| true)); true })); assert_eq!(inner, Some(false)); assert!(!sure(|_, _| false)); }
+#[cfg(test)]
+pub fn flat(m: Vec<Item>) -> Vec<Item> {
+    m.into_iter()
+        .flat_map(|i| match i {
+            More(s, inner) => std::iter::once(Head(s)).chain(flat(inner)).collect(),
+            i => vec![i],
+        })
+        .collect()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn no_number_stands_twice_and_settings_begin_at_ten() {
+        let mut all = vec![];
+        for i in flat(tree()) {
+            match i {
+                Set(id, _) => {
+                    assert!(is_setting(id));
+                    all.push(id);
+                }
+                Order(id, ..) => {
+                    assert!(!is_setting(id));
+                    all.push(id);
+                }
+                _ => {}
+            }
+        }
+        let n = all.len();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), n);
+    }
+    #[test]
+    fn it_forgets_only_when_you_are_sure() {
+        FORGET.store(0, Relaxed);
+        order(4, || false);
+        assert_eq!(FORGET.load(Relaxed), 0);
+        order(4, || true);
+        assert_eq!(FORGET.swap(0, Relaxed), 1);
+    }
+    #[test]
+    fn it_is_not_asked_twice_at_once() {
+        let mut inner = None;
+        assert!(sure(|_, _| {
+            inner = Some(sure(|_, _| true));
+            true
+        }));
+        assert_eq!(inner, Some(false));
+        assert!(!sure(|_, _| false));
+    }
 }
