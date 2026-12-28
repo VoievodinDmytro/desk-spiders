@@ -10,7 +10,7 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ("Who", "Хто"), ("Tarantula", "Тарантул"), ("Black widow: runs about", "Чорна вдова: бігає"), ("Black widow: hangs on her thread", "Чорна вдова: висить на нитці"), ("Harvestman", "Косарик"), ("Jumping spider", "Павук-скакун"),
     ("Colour", "Колір"), ("Its own, as the species has", "Свій, як у породи"), ("Cobalt blue", "Синій кобальт"), ("Greenbottle: turquoise with a fiery belly", "Бірюза з вогняним черевцем"), ("Antilles pink", "Антильська троянда"), ("Golden knees", "Золоті коліна"),
     ("Bone", "Кістка"), ("Blood", "Кров"), ("Phosphor", "Фосфор"), ("Ice", "Лід"), ("Character", "Характер"), ("Temper", "Вдача"),
-    ("Bolder", "Сміливіший"), ("Shyer", "Полохливіший"), ("Merrier", "Веселіший"), ("Lazier", "Лінивіший"), ("Stalks the mouse", "Скрадається за мишкою"), ("Gets frightened", "Лякається"),
+    ("Stalks the mouse", "Скрадається за мишкою"), ("Gets frightened", "Лякається"),
     ("Dances", "Танцює"), ("Sleeps", "Спить"), ("One thing only:", "Лише одне:"), ("Alive: decides for itself", "Живий: сам вирішує"), ("Hunter: stalks the mouse", "Мисливець: скрадається за мишкою"), ("Shy: runs from the mouse", "Полохливий: тікає від мишки"),
     ("Sleeps until touched", "Спить, поки не торкнешся"), ("Walks about, runs to a click", "Гуляє сам, біжить на клік"), ("Threatens, then leaves", "Лякає, потім іде геть"), ("Dances, moves to a click", "Танцює, на клік перебігає"), ("The first dance: shakes on its legs", "Перший танець: трясеться на ногах"), ("Meme dances, one after another", "Мемні танці поспіль"),
     ("One dance or pose", "Один танець або поза"), ("The dance with figures", "Танець із фігурами"), ("Stick bug", "Паличник"), ("Crab rave", "Крабовий рейв"), ("Microwave", "Мікрохвильовка"), ("Nodding cat", "Кіт, що киває"),
@@ -35,12 +35,11 @@ pub fn kept(l: i32) -> i32 { if LANGS.iter().any(|x| x.0 == l) { l } else { 0 } 
 pub fn tr(s: &str) -> &str { match now() { 2 => ukrainian(s).unwrap_or(s), _ => s } }
 pub fn pick<'a>(uk: &'a str, en: &'a str) -> &'a str { match now() { 2 => uk, _ => en } }
 pub fn ukrainian(s: &str) -> Option<&'static str> { UKRAINIAN.iter().find(|w| w.0 == s).map(|w| w.1) }
-#[cfg(test)] mod tests { use super::*; use crate::menu::{tree, Item};
+#[cfg(test)] mod tests { use super::*; use crate::menu::{flat, tree, Item};
     /// what the menu would show without a translation
     #[test] fn every_word_is_there() {
-        fn words(m: &[Item], all: &mut Vec<&'static str>) { for i in m { match i { Item::Set(_, s) | Item::Order(_, s, _) | Item::Head(s) => all.push(s), Item::More(s, m) => { all.push(s); words(m, all); } Item::Said(_) | Item::Line => {} } } }
-        let mut all = vec!["Spider", "Spider: right click for the menu", "As in Windows", "As in macOS"]; words(&tree(), &mut all); assert!(all.len() > 70);
-        for s in all.into_iter().chain(crate::mode::NAMES).chain(crate::mind::WANTS).chain(crate::mode::BENT) { assert!(ukrainian(s).is_some(), "{s}"); } }
+        let mut all = vec!["Spider", "Spider: right click for the menu", "As in Windows", "As in macOS"]; all.extend(flat(tree()).into_iter().filter_map(|i| match i { Item::Set(_, s) | Item::Order(_, s, _) | Item::Head(s) => Some(s), Item::More(..) | Item::Said(_) | Item::Line => None })); assert!(all.len() > 70);
+        for s in all.into_iter().chain(crate::mode::NAMES).chain(crate::mind::WANTS) { assert!(ukrainian(s).is_some(), "{s}"); } }
     #[test] fn a_language_that_is_gone_becomes_that_of_the_system() { for (saved, now) in [(0, 0), (1, 0), (2, 2), (3, 3)] { assert_eq!(kept(saved), now, "{saved}"); } }
     #[test] fn the_language_of_a_menu_row() { for (id, l) in [(129, None), (130, Some(0)), (131, None), (132, Some(2)), (133, Some(3)), (134, None)] { assert_eq!(of_id(id), l, "{id}"); } for l in [0, 2, 3] { assert_eq!(of_id(id_of(l)), Some(l)); } }
     #[test] fn the_language_of_windows() { for (id, l) in [(0x0422, 2), (0x0409, 3), (0x0407, 3)] { assert_eq!(by_id(id), l, "{id:#x}"); } }

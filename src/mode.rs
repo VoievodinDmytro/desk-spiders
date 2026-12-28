@@ -32,7 +32,6 @@ impl Mode {
 
 /// a living animal: nobody tells it what to do. It has a fright, a joy, a tiredness, and by them it chooses for a while one of the tempers above
 pub const MAY: [&str; 4] = ["Stalks the mouse", "Gets frightened", "Dances", "Sleeps"];
-pub const BENT: [&str; 5] = ["Its own, as the species has", "Bolder", "Shyer", "Merrier", "Lazier"];
 /// bold, shy, merry, lazy: tarantula, widow, widow on her thread, harvestman
 pub const BORN: [[f32; 4]; 5] = [[0.70, 0.25, 0.25, 0.35], [0.25, 0.90, 0.30, 0.30], [0.0, 0.30, 0.35, 0.40], [0.05, 0.50, 0.90, 0.20], [0.95, 0.20, 0.60, 0.20]];
 pub struct Soul { mode: Mode, pub drive: i32, left: f32, fright: f32, joy: f32, tired: f32, quiet: f32, speed: f32, was: (f32, f32), called: Option<(f32, f32)>, party: bool, danced: f32, last: f32, bored: f32, pub came: i32, dice: Dice }

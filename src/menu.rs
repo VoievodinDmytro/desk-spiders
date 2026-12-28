@@ -31,9 +31,10 @@ pub fn badge() -> [u8; 4096] {
         let c = if (u / 5.).hypot((v - 6.) / 6.5) < 1. { [120, 90, 100, 255] } else if (u / 4.2).hypot((v + 4.) / 4.) < 1. { [140, 160, 190, 255] } else { [40, 130, 255, ((1.7 - d).clamp(0., 1.) * 255.) as u8] }; px[(y * 32 + x) * 4..][..4].copy_from_slice(&c); } }
     px
 }
+/// all the rows without the submenus; the name of a submenu is a head
+#[cfg(test)] pub fn flat(m: Vec<Item>) -> Vec<Item> { m.into_iter().flat_map(|i| match i { More(s, inner) => std::iter::once(Head(s)).chain(flat(inner)).collect(), i => vec![i] }).collect() }
 #[cfg(test)] mod tests { use super::*;
-    fn ids(items: &[Item], all: &mut Vec<u32>) { for i in items { match i { Set(id, _) | Order(id, ..) => all.push(*id), More(_, m) => ids(m, all), _ => {} } } }
-    #[test] fn no_number_stands_twice_and_settings_begin_at_ten() { let mut all = vec![]; ids(&tree(), &mut all); let n = all.len(); all.sort(); all.dedup(); assert_eq!(all.len(), n); fn check(m: &[Item]) { for i in m { match i { Set(id, _) => assert!(is_setting(*id)), Order(id, ..) => assert!(!is_setting(*id)), More(_, m) => check(m), _ => {} } } } check(&tree()); }
+    #[test] fn no_number_stands_twice_and_settings_begin_at_ten() { let mut all = vec![]; for i in flat(tree()) { match i { Set(id, _) => { assert!(is_setting(id)); all.push(id); } Order(id, ..) => { assert!(!is_setting(id)); all.push(id); } _ => {} } } let n = all.len(); all.sort(); all.dedup(); assert_eq!(all.len(), n); }
     #[test] fn it_forgets_only_when_you_are_sure() { FORGET.store(0, Relaxed); order(4, || false); assert_eq!(FORGET.load(Relaxed), 0); order(4, || true); assert_eq!(FORGET.swap(0, Relaxed), 1); }
     #[test] fn it_is_not_asked_twice_at_once() { let mut inner = None; assert!(sure(|_, _| { inner = Some(sure(|_, _| true)); true })); assert_eq!(inner, Some(false)); assert!(!sure(|_, _| false)); }
 }
