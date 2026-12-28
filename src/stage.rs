@@ -1,0 +1,79 @@
+// Light, letters and the camera: from a skeleton to a picture made of characters.
+use crate::{beast::*, gl::*, math::*};
+macro_rules! glsl { ($n:literal) => { include_str!(concat!("../data/", $n, ".glsl")) } }
+const TRI: u32 = 4; const STRIP: u32 = 5;
+pub struct Stage {
+    g: Gl, limb: Prog, ball: Prog, hair: Prog, floor: Prog, pick: Prog, show: Prog, veil: Prog, va: [u32; 4], vb: [u32; 3], hairs: i32, shape: u32, font: u32, fonts: Vec<Vec<u8>>,
+    tex: Vec<u32>, fbo: Vec<(u32, u32)>, turn: usize, old: (i32, i32), pub cw: i32, pub cols: i32, pub rows: i32, pub unit: f32, full: (f32, f32), pub cell0: (i32, i32), o: V, f: V, x: V, y: V, k: f32, pos: V, tap: V, t: f32, picture: (u32, u32), lit: f32, mid: f32, pub day: f32, hangs: bool, gloss: bool, post: [u32; 2], sent: Option<(i32, i32)>, odd: usize, here: (V, f32, f32), pub bright: f32, pub clear: f32, pub skin: usize, worn: usize, fur: Vec<[f32; 11]>,
+}
+impl Stage {
+    /// part: how much of the fur to grow
+    pub fn new(g: Gl, kind: &dyn Animal, part: usize) -> Stage { unsafe {
+        let p = |n, v, f| g.program(n, v, f); let full = glsl!("full"); let (limb, ball, hair) = (p("limb", glsl!("limb_v"), glsl!("limb_f")), p("ball", glsl!("ball_v"), glsl!("ball_f")), p("hair", glsl!("hair_v"), glsl!("hair_f"))); let (floor, pick, show, veil) = (p("floor", full, glsl!("floor")), p("pick", full, glsl!("pick")), p("show", full, glsl!("show")), p("veil", full, glsl!("veil")));
+        let (mut va, mut vb, mut quad) = ([0; 4], [0; 3], 0); (g.GenVertexArrays)(4, va.as_mut_ptr()); (g.GenBuffers)(3, vb.as_mut_ptr()); (g.GenBuffers)(1, &mut quad); g.fill(quad, &[0f32, 0., 1., 0., 0., 1., 1., 1.], 0x88E4);
+        let fur: Vec<_> = kind.fur().into_iter().step_by(part).collect(); g.fill(vb[2], &fur, 0x88E4); let q = [("q", 2)];
+        (g.BindVertexArray)(va[0]); g.feed(&limb, quad, &q, 0); g.feed(&limb, vb[0], &[("a", 4), ("b", 4), ("ca", 3), ("cb", 3)], 1);
+        (g.BindVertexArray)(va[1]); g.feed(&ball, quad, &q, 0); g.feed(&ball, vb[1], &[("at", 3), ("size", 3), ("a0", 3), ("a1", 3), ("a2", 3), ("col", 3), ("kind", 1)], 1);
+        (g.BindVertexArray)(va[2]); g.feed(&hair, quad, &q, 0); g.feed(&hair, vb[2], &[("s0", 4), ("s1", 4), ("hc", 3)], 1);
+        let shape = g.tex(6, 95, 0x8814, 0x1908, 0x1406, include_bytes!("../data/shape.bin").as_ptr()); let fonts = vec![include_bytes!("../data/font4.bin").to_vec(), include_bytes!("../data/font5.bin").to_vec(), include_bytes!("../data/font6.bin").to_vec(), include_bytes!("../data/font7.bin").to_vec(), include_bytes!("../data/font8.bin").to_vec()];
+        let z = V(0., 0., 0.); Stage { g, limb, ball, hair, floor, pick, show, veil, va, vb, hairs: fur.len() as i32, shape, font: 0, fonts, tex: vec![], fbo: vec![], turn: 0, old: (0, 0), cw: 5, cols: 0, rows: 0, unit: 0., full: (0., 0.), cell0: (0, 0), o: z, f: z, x: z, y: z, k: 1., pos: z, tap: V(0., 0., -99.), t: 0., picture: (0, 0), lit: 0., mid: 0., day: -1., hangs: kind.hangs(), gloss: kind.glossy(), post: [0; 2], sent: None, odd: 0, here: (z, 0., 0.), bright: 1., clear: 1., skin: 0, worn: 0, fur } } }
+    /// w, h: the whole place in pixels. unit > 0: over the desktop, so many pixels in one unit, and only a small canvas round the animal is drawn
+    pub fn size(&mut self, w: i32, h: i32, cw: i32, unit: f32) { unsafe {
+        let g = &self.g; self.cw = cw; self.unit = unit; self.full = (w as f32, h as f32); if unit > 0. { self.cols = (unit * 8.8 / cw as f32).ceil() as i32; self.rows = if self.hangs { h / cw / 2 + 1 } else { (unit * 8.8 / cw as f32 / 2.).ceil() as i32 }; } else { self.cols = (w / cw).max(8); self.rows = (h / cw / 2).max(6); }
+        if self.font != 0 { (g.DeleteTextures)(1, &self.font); } for t in self.tex.drain(..) { (g.DeleteTextures)(1, &t); } for (f, r) in self.fbo.drain(..) { (g.DeleteFramebuffers)(1, &f); if r != 0 { (g.DeleteRenderbuffers)(1, &r); } }
+        self.font = g.tex(cw * 95, cw * 2, 0x8229, 0x1903, 0x1401, self.fonts[(cw - 4) as usize].as_ptr()); let (sw, sh) = (self.cols * 3, self.rows * 6); let null = std::ptr::null();
+        for (a, b, fmt, c, d) in [(sw, sh, 0x881A, 0x1908, true), (sw, sh, 0x822D, 0x1903, false), (sw, sh, 0x881A, 0x1908, false), (self.cols, self.rows, 0x881A, 0x1908, false), (self.cols, self.rows, 0x881A, 0x1908, false), (self.cols * cw, self.rows * cw * 2, 0x8058, 0x1908, false)] {
+            let t = g.tex(a, b, fmt, c, 0x1406, null); self.tex.push(t); self.fbo.push(g.target(t, if d { Some((a, b)) } else { None })); (g.ClearColor)(0., 0., 0., 0.); (g.Clear)(0x4000); }
+        self.picture = self.fbo[5]; self.sent = None; if self.post[0] == 0 { (g.GenBuffers)(2, self.post.as_mut_ptr()); } for p in self.post { (g.BindBuffer)(0x88EB, p); (g.BufferData)(0x88EB, (self.cols * self.rows * cw * cw * 8) as isize, null as _, 0x88E1); } (g.BindBuffer)(0x88EB, 0); } }
+    fn sub(&self) -> (f32, f32) { (self.full.0 / self.cw as f32 * 3., self.full.1 / self.cw as f32 * 3.) }
+    pub fn camera(&mut self) {
+        let t = self.t; let s = self.sub();
+        if self.unit > 0. { self.o = V(0., -17., 30.); self.f = (self.o * -1.).unit(); self.k = self.unit / self.cw as f32 * 3. * 34.5; }
+        else { let g = V(self.pos.0 * 0.75, self.pos.1 * 0.75, 0.34); self.o = g + V(-1.5 + 0.30 * (t * 0.13).sin(), -6.4, 4.3 + 0.15 * (t * 0.09).sin()); self.f = (g - self.o).unit(); self.k = (s.1 * 1.62).min(s.0 * 1.1); }
+        self.x = self.f.cross(V(0., 0., 1.)).unit(); self.y = self.x.cross(self.f);
+    }
+    /// a pixel of the whole place -> a point of the ground
+    pub fn ground(&self, x: f32, y: f32) -> Option<V> { let s = self.sub(); if self.unit > 0. { let p = self.x * ((x - self.full.0 / 2.) / self.unit) - self.y * ((y - self.full.1 / 2.) / self.unit); let p = p - self.f * (p.2 / self.f.2); return Some(V(p.0, p.1, 0.)); } let q = 3. / self.cw as f32; let d = self.x * ((x * q - s.0 / 2.) / self.k) - self.y * ((y * q - s.1 / 2.) / self.k) + self.f; if d.2 > -0.03 { None } else { let p = self.o + d * (-self.o.2 / d.2); Some(V(p.0, p.1, 0.)) } }
+    pub fn step(&mut self, b: &mut dyn Animal, dt: f32, click: Option<(f32, f32)>) {
+        self.t += dt; self.camera(); if self.day >= 0. { self.mid += (self.lit - self.mid) * ez(dt, 7.); self.day += (self.mid - self.day) * ez(dt, 7.); } // twice, so that it also begins softly
+        let (u, w) = (self.unit, self.full); let mut at = click.and_then(|c| self.world(c.0, c.1));
+        if self.hangs { b.room(V(-w.0 / 2. / u, -w.1 / 2. / u, 0.), V(w.0 / 2. / u, w.1 / 2. / u, 0.)); } else if self.unit > 0. { if let (Some(p), Some(q)) = (self.ground(w.0 * 0.12, w.1 * 0.85), self.ground(w.0 * 0.88, w.1 * 0.2)) { b.room(V(p.0, p.1, 0.), V(-p.0, q.1, 0.)); } } else if at.map_or(false, |p| p.len() > 7.) { at = None; }
+        if let Some(p) = at { self.tap = V(p.0, p.1, self.t); } b.step(dt, at); let bp = b.place(); self.pos = self.pos + (bp - self.pos) * ez(dt, 1.1);
+        if self.unit > 0. { let s = self.sub(); let q = self.k / 34.5; let (x, y) = (s.0 / 2. + bp.dot(self.x) * q, s.1 / 2. - bp.dot(self.y) * q); self.here = (bp, x, y); self.old = self.cell0; self.cell0 = ((x / 3.).round() as i32 - self.cols / 2, if self.hangs { 0 } else { (y / 6.).round() as i32 - self.rows / 2 }); }
+    }
+    unsafe fn eye(&self, p: &Prog, shade: i32) { let g = &self.g; (g.UseProgram)(p.0); let c = if self.unit > 0. { (self.here.1 - self.cell0.0 as f32 * 3., self.here.2 - self.cell0.1 as f32 * 6.) } else { ((self.cols * 3) as f32 / 2., (self.rows * 6) as f32 / 2.) };
+        let from = if self.unit > 0. { self.here.0 - self.f * 34.5 } else { self.o }; // over the desktop the eye goes with the animal: it is seen the same way in every corner
+        let n = self.f * -1.; let (l, back, plane) = if self.hangs { ((self.x * -0.45 + self.y * 0.62 + n * 0.62).unit(), (self.x * 0.8 + self.y * 0.35 + n * 0.05).unit(), (n, -1.6)) } else { (V(-0.62, 0.30, 0.86).unit(), V(0.75, 0.65, 0.35).unit(), (V(0., 0., 1.), 0.)) };
+        (g.Uniform4f)(g.at(p, "G"), plane.0.0, plane.0.1, plane.0.2, plane.1); (g.Uniform3f)(g.at(p, "Back"), back.0, back.1, back.2); (g.Uniform1f)(g.at(p, "gloss"), self.gloss as i32 as f32); for (n, v) in [("O", from), ("F", self.f), ("X", self.x), ("Y", self.y), ("L", l)] { (g.Uniform3f)(g.at(p, n), v.0, v.1, v.2); } (g.Uniform2f)(g.at(p, "R"), (self.cols * 3) as f32, (self.rows * 6) as f32); (g.Uniform2f)(g.at(p, "Ce"), c.0, c.1); (g.Uniform1f)(g.at(p, "K"), self.k); (g.Uniform1f)(g.at(p, "T"), self.t); (g.Uniform1i)(g.at(p, "shade"), shade); let k = &SKINS[self.skin]; for (n, v) in [("Edge", k.edge), ("Sign", k.sign)] { (g.Uniform3f)(g.at(p, n), v[0], v[1], v[2]); } }
+    unsafe fn bind(&self, p: &Prog, t: &[(&str, u32)]) { let g = &self.g; for (i, (n, t)) in t.iter().enumerate() { (g.ActiveTexture)(0x84C0 + i as u32); (g.BindTexture)(0x0DE1, *t); (g.Uniform1i)(g.at(p, n), i as i32); } }
+    /// into: 0 = the window itself, else the picture that pixels() reads; back: 0 bare letters, 1 thin edge, 2 dark body
+    pub fn draw(&mut self, b: &dyn Animal, back: i32, offset: (i32, i32), window: Option<(i32, i32)>) { unsafe {
+        let skin = &SKINS[self.skin]; if self.worn != self.skin { self.worn = self.skin; let mut f = self.fur.clone(); for h in &mut f { let c = skin.on([h[8], h[9], h[10]], true); h[8..].copy_from_slice(&c); } self.g.fill(self.vb[2], &f, 0x88E4); }
+        let limbs: Vec<Limb> = b.limbs().iter().map(|l| Limb { ca: skin.on(l.ca, false), cb: skin.on(l.cb, false), ..*l }).collect(); let balls: Vec<Ball> = b.balls().iter().map(|l| Ball { col: if l.kind == 2. { l.col } else { skin.on(l.col, false) }, ..*l }).collect();
+        let g = &self.g; let (sw, sh) = (self.cols * 3, self.rows * 6); let desk = self.unit > 0.; g.fill(self.vb[0], &limbs, 0x88E0); g.fill(self.vb[1], &balls, 0x88E0); (g.Disable)(0x0BE2); (g.Viewport)(0, 0, sw, sh); (g.ClearColor)(0., 0., 0., 0.);
+        for (f, shade) in [(1, 1), (0, 0)] {
+            (g.BindFramebuffer)(0x8D40, self.fbo[f].0); (g.Clear)(0x4100); if shade == 1 { (g.Disable)(0x0B71) } else { (g.Enable)(0x0B71) }
+            self.eye(&self.limb, shade); (g.BindVertexArray)(self.va[0]); (g.DrawArraysInstanced)(STRIP, 0, 4, b.limbs().len() as i32); self.eye(&self.ball, shade); (g.BindVertexArray)(self.va[1]); (g.DrawArraysInstanced)(STRIP, 0, 4, b.balls().len() as i32);
+        }
+        self.eye(&self.hair, 0); let h = &self.hair; let lim = |f: fn(&Limb) -> [f32; 4]| -> Vec<f32> { b.limbs().iter().flat_map(f).collect() }; let n = b.limbs().len() as i32;
+        (g.Uniform4fv)(g.at(h, "La"), n, lim(|l| [l.a.0, l.a.1, l.a.2, l.ra]).as_ptr()); (g.Uniform4fv)(g.at(h, "Lb"), n, lim(|l| [l.b.0, l.b.1, l.b.2, l.rb]).as_ptr()); let c: Vec<C> = limbs.iter().map(|l| l.ca).collect(); (g.Uniform3fv)(g.at(h, "Lc"), n, c.as_ptr() as _); let c: Vec<C> = limbs.iter().map(|l| l.cb).collect(); (g.Uniform3fv)(g.at(h, "Ld"), n, c.as_ptr() as _);
+        let n = b.balls().len() as i32; let c: Vec<V> = b.balls().iter().map(|l| l.at).collect(); (g.Uniform3fv)(g.at(h, "Bp"), n, c.as_ptr() as _); let c: Vec<V> = b.balls().iter().map(|l| l.half).collect(); (g.Uniform3fv)(g.at(h, "Bs"), n, c.as_ptr() as _); let c: Vec<M> = b.balls().iter().map(|l| l.m).collect(); (g.UniformMatrix3fv)(g.at(h, "Bm"), n, 0, c.as_ptr() as _);
+        (g.BindVertexArray)(self.va[2]); (g.DrawArraysInstanced)(STRIP, 0, 4, self.hairs); (g.Disable)(0x0B71); (g.BindVertexArray)(self.va[3]);
+        let mut tone = self.tex[0]; if !desk { tone = self.tex[2]; let p = &self.floor; (g.BindFramebuffer)(0x8D40, self.fbo[2].0); self.eye(p, 0); (g.Uniform4f)(g.at(p, "tap"), self.tap.0, self.tap.1, self.tap.2, 0.); (g.Uniform2f)(g.at(p, "lamp"), self.pos.0 * 0.8, self.pos.1 * 0.8); (g.Uniform1f)(g.at(p, "bare"), 0.); self.bind(p, &[("beast", self.tex[0]), ("dark", self.tex[1])]); (g.DrawArrays)(TRI, 0, 3); }
+        let (now, was) = (3 + self.turn, 4 - self.turn); let p = &self.pick; (g.BindFramebuffer)(0x8D40, self.fbo[now].0); (g.Viewport)(0, 0, self.cols, self.rows); (g.UseProgram)(p.0); (g.Uniform1i)(g.at(p, "count"), 95); (g.Uniform1i)(g.at(p, "thin"), 26); (g.Uniform2i)(g.at(p, "move"), self.cell0.0 - self.old.0, self.old.1 - self.cell0.1); self.bind(p, &[("tone", tone), ("shape", self.shape), ("before", self.tex[was])]); (g.DrawArrays)(TRI, 0, 3);
+        let p = if desk { &self.veil } else { &self.show }; let (w, h) = window.unwrap_or((self.cols * self.cw, self.rows * self.cw * 2)); (g.BindFramebuffer)(0x8D40, if window.is_some() { 0 } else { self.picture.0 }); (g.Viewport)(0, 0, w, h); (g.UseProgram)(p.0); (g.Uniform2f)(g.at(p, "cell"), self.cw as f32, (self.cw * 2) as f32); (g.Uniform2f)(g.at(p, "off"), offset.0 as f32, offset.1 as f32);
+        if desk { (g.Uniform1f)(g.at(p, "bright"), self.bright); (g.Uniform1f)(g.at(p, "clear"), self.clear); (g.Uniform1i)(g.at(p, "back"), back); self.bind(p, &[("cells", self.tex[now]), ("font", self.font), ("tone", self.tex[0]), ("dark", self.tex[1])]); (g.Uniform1f)(g.at(p, "day"), self.day.max(0.)); } else { self.bind(p, &[("cells", self.tex[now]), ("font", self.font)]); }
+        (g.DrawArrays)(TRI, 0, 3); self.turn = 1 - self.turn; } }
+    /// the picture of the frame before this one and its place in cells: nobody waits for the video card
+    pub fn earlier(&mut self, to: *mut u8) -> Option<(i32, i32)> { unsafe {
+        let g = &self.g; let (w, h) = (self.cols * self.cw, self.rows * self.cw * 2); (g.BindFramebuffer)(0x8D40, self.picture.0); (g.BindBuffer)(0x88EB, self.post[self.odd]); (g.ReadPixels)(0, 0, w, h, 0x80E1, 0x1401, std::ptr::null_mut()); self.odd = 1 - self.odd; let was = self.sent.replace(self.cell0);
+        if was.is_some() { (g.BindBuffer)(0x88EB, self.post[self.odd]); let p = (g.MapBuffer)(0x88EB, 0x88B8); if !p.is_null() { std::ptr::copy_nonoverlapping(p, to, (w * h * 4) as usize); } (g.UnmapBuffer)(0x88EB); } (g.BindBuffer)(0x88EB, 0); was } }
+    /// a point of the screen in the animal's own world: the ground, or the plane of the thread
+    pub fn world(&self, x: f32, y: f32) -> Option<V> { let (u, w) = (self.unit, self.full); if self.hangs { Some(V((x - w.0 / 2.) / u, (w.1 / 2. - y) / u, 0.)) } else { self.ground(x, y) } }
+    pub fn changing(&self) -> bool { self.day >= 0. && (self.lit - self.day).abs() > 0.01 }
+    pub fn world_of(&self, b: &dyn Animal) -> V { let p = b.place(); if self.hangs { V(p.0, p.dot(self.y), 0.) } else { p } }
+    /// how light it is behind the animal, 0..1: the body comes out as much as it is light there, with no threshold to jump over
+    pub fn behind(&mut self, light: f32) { self.lit = smooth(((light - 0.08) / 0.24).clamp(0., 1.)); if self.day < 0. { self.day = self.lit; self.mid = self.lit; } }
+    /// the last picture, blue first, from the lower row up, as Windows likes it
+    pub fn pixels(&self, to: *mut u8) { unsafe { let g = &self.g; (g.BindFramebuffer)(0x8D40, self.picture.0); (g.ReadPixels)(0, 0, self.cols * self.cw, self.rows * self.cw * 2, 0x80E1, 0x1401, to as _); } }
+}
