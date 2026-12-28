@@ -7,7 +7,7 @@ pub static BENT: AtomicI32 = AtomicI32::new(0);
 pub static LIGHT: AtomicI32 = AtomicI32::new(100);
 pub static CLEAR: AtomicI32 = AtomicI32::new(100);
 pub static MODE: AtomicI32 = AtomicI32::new(ALIVE);
-pub static SIZE: AtomicI32 = AtomicI32::new(62);
+pub static SIZE: AtomicI32 = AtomicI32::new(42);
 pub static BACK: AtomicI32 = AtomicI32::new(ITSELF);
 pub static CLICK: AtomicI32 = AtomicI32::new(1);
 pub static HIDE: AtomicI32 = AtomicI32::new(0);
@@ -18,10 +18,10 @@ pub const ITSELF: i32 = 4;
 /// what it is at heart: 1 a real spider, 0 a cartoon
 pub static JERKS: AtomicI32 = AtomicI32::new(1);
 /// what is saved, in its order in the file, and what may come back from there
-static KEPT: [(&AtomicI32, fn(i32) -> i32); 14] = [
+static KEPT: [(&AtomicI32, fn(i32) -> i32); 15] = [
     (&KIND, |v| v.clamp(0, 4)),
     (&MODE, |v| if v <= 0 { ALIVE } else { v.min(ALIVE) }),
-    (&SIZE, |v| v.clamp(42, 90)),
+    (&SIZE, |v| v.clamp(14, 90)),
     (&BACK, |v| v.clamp(0, 4)),
     (&CLICK, |v| v.clamp(0, 1)),
     (&SKIN, |v| v.clamp(0, 8)),
@@ -30,10 +30,16 @@ static KEPT: [(&AtomicI32, fn(i32) -> i32); 14] = [
     (&MAY, |v| v.clamp(0, 15)),
     (&BENT, |v| v.clamp(0, 4)),
     (&OWN, |v| v.clamp(0, 6)),
-    (&NOISE, |v| v.clamp(0, 7)),
+    (&NOISE, |v| v.clamp(0, 47)),
     (&JERKS, |v| v.clamp(0, 1)),
     (&LANG, kept),
+    (&FLIES, |v| v.clamp(0, 1)),
 ];
+/// flies come by themselves
+pub static FLIES: AtomicI32 = AtomicI32::new(1);
+/// one was let out from the menu
+pub static GIFT: AtomicI32 = AtomicI32::new(0);
+/// the effects in the bits 0-2; 8: no cobweb; from 16 on: how well the cobweb is seen
 pub static NOISE: AtomicI32 = AtomicI32::new(1);
 pub static OWN: AtomicI32 = AtomicI32::new(0);
 pub static FORGET: AtomicI32 = AtomicI32::new(0);
@@ -75,6 +81,7 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
     Some(match id {
         10..=12 => (&SIZE, Is(SIZES[i as usize])),
         15 | 16 => (&JERKS, Is(16 - id as i32)),
+        18 => (&FLIES, Bit(0)),
         19 => (&CLICK, Bit(0)),
         20..=24 => (&BACK, Is(i)),
         30..=38 => (&MODE, Or(i, ALIVE)),
@@ -248,6 +255,22 @@ mod tests {
             assert_eq!(at(also(id)), at(goes), "{id}");
         }
     }
+    /// spiders.txt as the version 0.2.0 wrote it has 14 numbers: nothing is reset, the newer ones stay as they are
+    #[test]
+    fn the_settings_of_0_2_0_are_read_as_they_were() {
+        for (file, lang) in [
+            ("3 13 90 2 0 8 65 50 7 4 6 5 0 2", 2),
+            ("1 4 42 1 1 2 100 75 15 0 0 1 1 1", 0),
+        ] {
+            let read = saved(file);
+            assert_eq!(read.len(), 14, "{file}");
+            for (i, (word, (a, v))) in file.split(' ').zip(read).enumerate() {
+                assert!(std::ptr::eq(a, KEPT[i].0), "{i}");
+                let was: i32 = word.parse().unwrap();
+                assert_eq!(v, if i == 13 { lang } else { was }, "{i}: {file}");
+            }
+        }
+    }
     #[test]
     fn what_is_saved_comes_back_within_its_limits() {
         let read = |s| saved(s).into_iter().map(|x| x.1).collect::<Vec<_>>();
@@ -257,12 +280,12 @@ mod tests {
                 &[4, 13, 62, 2, 0, 8, 65, 50, 7, 4, 6, 5, 0, 2][..],
             ),
             (
-                "9 99 999 9 9 99 999 999 99 9 9 9 9 1",
-                &[4, 20, 90, 4, 1, 8, 140, 100, 15, 4, 6, 7, 1, 0],
+                "9 99 999 9 9 99 999 999 99 9 9 99 9 1 9",
+                &[4, 20, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
             ),
             (
                 "-1 0 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 5 5",
-                &[0, 20, 42, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0],
+                &[0, 20, 14, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0, 1],
             ),
             ("1 2", &[1, 2]),
             ("", &[]),
