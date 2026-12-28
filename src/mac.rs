@@ -57,7 +57,7 @@ fn in_main(f: impl FnOnce() + Send + 'static) {
     unsafe { dispatch_async_f(addr_of!(_dispatch_main_q), Box::into_raw(Box::new(Box::new(f) as Job)) as Id, now) }
 }
 
-pub fn say(s: &str) { println!("{s}"); if wants_notice(std::io::stdout().is_terminal(), std::env::args().len()) { let _pool = Pool::new(); unsafe { CFUserNotificationDisplayNotice(0., 0, null_mut(), null_mut(), null_mut(), text(tr("Паук")), text(s), null_mut()); } } }
+pub fn say(s: &str) { println!("{s}"); if wants_notice(std::io::stdout().is_terminal(), std::env::args().len()) { let _pool = Pool::new(); unsafe { CFUserNotificationDisplayNotice(0., 0, null_mut(), null_mut(), null_mut(), text(tr("Spider")), text(s), null_mut()); } } }
 const REGULAR: isize = 0; const ACCESSORY: isize = 1;
 pub fn run(life: impl FnOnce() + Send + 'static) { begin(ACCESSORY, life) }
 fn begin(policy: isize, life: impl FnOnce() + Send + 'static) { unsafe {
@@ -170,7 +170,7 @@ unsafe fn draw(me: Id) {
     write(send!(i, c"title" => Id), TEXT); if on(send!(i, c"tag" => isize) as u32) { write(text("✓"), TICK); } }
 unsafe fn ticks(menu: Id) { for k in 0..send!(menu, c"numberOfItems" => isize) { let i = send!(menu, c"itemAtIndex:", isize: k => Id); let id = send!(i, c"tag" => isize) as u32; let inner = send!(i, c"submenu" => Id); if !inner.is_null() { ticks(inner); } else if is_setting(id) { send!(i, c"setState:", isize: on(id) as isize); send!(send!(i, c"view" => Id), c"setNeedsDisplay:", bool: true); } } }
 /// yes or no, and no is under the Enter key
-unsafe fn question(words: &str, title: &str) -> Id { let a = new(c"NSAlert"); send!(a, c"setMessageText:", Id: text(title)); send!(a, c"setInformativeText:", Id: text(words)); for s in [pick("Нет", "Ні", "No"), pick("Да", "Так", "Yes")] { send!(a, c"addButtonWithTitle:", Id: text(s) => Id); } a }
+unsafe fn question(words: &str, title: &str) -> Id { let a = new(c"NSAlert"); send!(a, c"setMessageText:", Id: text(title)); send!(a, c"setInformativeText:", Id: text(words)); for s in [pick("Ні", "No"), pick("Так", "Yes")] { send!(a, c"addButtonWithTitle:", Id: text(s) => Id); } a }
 fn ask() -> bool { sure(|words, title| unsafe { let a = question(words, title); send!(send!(class(c"NSApplication"), c"sharedApplication" => Id), c"activateIgnoringOtherApps:", bool: true); let yes = send!(a, c"runModal" => isize) == 1001; CFRelease(a); yes }) }
 pub fn answer() { unsafe { let _pool = Pool::new(); send!(class(c"NSApplication"), c"sharedApplication" => Id); let all = send!(question("", ""), c"buttons" => Id); for k in 0..CFArrayGetCount(all) { let b = CFArrayGetValueAtIndex(all, k); println!("{}: Enter {}", string(send!(b, c"title" => Id)), string(send!(b, c"keyEquivalent" => Id)) == "\r"); } } }
 pub fn rehearse(sub: usize, items: [u32; 2], watched: fn() -> String) { unsafe {
@@ -230,7 +230,7 @@ unsafe fn glass(w: i32, h: i32) {
     extern "C" fn typed(_: Id, _: Sel, e: Id) { match key(&unsafe { string(send!(e, c"charactersIgnoringModifiers" => Id)) }) { Some(Key::Quit) => QUIT.store(1, Relaxed), Some(Key::Letters(n)) => { KEY.fetch_add(n, Relaxed); } None => {} } }
     extern "C" fn yes(_: Id, _: Sel) -> bool { true }
     let view = send!(kind(c"NSView", c"SpiderGlass", &[(c"mouseDown:", down as _, c"v@:@"), (c"keyDown:", typed as _, c"v@:@"), (c"acceptsFirstResponder", yes as _, c"B@:")]), c"new" => Id);
-    let win = hanger(rect(0., 0., w as f64, h as f64), 15, view); send!(win, c"setTitle:", Id: text(tr("Паук"))); send!(win, c"setBackgroundColor:", Id: send!(class(c"NSColor"), c"blackColor" => Id)); send!(win, c"setDelegate:", Id: hand()); send!(win, c"center");
+    let win = hanger(rect(0., 0., w as f64, h as f64), 15, view); send!(win, c"setTitle:", Id: text(tr("Spider"))); send!(win, c"setBackgroundColor:", Id: send!(class(c"NSColor"), c"blackColor" => Id)); send!(win, c"setDelegate:", Id: hand()); send!(win, c"center");
     send!(win, c"makeFirstResponder:", Id: view => bool); send!(win, c"makeKeyAndOrderFront:", Id: null_mut()); send!(send!(class(c"NSApplication"), c"sharedApplication" => Id), c"activateIgnoringOtherApps:", bool: true); measure(win);
 }
 pub fn window(test: f32) { begin(REGULAR, move || {

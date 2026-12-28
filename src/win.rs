@@ -1,6 +1,6 @@
 // Windows: a layered window of the size of the animal, the icon near the clock, the ordinary window.
 #![allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
-use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::tr, math::*, menu::{badge, order, sure, tree, Item}, stage::Stage};
+use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::tr, math::*, menu::{badge, doubt, order, sure, tree, Item}, stage::Stage};
 use std::{ffi::c_void, ptr::{null, null_mut}, sync::atomic::{AtomicI32, Ordering::Relaxed}, time::Instant};
 type H = *mut c_void; type W = usize; type L = isize;
 #[repr(C)] #[derive(Clone, Copy, Default)] struct PT { x: i32, y: i32 }
@@ -21,7 +21,7 @@ type H = *mut c_void; type W = usize; type L = isize;
 #[link(name = "kernel32")] extern "system" { fn CreateMutexW(a: H, o: i32, n: *const u16) -> H; fn GetLastError() -> u32; fn GetCurrentProcess() -> H; fn GetCurrentProcessId() -> u32; fn SetPriorityClass(p: H, c: u32) -> i32; fn GetProcessTimes(p: H, a: *mut u64, b: *mut u64, k: *mut u64, u: *mut u64) -> i32; fn AttachConsole(p: u32) -> i32; }
 #[link(name = "shell32")] extern "system" { fn Shell_NotifyIconW(m: u32, d: *const NID) -> i32; }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
-pub fn say(s: &str) { unsafe { AttachConsole(u32::MAX); } println!("{s}"); if wants_notice(false, std::env::args().len()) { unsafe { MessageBoxW(null_mut(), wide(s).as_ptr(), wide("Паук").as_ptr(), 0x10); } } }
+pub fn say(s: &str) { unsafe { AttachConsole(u32::MAX); } println!("{s}"); if wants_notice(false, std::env::args().len()) { unsafe { MessageBoxW(null_mut(), wide(s).as_ptr(), wide(tr("Spider")).as_ptr(), 0x10); } } }
 static KEY: AtomicI32 = AtomicI32::new(0); static HIT: AtomicI32 = AtomicI32::new(-1); static REBORN: AtomicI32 = AtomicI32::new(0);
 unsafe extern "system" fn proc(h: H, m: u32, w: W, l: L) -> L {
     match m {
@@ -42,14 +42,14 @@ unsafe fn menu(h: H) {
 /// yes or no, and no is under the Enter key
 fn ask(h: H) -> bool { sure(|text, title| unsafe { MessageBoxW(h, wide(text).as_ptr(), wide(title).as_ptr(), 0x4 | 0x20 | 0x100 | 0x10000 | 0x40000) == 6 }) }
 pub fn answer() { unsafe {
-    for b in [7usize, 6] { std::thread::spawn(move || { for _ in 0..40 { std::thread::sleep(std::time::Duration::from_millis(50)); let w = FindWindowW(null(), wide("Точно?").as_ptr()); if !w.is_null() { PostMessageW(w, 0x111, b, 0); break; } } }); println!("answer {b}: forget {}", ask(null_mut())); } } }
+    for b in [7usize, 6] { std::thread::spawn(move || { for _ in 0..40 { std::thread::sleep(std::time::Duration::from_millis(50)); let w = FindWindowW(null(), wide(doubt()).as_ptr()); if !w.is_null() { PostMessageW(w, 0x111, b, 0); break; } } }); println!("answer {b}: forget {}", ask(null_mut())); } } }
 /// the icon and its menu live in a thread of their own: while the menu is open the animals go on
 unsafe fn tray(name: &'static str) -> H { let (a, b) = std::sync::mpsc::channel(); std::thread::spawn(move || { let h = open(0, 0x80000000, (0, 0, 16, 16), name); icon(h, 0); a.send(h as usize).unwrap(); crate::stay::listen(); }); b.recv().unwrap() as H }
 /// with no mouse: the menu must stay open after a click, and the setting must change
 pub fn rehearse(sub: usize, items: [u32; 2], watched: fn() -> String) { unsafe { SetProcessDpiAwarenessContext(-4); REBORN.store(-1, Relaxed); let h = tray("menu"); say(&watched()); crate::stay::rehearse(h, sub, items, &|s| say(&format!("{s}; {}", watched()))); icon(h, 2); } }
-pub fn file() -> Option<std::path::PathBuf> { let d = std::env::current_exe().ok()?.parent()?.to_path_buf(); let k = d.join("код"); Some(if k.is_dir() { k.join("поверх стола.txt") } else { d.join("spiders.txt") }) }
+pub fn file() -> Option<std::path::PathBuf> { Some(std::env::current_exe().ok()?.parent()?.join("spiders.txt")) }
 unsafe fn icon(h: H, what: u32) {
-    let px = badge(); let mut n: NID = std::mem::zeroed(); n.size = 976; n.h = h; n.id = 1; n.flags = 7; n.msg = 0x8001; n.icon = CreateIcon(null_mut(), 32, 32, 1, 32, [0u8; 128].as_ptr(), px.as_ptr()); for (a, b) in n.tip.iter_mut().zip(wide("Паук: правый клик, меню")) { *a = b; } Shell_NotifyIconW(what, &n);
+    let px = badge(); let mut n: NID = std::mem::zeroed(); n.size = 976; n.h = h; n.id = 1; n.flags = 7; n.msg = 0x8001; n.icon = CreateIcon(null_mut(), 32, 32, 1, 32, [0u8; 128].as_ptr(), px.as_ptr()); for (a, b) in n.tip.iter_mut().zip(wide(tr("Spider: right click for the menu"))) { *a = b; } Shell_NotifyIconW(what, &n);
 }
 unsafe fn open(ex: u32, style: u32, r: (i32, i32, i32, i32), title: &str) -> H { let c = wide("beasts"); RegisterClassW(&WC { style: 0x20, f: proc, a: 0, b: 0, inst: null_mut(), icon: null_mut(), cur: LoadCursorW(null_mut(), 32512), brush: null_mut(), menu: null(), name: c.as_ptr() }); CreateWindowExW(ex, c.as_ptr(), wide(title).as_ptr(), style, r.0, r.1, r.2, r.3, null_mut(), null_mut(), null_mut(), null_mut()) }
 unsafe fn dc(h: H) -> (H, Gl) { let d = GetDC(h); let mut p = [0u8; 40]; p[0] = 40; p[2] = 1; p[4] = 0x25; p[9] = 24; let i = ChoosePixelFormat(d, p.as_ptr()); SetPixelFormat(d, i, p.as_ptr()); let c = wglCreateContext(d); wglMakeCurrent(d, c); (d, Gl::load()) }
@@ -60,7 +60,7 @@ unsafe fn sunk(pet: H) -> bool { if GetWindowLongW(pet, -20) & 8 == 0 { return t
 /// a game or a video over the whole screen
 pub fn busy() -> bool { unsafe { let f = GetForegroundWindow(); if f.is_null() { return false; } let mut pid = 0; GetWindowThreadProcessId(f, &mut pid); let mut s = [0u16; 64]; let n = GetClassNameW(f, s.as_mut_ptr(), 64) as usize; let c = String::from_utf16_lossy(&s[..n]); if pid == GetCurrentProcessId() || ["Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow", "GLFW30", "beasts"].contains(&c.as_str()) || GetWindowLongW(f, -16) as u32 & 0xC00000 == 0xC00000 { return false; } let mut r = RC::default(); GetWindowRect(f, &mut r); r.l <= 0 && r.t <= 0 && r.r >= GetSystemMetrics(0) && r.b >= GetSystemMetrics(1) } }
 pub fn window(test: f32) { unsafe {
-    SetProcessDpiAwarenessContext(-4); let (sw, sh) = (GetSystemMetrics(0), GetSystemMetrics(1)); let (w, h) = (sw * 3 / 4, sh * 3 / 4); let place = ((sw - w) / 2, (sh - h) / 2, w, h); let own = open(0, 0x10CF0000, place, "Паук"); let (dc, g) = dc(own); let p = wglGetProcAddress(c"wglSwapIntervalEXT".as_ptr() as _); if !p.is_null() { let f: extern "system" fn(i32) -> i32 = std::mem::transmute(p); f(1); }
+    SetProcessDpiAwarenessContext(-4); let (sw, sh) = (GetSystemMetrics(0), GetSystemMetrics(1)); let (w, h) = (sw * 3 / 4, sh * 3 / 4); let place = ((sw - w) / 2, (sh - h) / 2, w, h); let own = open(0, 0x10CF0000, place, tr("Spider")); let (dc, g) = dc(own); let p = wglGetProcAddress(c"wglSwapIntervalEXT".as_ptr() as _); if !p.is_null() { let f: extern "system" fn(i32) -> i32 = std::mem::transmute(p); f(1); }
     let mut b = Beast::new(tarantula(), V(0., 0., 0.), -1.1, seed()); let mut s = Stage::new(g, &b, 1); let (mut size, mut cw, mut big) = ((0, 0, 0), 5, false); let begin = Instant::now(); let (mut last, mut frames, mut spent, mut from) = (begin, 0, 0., 0f32);
     while QUIT.load(Relaxed) == 0 {
         pump(); match KEY.swap(0, Relaxed) { 27 | 81 => break, 122 => { big = !big; SetWindowLongW(own, -16, if big { 0x90000000u32 as i32 } else { 0x10CF0000 }); if big { SetWindowPos(own, null_mut(), 0, 0, sw, sh, 0x20); } else { SetWindowPos(own, null_mut(), place.0, place.1, place.2, place.3, 0x20); } } 107 | 187 => cw = letters(cw, 1), 109 | 189 => cw = letters(cw, -1), _ => {} }
@@ -71,7 +71,7 @@ pub fn window(test: f32) { unsafe {
 pub fn run(life: impl FnOnce() + Send + 'static) { unsafe { SetProcessDpiAwarenessContext(-4); } life() }
 pub fn alone() -> bool { unsafe { CreateMutexW(null_mut(), 0, wide("beasts-over-desktop").as_ptr()); GetLastError() != 183 } }
 pub fn humble() { unsafe { SetPriorityClass(GetCurrentProcess(), 0x4000); } }
-pub fn card() -> Gl { unsafe { dc(open(0, 0x80000000, (0, 0, 16, 16), "Паук")).1 } }
+pub fn card() -> Gl { unsafe { dc(open(0, 0x80000000, (0, 0, 16, 16), "Spider")).1 } }
 pub fn screen() -> (i32, i32) { unsafe { (GetSystemMetrics(0), GetSystemMetrics(1)) } }
 pub fn mouse() -> (i32, i32) { let mut p = PT::default(); unsafe { GetCursorPos(&mut p); } (p.x, p.y) }
 pub fn pressed() -> (bool, bool) { let key = unsafe { GetAsyncKeyState(1) }; (key as u16 & 0x8000 != 0, key & 1 != 0) }
@@ -83,7 +83,7 @@ impl Tray {
 }
 pub struct Pet { h: H, screen: H, mem: H, bmp: H }
 impl Pet {
-    pub fn new() -> Pet { unsafe { let h = open(0x80000 | 0x20 | 8 | 0x80 | 0x08000000, 0x80000000, (0, 0, 16, 16), "Паук поверх стола"); let screen = GetDC(null_mut()); Pet { h, screen, mem: CreateCompatibleDC(screen), bmp: null_mut() } } }
+    pub fn new() -> Pet { unsafe { let h = open(0x80000 | 0x20 | 8 | 0x80 | 0x08000000, 0x80000000, (0, 0, 16, 16), "Spider over the desktop"); let screen = GetDC(null_mut()); Pet { h, screen, mem: CreateCompatibleDC(screen), bmp: null_mut() } } }
     pub fn canvas(&mut self, w: i32, h: i32) -> *mut u8 { unsafe { let mut bits = null_mut(); let i = BI { size: 40, w, h, planes: 1, bits: 32, comp: 0, img: 0, a: 0, b: 0, c: 0, d: 0, col: 0 }; let n = CreateDIBSection(self.screen, &i, 0, &mut bits, null_mut(), 0); SelectObject(self.mem, n); if !self.bmp.is_null() { DeleteObject(self.bmp); } self.bmp = n; bits } }
     pub fn put(&mut self, at: (i32, i32), size: (i32, i32)) { unsafe { UpdateLayeredWindow(self.h, self.screen, &PT { x: at.0, y: at.1 }, &PT { x: size.0, y: size.1 }, self.mem, &PT::default(), 0, &0x01FF0000, 2); } }
     pub fn show(&self, yes: bool) { unsafe { ShowWindow(self.h, if yes { 8 } else { 0 }); } }

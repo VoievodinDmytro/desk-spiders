@@ -1,8 +1,8 @@
 // How the animal treats the mouse. A mode only sends it somewhere, as a click would; how it goes there is its own business.
 use crate::{beast::Animal, math::*, stage::Stage};
-pub const NAMES: [&str; 9] = ["Живой: сам решает", "Охотник: крадётся за мышкой", "Пугливый: удирает от мышки", "Спит, пока не тронешь", "Гуляет сам, бежит на клик", "Пугает, потом уходит", "Танцует, на клик перебегает", "Первый танец: трясётся на ногах", "Мемные танцы подряд"];
+pub const NAMES: [&str; 9] = ["Alive: decides for itself", "Hunter: stalks the mouse", "Shy: runs from the mouse", "Sleeps until touched", "Walks about, runs to a click", "Threatens, then leaves", "Dances, moves to a click", "The first dance: shakes on its legs", "Meme dances, one after another"];
 /// one of them for ever: the modes 10-17; the last one is the mode 7
-pub const DANCES: [&str; 9] = ["Танец с фигурами", "Палочник", "Крабий рейв", "Микроволновка", "Кивающий кот", "Киношная смерть", "Машет лапкой", "Отжимается", "Трясётся на ногах"];
+pub const DANCES: [&str; 9] = ["The dance with figures", "Stick bug", "Crab rave", "Microwave", "Nodding cat", "Dies as in a film", "Waves a leg", "Press-ups", "Shakes on its legs"];
 #[derive(Default)]
 pub struct Mode { mode: i32, still: f32, was: (f32, f32), sent: Option<(f32, f32)>, wait: f32, check: f32, luck: u64, stand: f32, leap: bool, scare: f32, called: Option<(f32, f32)>, show: f32 }
 impl Mode {
@@ -31,8 +31,8 @@ impl Mode {
 }
 
 /// a living animal: nobody tells it what to do. It has a fright, a joy, a tiredness, and by them it chooses for a while one of the tempers above
-pub const MAY: [&str; 4] = ["Крадётся за мышкой", "Пугается", "Танцует", "Спит"];
-pub const BENT: [&str; 5] = ["Свой, как у породы", "Смелее", "Пугливее", "Веселее", "Ленивее"];
+pub const MAY: [&str; 4] = ["Stalks the mouse", "Gets frightened", "Dances", "Sleeps"];
+pub const BENT: [&str; 5] = ["Its own, as the species has", "Bolder", "Shyer", "Merrier", "Lazier"];
 /// bold, shy, merry, lazy: tarantula, widow, widow on her thread, harvestman
 pub const BORN: [[f32; 4]; 5] = [[0.70, 0.25, 0.25, 0.35], [0.25, 0.90, 0.30, 0.30], [0.0, 0.30, 0.35, 0.40], [0.05, 0.50, 0.90, 0.20], [0.95, 0.20, 0.60, 0.20]];
 pub struct Soul { mode: Mode, pub drive: i32, left: f32, fright: f32, joy: f32, tired: f32, quiet: f32, speed: f32, was: (f32, f32), called: Option<(f32, f32)>, party: bool, danced: f32, last: f32, bored: f32, pub came: i32, dice: Dice }

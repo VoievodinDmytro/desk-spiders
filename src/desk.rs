@@ -18,12 +18,12 @@ fn watch(wall: &std::sync::Mutex<Wall>, tell: bool) {
     let eye = sys::Eye::new(); loop { let (want, calm, me) = { let w = wall.lock().unwrap(); (w.want, w.calm, w.me.clone()) };
         if let (Some(at), 256) = (want, me.len()) { if let Some(light) = eye.look(at).and_then(|raw| light(&raw, &me)) { if tell { sys::say(&format!("light behind {light:.2}")); } wall.lock().unwrap().seen = Some(light); } } std::thread::sleep(std::time::Duration::from_millis(if calm { 1200 } else { 350 })); } }
 fn light(raw: &[u8; 256], me: &[bool]) -> Option<f32> { let l = around_me(raw, me); let (sum, n) = (0..256).filter(|i| me[*i]).fold((0f32, 0f32), |a, i| (a.0 + l[i] as f32, a.1 + 1.)); if n > 0. { Some(sum / n / 255.) } else { None } }
-pub const WHO: [&str; 5] = ["Тарантул", "Чёрная вдова: бегает", "Чёрная вдова: висит на нитке", "Сенокосец", "Скакун"];
+pub const WHO: [&str; 5] = ["Tarantula", "Black widow: runs about", "Black widow: hangs on her thread", "Harvestman", "Jumping spider"];
 pub fn beast(kind: i32, seed: u64) -> Box<dyn Animal> { if kind == 2 { Box::new(crate::widow::Widow::new(seed)) } else { let mut b = Beast::new(match kind { 1 => widow(), 3 => harvestman(), 4 => jumper(), _ => tarantula() }, V(0., 0., 0.), -1.1, seed); b.hurry = 1.; Box::new(b) } }
 pub fn desk(test: f32, kind: i32, mode: i32) { unsafe {
     if test == 0. { recall(); if MODE.load(Relaxed) == 0 { MODE.store(20, Relaxed); } } else if let Some(n) = std::env::var("FX").ok().and_then(|x| x.parse().ok()) { NOISE.store(n, Relaxed); } if kind >= 0 { KIND.store(kind, Relaxed); } if test > 0. { MODE.store(mode, Relaxed); }
     if test == 0. && !sys::alone() { return; }
-    sys::humble(); let g = sys::card(); let tray = sys::Tray::new("Паук");
+    sys::humble(); let g = sys::card(); let tray = sys::Tray::new("Spider");
     let mut pet = sys::Pet::new(); let mut bits: *mut u8 = std::ptr::null_mut();
     let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default())); let eyes = wall.clone(); std::thread::spawn(move || watch(&eyes, test > 0.));
     let mut zoo: [Option<(Stage, Box<dyn Animal>)>; 5] = [None, None, None, None, None]; let (mut now_kind, mut mind, mut soul) = (-1, crate::mode::Mode::default(), crate::mode::Soul::new(seed())); let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true); let (mut born, mut fled) = (-1, false); let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0); let mut minds: [Option<Box<crate::mind::Mind>>; 35] = std::array::from_fn(|_| None); let mut kept = -25f32; let keeps = |m: &[Option<Box<crate::mind::Mind>>; 35]| if test == 0. { for (i, m) in m.iter().enumerate() { if let (Some(m), Some(f)) = (m, memory(i)) { let _ = std::fs::write(f, m.text()); } } }; let mut part = [0f32; 3]; let begin = Instant::now(); let (mut last, mut look, mut frames, mut spent, mut from) = (begin, 0f32, 0, 0., 0f32);

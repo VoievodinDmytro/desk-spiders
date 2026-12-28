@@ -2,27 +2,28 @@ use crate::{beast::SKINS, desk::WHO, keep::*, mind::{SELVES, status}, mode::{DAN
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 pub enum Item { Set(u32, &'static str), Order(u32, &'static str, bool), Head(&'static str), Said(String), More(&'static str, Vec<Item>), Line }
 use Item::*;
-pub const SYSTEM: &str = if cfg!(target_os = "macos") { "Как в macOS" } else { "Как в Windows" };
+pub const SYSTEM: &str = if cfg!(target_os = "macos") { "As in macOS" } else { "As in Windows" };
 /// ids from FIRST on are settings; below are orders, after which the menu closes
 const FIRST: u32 = 10;
 pub fn is_setting(id: u32) -> bool { id >= FIRST }
 fn row(first: u32, names: &[&'static str]) -> Vec<Item> { names.iter().zip(first..).map(|(n, i)| Set(i, n)).collect() }
 pub fn tree() -> Vec<Item> {
-    let mut how = vec![Set(39, "Живой: привыкает к тебе")]; if MODE.load(Relaxed) == 20 { how.extend([Said(status()), Order(4, "Забыть всё и начать жизнь заново", false)]); }
-    how.extend([Line, More("Нрав", row(110, &SELVES))]); how.extend(row(80, &CAN)); how.extend([Line, Head("Только одно:")]);
-    how.extend(NAMES.iter().zip(30..).skip(1).filter(|x| x.1 != 37).map(|(n, i)| Set(i, n))); how.push(More("Один танец или поза", row(100, &DANCES)));
-    vec![Set(15, "Как настоящий паук"), Set(16, "Мультяшный: танцует и дурачится"), Line,
-        More("Кто", row(40, &WHO)), More("Цвет", SKINS.iter().zip(50..).map(|(k, i)| Set(i, k.name)).collect()), More("Характер", how), Line,
-        More("Размер", row(10, &["Маленький", "Средний", "Большой"])),
-        More("Подложка", row(20, &["Только символы", "Символы с тонкой обводкой", "Тёмное тело", "Цветное тело", "Сама: на светлом с тёмным телом"])),
-        More("Яркость", row(60, &["Ярче", "Обычная", "Темнее", "Совсем тусклая"])), More("Прозрачность", row(70, &["Нет", "Немного", "Наполовину", "Призрак"])),
-        Set(19, "Бежит на клик (живой: на двойной)"), More("Эффекты", row(120, &["Собирается из букв при появлении", "Помехи от испуга", "След из букв на бегу"])),
-        More("Язык", row(130, &[SYSTEM, "Русский", "Українська", "English"])), Order(2, "Спрятать", HIDE.load(Relaxed) == 1), Line, Order(3, "Выход", false)]
+    let mut how = vec![Set(39, "Alive: gets used to you")]; if MODE.load(Relaxed) == 20 { how.extend([Said(status()), Order(4, "Forget everything and begin a new life", false)]); }
+    how.extend([Line, More("Temper", row(110, &SELVES))]); how.extend(row(80, &CAN)); how.extend([Line, Head("One thing only:")]);
+    how.extend(NAMES.iter().zip(30..).skip(1).filter(|x| x.1 != 37).map(|(n, i)| Set(i, n))); how.push(More("One dance or pose", row(100, &DANCES)));
+    vec![Set(15, "Like a real spider"), Set(16, "Cartoon: dances and plays the fool"), Line,
+        More("Who", row(40, &WHO)), More("Colour", SKINS.iter().zip(50..).map(|(k, i)| Set(i, k.name)).collect()), More("Character", how), Line,
+        More("Size", row(10, &["Small", "Medium", "Big"])),
+        More("Behind the letters", row(20, &["Nothing", "A thin outline", "A dark body", "A coloured body", "By itself: a dark body on light places"])),
+        More("Brightness", row(60, &["Brighter", "Usual", "Darker", "Very dim"])), More("Transparency", row(70, &["None", "A little", "Half", "Ghost"])),
+        Set(19, "Runs to a click (alive: to a double one)"), More("Effects", row(120, &["Comes together out of letters", "Glitches when frightened", "A trail of letters when it runs"])),
+        More("Language", vec![Set(130, SYSTEM), Set(132, "Українська"), Set(133, "English")]), Order(2, "Hide", HIDE.load(Relaxed) == 1), Line, Order(3, "Quit", false)]
 }
 pub fn order(id: i32, sure: impl FnOnce() -> bool) { match id { 4 => if sure() { FORGET.store(1, Relaxed); }, 2 => { HIDE.fetch_xor(1, Relaxed); } 3 => QUIT.store(1, Relaxed), _ => {} } }
+pub fn doubt() -> &'static str { crate::lang::pick("Точно?", "Are you sure?") }
 pub fn sure(ask: impl FnOnce(&str, &str) -> bool) -> bool {
     static BUSY: AtomicI32 = AtomicI32::new(0); if BUSY.swap(1, Relaxed) == 1 { return false; }
-    let k = KIND.load(Relaxed); let t = crate::mind::farewell(k == 1 || k == 2, OWN.load(Relaxed) == 1); let yes = ask(&t, crate::lang::pick("Точно?", "Точно?", "Are you sure?")); BUSY.store(0, Relaxed); yes
+    let k = KIND.load(Relaxed); let t = crate::mind::farewell(k == 1 || k == 2, OWN.load(Relaxed) == 1); let yes = ask(&t, doubt()); BUSY.store(0, Relaxed); yes
 }
 pub fn badge() -> [u8; 4096] {
     let mut px = [0u8; 32 * 32 * 4]; let seg = |x: f32, y: f32, a: (f32, f32), b: (f32, f32)| { let (dx, dy) = (b.0 - a.0, b.1 - a.1); let k = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0., 1.); (x - a.0 - dx * k).hypot(y - a.1 - dy * k) };

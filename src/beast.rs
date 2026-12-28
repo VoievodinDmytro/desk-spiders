@@ -260,15 +260,15 @@ pub fn fur(k: &Kind) -> Vec<[f32; 11]> {
 /// a set of colours for any animal: the coat, the bright marks, the long hair, the edge of the shield, the sign on the belly. Light and dark stay its own
 pub struct Skin { pub name: &'static str, base: C, mark: C, hair: C, pub edge: C, pub sign: C }
 pub const SKINS: [Skin; 9] = [
-    Skin { name: "Свой, как у породы", base: [0.; 3], mark: [0.; 3], hair: [0.; 3], edge: [1.0, 0.70, 0.44], sign: [1.0, 0.13, 0.07] },
-    Skin { name: "Синий кобальт", base: [0.20, 0.40, 1.0], mark: [0.50, 0.76, 1.0], hair: [0.42, 0.44, 0.66], edge: [0.62, 0.80, 1.0], sign: [1.0, 0.13, 0.07] },
-    Skin { name: "Бирюза с огненным брюхом", base: [0.12, 0.56, 1.0], mark: [0.20, 1.0, 0.80], hair: [1.0, 0.44, 0.10], edge: [0.30, 1.0, 0.72], sign: [1.0, 0.45, 0.05] },
-    Skin { name: "Антильская роза", base: [0.72, 0.34, 0.62], mark: [1.0, 0.46, 0.70], hair: [1.0, 0.15, 0.24], edge: [0.38, 1.0, 0.62], sign: [0.38, 1.0, 0.62] },
-    Skin { name: "Золотые колени", base: [0.62, 0.50, 0.44], mark: [1.0, 0.76, 0.14], hair: [0.70, 0.52, 0.34], edge: [1.0, 0.84, 0.40], sign: [1.0, 0.76, 0.14] },
-    Skin { name: "Кость", base: [1.0, 0.94, 0.84], mark: [1.0, 0.97, 0.90], hair: [0.92, 0.86, 0.76], edge: [1.0, 0.97, 0.90], sign: [1.0, 0.13, 0.07] },
-    Skin { name: "Кровь", base: [1.0, 0.10, 0.08], mark: [1.0, 0.42, 0.30], hair: [0.95, 0.08, 0.06], edge: [1.0, 0.50, 0.36], sign: [1.0, 0.86, 0.80] },
-    Skin { name: "Фосфор", base: [0.12, 1.0, 0.34], mark: [0.66, 1.0, 0.70], hair: [0.12, 0.92, 0.32], edge: [0.66, 1.0, 0.70], sign: [0.90, 1.0, 0.90] },
-    Skin { name: "Лёд", base: [0.46, 0.72, 1.0], mark: [0.88, 0.97, 1.0], hair: [0.62, 0.84, 1.0], edge: [0.90, 0.98, 1.0], sign: [0.30, 0.45, 1.0] },
+    Skin { name: "Its own, as the species has", base: [0.; 3], mark: [0.; 3], hair: [0.; 3], edge: [1.0, 0.70, 0.44], sign: [1.0, 0.13, 0.07] },
+    Skin { name: "Cobalt blue", base: [0.20, 0.40, 1.0], mark: [0.50, 0.76, 1.0], hair: [0.42, 0.44, 0.66], edge: [0.62, 0.80, 1.0], sign: [1.0, 0.13, 0.07] },
+    Skin { name: "Greenbottle: turquoise with a fiery belly", base: [0.12, 0.56, 1.0], mark: [0.20, 1.0, 0.80], hair: [1.0, 0.44, 0.10], edge: [0.30, 1.0, 0.72], sign: [1.0, 0.45, 0.05] },
+    Skin { name: "Antilles pink", base: [0.72, 0.34, 0.62], mark: [1.0, 0.46, 0.70], hair: [1.0, 0.15, 0.24], edge: [0.38, 1.0, 0.62], sign: [0.38, 1.0, 0.62] },
+    Skin { name: "Golden knees", base: [0.62, 0.50, 0.44], mark: [1.0, 0.76, 0.14], hair: [0.70, 0.52, 0.34], edge: [1.0, 0.84, 0.40], sign: [1.0, 0.76, 0.14] },
+    Skin { name: "Bone", base: [1.0, 0.94, 0.84], mark: [1.0, 0.97, 0.90], hair: [0.92, 0.86, 0.76], edge: [1.0, 0.97, 0.90], sign: [1.0, 0.13, 0.07] },
+    Skin { name: "Blood", base: [1.0, 0.10, 0.08], mark: [1.0, 0.42, 0.30], hair: [0.95, 0.08, 0.06], edge: [1.0, 0.50, 0.36], sign: [1.0, 0.86, 0.80] },
+    Skin { name: "Phosphor", base: [0.12, 1.0, 0.34], mark: [0.66, 1.0, 0.70], hair: [0.12, 0.92, 0.32], edge: [0.66, 1.0, 0.70], sign: [0.90, 1.0, 0.90] },
+    Skin { name: "Ice", base: [0.46, 0.72, 1.0], mark: [0.88, 0.97, 1.0], hair: [0.62, 0.84, 1.0], edge: [0.90, 0.98, 1.0], sign: [0.30, 0.45, 1.0] },
 ];
 impl Skin {
     pub fn on(&self, c: C, hair: bool) -> C { if self.base == [0.; 3] { return c; } let top = c[0].max(c[1]).max(c[2]); let warm = c[0] > c[2] * 1.45 && c[0] > 0.8; let k = if warm { 1. } else { 0.30 + 0.80 * top.min(0.875) }; (if hair { self.hair } else if warm { self.mark } else { self.base }).map(|v| (v * k).min(1.)) }

@@ -16,7 +16,7 @@ Spiders made of plain characters that live on your desktop, over your windows. F
 
 **macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`.
 
-Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock, on a Mac any click on the spider in the menu bar. The menu is in English, Ukrainian and Russian: it follows your system, or choose the language in the menu.
+Clicks go through the spider, so it does not get in the way of your work. Everything is in the menu: right click on the spider near the clock, on a Mac any click on the spider in the menu bar. The menu is in English and Ukrainian: it follows your system, or choose the language in the menu.
 
 - **Five animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman and a jumping spider.
 - **A real one or a cartoon.** The real one waits like a stone, creeps and dashes. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
@@ -62,9 +62,5 @@ The film is made by the program itself, without recording the screen: `tools/fil
 ## Українською
 
 Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. Усі налаштування й мова меню за правою кнопкою на значку павука біля годинника (на Mac за будь-якою, у рядку меню), покликати павука можна подвійним клацанням.
-
-## По-русски
-
-Пауки из символов, которые живут поверх рабочего стола: гуляют, охотятся за мышкой, пугаются, спят, танцуют и привыкают к тебе. На Windows: скачать `desk-spiders.exe` в [Releases](../../releases) и запустить. На Mac: собрать через `tools/mac-app.sh` и открыть `target/desk-spiders.app`. Все настройки по правой кнопке на значке паука возле часов (на Mac по любой, в строке меню), позвать паука можно двойным щелчком.
 
 MIT
