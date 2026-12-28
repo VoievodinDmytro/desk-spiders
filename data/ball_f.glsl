@@ -14,5 +14,10 @@ void main(){vec2 u=(p-Ce)/K;vec3 d=u.x*X-u.y*Y+F,o0=O;if(shade==1){o0=O+d*((G.w-
   if(K_==3.){float x=q.x-.02,w=abs(x);if(q.z<0.&&w<.50&&abs(q.y)<.055+.62*w*smoothstep(.56,.40,w)){C=Sign;v=.62+.30*max(0.,dot(n,L))+.4*smoothstep(.84,.95,up);}
    if(q.z>0.&&abs(q.y)<.13&&q.x<.1&&sin(q.x*15.)>.1){C=Sign;v=max(v,.6);}}}
  if(K_==5.){float w=.40+.17*cos(q.x*5.6+.4)-.25*smoothstep(.3,.95,q.x),e=abs(q.y)-w,sad=smoothstep(.05,-.05,e);v*=.66+.62*noise(q.xy*vec2(13.,13.)+3.);C=mix(C,C*vec3(.62,.55,.62),sad);v*=mix(1.12,.62,sad);float b=exp(-e*e*260.)*step(-.92,q.x);C=mix(C,Edge,b*.8);v+=.30*b;if(q.x<.05)v*=.72+.28*smoothstep(.0,.5,abs(sin(q.x*13.)));} // one body in rings, with a dark saddle
+ vec3 film=.5+.5*cos(6.2832*(vec3(.02,.36,.62)+dot(n,v3)*1.15+q.x*.35+T*.045)); // a thin film: the colour depends on the angle, and slowly runs
+ if(K_==9.){float f=1.-clamp(-dot(n,v3),0.,1.);v*=.40+.55*noise(q.xy*vec2(8.,8.));C+=film*(.03+.34*pow(f,1.8));}
+ if(K_==8.){float f=1.-clamp(-dot(n,v3),0.,1.);C=mix(vec3(.10,.80,.48),film,.55);v=.12+.62*pow(max(dot(n,L),0.),1.5)+.45*f*f+.18*noise(q.xy*14.);}
+ if(K_==6.){float f=1.-clamp(-dot(n,v3),0.,1.);C+=film*(.05+.42*pow(f,1.6));v*=.55+.75*noise(vec2(atan(q.y,q.z)*11.,q.x*6.));float s=min(length((q.xy-vec2(-.02,0.))*vec2(.80,.72)),min(length((q.xy-vec2(-.52,.30))*vec2(1.2,1.2)),length((q.xy-vec2(-.52,-.30))*vec2(1.2,1.2))));s=min(s,abs(q.x-.80)*1.6+.03);if(q.z>-.1){float w=smoothstep(.20,.13,s);C=mix(C,vec3(1.,.94,.82),w);v=mix(v,max(v*1.35,.80),w);}} // a velvet back with pale spots
+ if(K_==7.){float e1=1.-clamp(-dot(n,v3),0.,1.);v=.0301+.10*smoothstep(.75,1.,e1);C=vec3(.80,.82,.84);if(dot(n,normalize(-v3+vec3(-.42,.0,.55)))>.945){v=1.;C=vec3(1);}} // a big eye: a drop of black lacquer with the lamp in it
  if(K_==2.){vec3 r=reflect(v3,n);v=.05+.25*pow(1.-clamp(-dot(n,v3),0.,1.),2.);if(dot(r,normalize(vec3(-.35,-.45,.82)))>.80){v=1.;C=vec3(1);}}
  o=vec4(C,clamp(v,.03,1.));gl_FragDepth=t/40.;}

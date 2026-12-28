@@ -1,13 +1,15 @@
 // How the animal treats the mouse. A mode only sends it somewhere, as a click would; how it goes there is its own business.
 use crate::{beast::Animal, math::*, stage::Stage};
 pub const NAMES: [&str; 9] = ["Живой: сам решает", "Охотник: крадётся за мышкой", "Пугливый: удирает от мышки", "Спит, пока не тронешь", "Гуляет сам, бежит на клик", "Пугает, потом уходит", "Танцует, на клик перебегает", "Первый танец: трясётся на ногах", "Мемные танцы подряд"];
+/// one of them for ever: the modes 10-17; the last one is the mode 7
+pub const DANCES: [&str; 9] = ["Танец с фигурами", "Палочник", "Крабий рейв", "Микроволновка", "Кивающий кот", "Киношная смерть", "Машет лапкой", "Отжимается", "Трясётся на ногах"];
 #[derive(Default)]
 pub struct Mode { mode: i32, still: f32, was: (f32, f32), sent: Option<(f32, f32)>, wait: f32, check: f32, luck: u64, stand: f32, leap: bool, scare: f32, called: Option<(f32, f32)>, show: f32 }
 impl Mode {
     pub fn step(&mut self, mode: i32, b: &mut dyn Animal, s: &mut Stage, mouse: (f32, f32), whole: (i32, i32), click: Option<(f32, f32)>, dt: f32) -> Option<(f32, f32)> {
         s.camera(); let s = &*s; if mode != self.mode { *self = Mode { mode, was: mouse, luck: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(5, |d| d.as_micros() as u64 % 2147483647), still: 2., ..Mode::default() }; } // chosen just now: begin at once
         let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1); self.still = if far(mouse, self.was) > 3. { 0. } else { self.still + dt }; self.was = mouse; self.wait -= dt;
-        b.sleep(mode == 3); self.show += dt; let turn = |s: f32| (self.show / s) as u64 + self.luck % 840; let now = match mode { 6 => [0, 1, 3, 0, 2, 5, 4][(turn(10.) % 7) as usize], 7 => 5, 8 => turn(9.) as i32 % 4 + 1, _ => -1 }; b.dance(now == 0); b.shake(now == 5); b.meme(if (1..5).contains(&now) { now } else { 0 }); /* 0 figures, 1-4 memes, 5 shaking */ b.rush(1.); b.fear(if mode == 2 { s.world(mouse.0, mouse.1) } else { None }); let here = s.world_of(b); let gap = |c: (f32, f32)| s.world(c.0, c.1).map(|p| (p - here).flat().len()).unwrap_or(99.);
+        b.sleep(mode == 3); b.stay(false); self.show += dt; let turn = |s: f32| (self.show / s) as u64 + self.luck % 840; let now = match mode { 6 => [0, 1, 6, 3, 0, 5, 2, 9, 7, 4][(turn(10.) % 10) as usize], 7 => 9, 8 => [1, 5, 3, 6, 2, 7, 4][(turn(9.) % 7) as usize], 9 => 8, 10..=17 => mode - 10, _ => -1 }; b.dance(now == 0); b.shake(now == 9); b.meme(if (1..9).contains(&now) { now } else { 0 }); /* 0 figures, 1-7 memes, 9 shaking; the mode 9 is for the living one: it plays dead */ b.rush(1.); b.fear(if mode == 2 { s.world(mouse.0, mouse.1) } else { None }); let here = s.world_of(b); let gap = |c: (f32, f32)| s.world(c.0, c.1).map(|p| (p - here).flat().len()).unwrap_or(99.);
         if let Some(c) = click { self.called = Some(c); self.scare = 0.; self.sent = None; return if mode != 3 || gap(c) < 1.25 { Some(c) } else { None }; }
         if self.called.map_or(false, |c| far(c, mouse) > 120.) { self.called = None; } if self.called.is_some() && mode != 1 { b.fear(None); return None; } // you called it yourself: it is not afraid until the mouse moves away
         let near = gap(mouse); let mut mode = mode; if mode == 5 { // first it frightens (a harvestman sways so quickly that it cannot be aimed at), then it goes away
@@ -32,7 +34,7 @@ impl Mode {
 pub const MAY: [&str; 4] = ["Крадётся за мышкой", "Пугается", "Танцует", "Спит"];
 pub const BENT: [&str; 5] = ["Свой, как у породы", "Смелее", "Пугливее", "Веселее", "Ленивее"];
 /// bold, shy, merry, lazy: tarantula, widow, widow on her thread, harvestman
-const BORN: [[f32; 4]; 4] = [[0.70, 0.25, 0.25, 0.35], [0.25, 0.90, 0.30, 0.30], [0.0, 0.30, 0.35, 0.40], [0.05, 0.50, 0.90, 0.20]];
+pub const BORN: [[f32; 4]; 5] = [[0.70, 0.25, 0.25, 0.35], [0.25, 0.90, 0.30, 0.30], [0.0, 0.30, 0.35, 0.40], [0.05, 0.50, 0.90, 0.20], [0.95, 0.20, 0.60, 0.20]];
 pub struct Soul { mode: Mode, pub drive: i32, left: f32, fright: f32, joy: f32, tired: f32, quiet: f32, speed: f32, was: (f32, f32), called: Option<(f32, f32)>, party: bool, danced: f32, last: f32, bored: f32, pub came: i32, dice: Dice }
 impl Soul {
     pub fn new(seed: u64) -> Soul { Soul { mode: Mode::default(), drive: 4, left: 14., fright: 0., joy: 0., tired: 0., quiet: 0., speed: 0., was: (-1., -1.), called: None, party: false, danced: 20., last: 9., bored: 0., came: 0, dice: Dice(seed | 1) } }
@@ -49,7 +51,7 @@ impl Soul {
         self.last += dt; self.bored = (self.bored - dt).max(0.); let click = click.filter(|c| { let twice = self.last < 0.5; self.last = 0.; let hear = twice || gap(*c) < 1.25 || self.bored <= 0. && self.dice.one() < 0.4; if hear || self.bored > 0. { self.bored = self.bored.max(45.); } hear });
         if let Some(c) = click { self.came += 1; let on = gap(c) < 1.25; self.joy = (self.joy + if on { -0.4 } else { 0.3 }).clamp(0., 1.); if on { self.fright += 0.3; } self.called = Some(c); self.party = !on && self.danced <= 0. && self.dice.one() < merry * (0.4 + self.joy); self.turn(4, 12., 16.); }
         else if self.party && self.called.map_or(false, |c| gap(c) < 0.6) { self.dance(kind); }
-        else if self.fright > 1. && !matches!(self.drive, 2 | 5) { self.fright = 0.5; self.party = false; self.turn(if kind == 3 { 5 } else { 2 }, 5., 8.); }
+        else if self.fright > 1. && !matches!(self.drive, 2 | 5 | 9) { self.fright = 0.5; self.party = false; if matches!(kind, 1 | 3) && self.dice.one() < 0.35 { self.turn(9, 8.4, 9.); } else { self.turn(if kind == 3 { 5 } else { 2 }, 5., 8.); } }
         else if self.drive == 3 && near < 3.5 && self.quiet < 0.3 { self.turn(4, 8., 14.); } // woken
         else if self.left <= 0. { // what now?
             let w = [1.0, if self.quiet < 20. { bold * 0.9 } else { 0. }, if self.danced <= 0. { merry * 1.7 } else { 0. }, lazy * if self.quiet > 240. { 9. } else if self.quiet > 90. { 2.5 } else { 1.2 * (self.tired - 0.4).max(0.) }]; let mut x = self.dice.one() * w.iter().sum::<f32>(); let mut k = 0; while k < 3 && x > w[k] { x -= w[k]; k += 1; }

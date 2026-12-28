@@ -11,7 +11,7 @@ const THICK: [f32; 6] = [0.082, 0.070, 0.066, 0.052, 0.040, 0.020];
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Do { Hang, Climb, Cross, Drop, Dead }
 pub struct Widow {
-    does: Do, clock: f32, t: f32, wait: f32, x: f32, len: f32, want: f32, goal: V, room: V, swing: f32, sv: f32, pull: f32, side: f32, flip: f32, curl: f32, dir: f32, stride: f32, feet: [V; 8], grip: [f32; 8], body: V, haste: f32, asleep: bool, dice: Dice, limbs: Vec<Limb>, balls: Vec<Ball>, fresh: bool, dances: bool, dance: f32, beat: f32,
+    does: Do, clock: f32, t: f32, wait: f32, x: f32, len: f32, want: f32, goal: V, room: V, swing: f32, sv: f32, pull: f32, side: f32, flip: f32, curl: f32, dir: f32, stride: f32, feet: [V; 8], grip: [f32; 8], body: V, haste: f32, asleep: bool, stays: bool, dice: Dice, limbs: Vec<Limb>, balls: Vec<Ball>, fresh: bool, dances: bool, dance: f32, beat: f32,
 }
 fn sd(i: usize) -> f32 { 1. - 2. * (i % 2) as f32 }
 fn mix(a: V, b: V, k: f32) -> V { a + (b - a) * k }
@@ -20,7 +20,7 @@ fn basis() -> M { let n = V(0., -17., 30.).unit(); let x = V(1., 0., 0.); [x, n.
 fn near(from: f32, to: f32, most: f32) -> f32 { from + (to - from).clamp(-most, most) }
 impl Widow {
     pub fn new(seed: u64) -> Widow {
-        let z = V(0., 0., 0.); Widow { does: Do::Drop, clock: 0., t: 0., wait: 16., x: 3.5, len: 0.4, want: 5.2, goal: z, room: V(12., 8., 0.), swing: 0., sv: 0., pull: 0., side: 0., flip: 0., curl: 0., dir: 1., stride: 0., feet: [z; 8], grip: [0.; 8], body: z, haste: 1., asleep: false, dice: Dice(seed | 1), limbs: vec![], balls: vec![], fresh: true, dances: false, dance: 0., beat: 0. }
+        let z = V(0., 0., 0.); Widow { does: Do::Drop, clock: 0., t: 0., wait: 16., x: 3.5, len: 0.4, want: 5.2, goal: z, room: V(12., 8., 0.), swing: 0., sv: 0., pull: 0., side: 0., flip: 0., curl: 0., dir: 1., stride: 0., feet: [z; 8], grip: [0.; 8], body: z, haste: 1., asleep: false, stays: false, dice: Dice(seed | 1), limbs: vec![], balls: vec![], fresh: true, dances: false, dance: 0., beat: 0. }
     }
     fn go(&mut self, d: Do) { self.does = d; self.clock = 0.; }
     fn send(&mut self, g: V) { self.goal = g; self.want = (self.room.1 - g.1).clamp(2.6, self.room.1 * 2. - 2.2); let go = if (g.0 - self.x).abs() < 0.7 { Do::Drop } else { Do::Climb }; self.go(go); }
@@ -35,14 +35,14 @@ impl Widow {
     }
 }
 impl Animal for Widow {
-    fn rush(&mut self, k: f32) { self.haste = 0.75 + 0.25 * k; } fn sleep(&mut self, yes: bool) { self.asleep = yes; } fn dance(&mut self, on: bool) { self.dances = on; } fn shake(&mut self, on: bool) { self.dances |= on; } fn meme(&mut self, n: i32) { self.dances |= n > 0; }
+    fn rush(&mut self, k: f32) { self.haste = 0.75 + 0.25 * k; } fn sleep(&mut self, yes: bool) { self.asleep = yes; } fn stay(&mut self, yes: bool) { self.stays = yes; } fn dance(&mut self, on: bool) { self.dances = on; } fn shake(&mut self, on: bool) { self.dances |= on; } fn meme(&mut self, n: i32) { self.dances |= n > 0; }
     fn step(&mut self, dt: f32, touch: Option<V>) {
         let quick = self.haste;
         self.t += dt; self.clock += dt; let was = self.x; let on = self.dances && self.does == Do::Hang; self.dance += (on as i32 as f32 - self.dance) * ez(dt, 3.); if self.dances { self.beat += dt * 1.9; self.clock = self.clock.min(if self.does == Do::Hang { 5. } else { 99. }); }
         if let Some(g) = touch { if (g - self.body).flat().len() < 1.15 { if self.does != Do::Dead { self.want = (self.len + 2.4).min(self.room.1 * 2. - 1.6); self.go(Do::Dead); } } else if self.does != Do::Dead { self.send(g); } }
         let (mut side, mut flip, mut curl) = (0., 0., 0.);
         match self.does {
-            Do::Hang => { if self.clock > self.wait && !self.asleep { self.wait = self.dice.from(14., 30.); let r = self.room; let g = if self.dice.one() < 0.5 { V(self.x, self.dice.from(-r.1 * 0.7, r.1 * 0.6), 0.) } else { V(self.dice.from(-r.0 * 0.8, r.0 * 0.8), self.dice.from(-r.1 * 0.6, r.1 * 0.6), 0.) }; self.send(g); } }
+            Do::Hang => { if self.clock > self.wait && !self.asleep && !self.stays { self.wait = self.dice.from(14., 30.); let r = self.room; let g = if self.dice.one() < 0.5 { V(self.x, self.dice.from(-r.1 * 0.7, r.1 * 0.6), 0.) } else { V(self.dice.from(-r.0 * 0.8, r.0 * 0.8), self.dice.from(-r.1 * 0.6, r.1 * 0.6), 0.) }; self.send(g); } }
             Do::Climb => { flip = 1.; if self.flip > 0.6 { self.pull += dt * 7.5 * quick; self.len -= dt * quick * (2.1 + 1.5 * self.pull.sin()); } if self.len < 1.5 { self.go(Do::Cross); } }
             Do::Cross => { side = 1.; self.dir = (self.goal.0 - self.x).signum(); if self.side > 0.55 { self.x = near(self.x, self.goal.0, dt * 2.7 * quick); } self.len = near(self.len, 0.95, dt * 2.); if (self.goal.0 - self.x).abs() < 0.05 { self.go(Do::Drop); self.sv += self.dir * 0.35; } }
             Do::Drop => { let d = self.want - self.len; self.len += d.clamp(-1.8, (0.5 + self.clock * 5.).min(4.2 * quick)).clamp(-d.abs() * 3., d.abs() * 3.) * dt; if d < -0.3 { flip = 1.; self.pull += dt * 7.; } if d.abs() < 0.06 { self.sv += 0.10; self.go(Do::Hang); } }

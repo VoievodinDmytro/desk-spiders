@@ -1,0 +1,83 @@
+// A brain of plain rules, with no network in it: narrow senses, a memory of places, habits towards the person, and wants that argue with each other.
+// It knows only what it has noticed. Everything it learns is a few hundred numbers in a text file.
+use crate::{beast::Animal, math::*, mode::{Mode, BORN}, stage::Stage};
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+const W: usize = 16; const H: usize = 9; const N: usize = W * H;
+pub static TRUST: AtomicI32 = AtomicI32::new(0); pub static WANT: AtomicI32 = AtomicI32::new(0); /** minutes lived together */ pub static AGE: AtomicI32 = AtomicI32::new(0);
+pub const WANTS: [&str; 9] = ["сидит и слушает", "охотится", "спасается", "спит", "изучает новое место", "идёт домой", "танцует", "идёт к тебе", "идёт на зов"];
+/// how the species feels the world: how far it sees, how wide (radians to each side), how well it feels trembling, how it likes to sit at home, to wander, the dark
+struct Sense { sight: f32, wide: f32, feel: f32, sit: f32, roam: f32, dark: f32 }
+const SENSE: [Sense; 5] = [Sense { sight: 3.2, wide: 1.7, feel: 1.0, sit: 0.30, roam: 0.55, dark: 0.4 }, Sense { sight: 3.6, wide: 1.9, feel: 0.8, sit: 0.18, roam: 0.8, dark: 1.0 }, Sense { sight: 4.0, wide: 3.2, feel: 1.0, sit: 0.35, roam: 0.45, dark: 0.6 }, Sense { sight: 1.8, wide: 3.2, feel: 0.7, sit: 0.0, roam: 1.5, dark: 0.3 }, Sense { sight: 5.5, wide: 2.9, feel: 0.6, sit: 0.05, roam: 1.7, dark: 0.0 }];
+/// what it was born like. The wants are pushed, nothing is ordered; the memory goes on working, so even an evil one can be tamed
+pub const SELVES: [&str; 7] = ["Свой, как у породы", "Злой", "Добрый", "Трус", "Любопытный", "Клоун", "Соня"];
+/// bold, shy, merry, lazy instead of those of the species; how fast it gets hungry and how hungry it always is; how it takes good and bad; where its trust is drawn; how long it fears a place; how it likes to wander, to sit; how willingly it comes to look at you; how often it plays the fool
+struct Own { t: Option<[f32; 4]>, eat: f32, least: f32, good: f32, bad: f32, base: f32, fears: f32, roam: f32, sit: f32, greet: f32, fool: f32 }
+const OWN: [Own; 7] = [Own { t: None, eat: 1., least: 0., good: 1., bad: 1., base: 0., fears: 1., roam: 1., sit: 0., greet: 0., fool: 170. },
+    Own { t: Some([1.7, 0.30, 0.05, 0.15]), eat: 6., least: 0.45, good: 0.35, bad: 1.4, base: -0.5, fears: 0.3, roam: 1.2, sit: -0.1, greet: -0.4, fool: 90. },
+    Own { t: Some([0.10, 0.20, 0.45, 0.30]), eat: 0.5, least: 0., good: 3., bad: 0.4, base: 0.5, fears: 0.5, roam: 1., sit: 0., greet: 0.35, fool: 120. },
+    Own { t: Some([0.0, 1.70, 0.08, 0.30]), eat: 0.7, least: 0., good: 0.6, bad: 1.5, base: -0.15, fears: 2.2, roam: 0.30, sit: 0.25, greet: -0.3, fool: 90. },
+    Own { t: Some([0.35, 0.25, 0.20, 0.10]), eat: 1., least: 0., good: 1.3, bad: 0.7, base: 0.1, fears: 0.5, roam: 3.2, sit: -0.25, greet: 0.75, fool: 170. },
+    Own { t: Some([0.25, 0.25, 1.50, 0.15]), eat: 1., least: 0., good: 1.5, bad: 0.7, base: 0.2, fears: 0.7, roam: 1., sit: -0.1, greet: 0.2, fool: 28. },
+    Own { t: Some([0.05, 0.25, 0.08, 1.70]), eat: 0.4, least: 0., good: 1., bad: 0.8, base: 0.1, fears: 1., roam: 0.25, sit: 0.2, greet: -0.1, fool: 90. }];
+/// what is asked before it forgets everything: the more it is used to you, the harder it is to say yes
+pub fn farewell(she: bool, evil: bool) -> String { let (t, h) = (TRUST.load(Relaxed), AGE.load(Relaxed) / 60); let ru = crate::lang::russian();
+    let s = if ru { let (he, his) = if she { ("Она", "неё") } else { ("Он", "него") };
+        let s = if evil && t < 20 { format!("{he} зол{} на весь мир, но к тебе уже начал{} привыкать.\nПросто не показывает.", if she { "а" } else { "" }, if she { "а" } else { "" }) }
+            else if t >= 55 { format!("{he} узнаёт тебя и сам{} приходит, когда ты рядом.\nПосле этого ты станешь для {his} чужим.", if she { "а" } else { "" }) }
+            else if t >= 20 { format!("{he} только-только перестал{} тебя бояться.\nИ этого тоже не вспомнит.", if she { "а" } else { "" }) }
+            else if t < -25 { format!("{he} тебя боится, и {} есть за что.\nНо вдруг вы ещё подружитесь?", if she { "ей" } else { "ему" }) }
+            else { format!("{he} ещё присматривается к тебе и запоминает каждый угол.\nДом, тихие места, тебя: всё пропадёт.") };
+        format!("{s}{}\n\nЗабыть всё?", if h > 0 { format!("\n\nПрожито вместе: {h} ч.") } else { String::new() }) }
+    else { let s = if evil && t < 20 { "It is angry with the whole world, but it was getting used to you.\nIt just does not show it." } else if t >= 55 { "It knows you and comes by itself when you are near.\nAfter this you will be a stranger." } else if t >= 20 { "It has only just stopped being afraid of you.\nIt will not remember that either." } else if t < -25 { "It is afraid of you, and it has its reasons.\nBut what if you could still be friends?" } else { "It is still looking closely at you and learning every corner.\nIts home, the quiet places, you: all will be gone." };
+        format!("{s}{}\n\nForget everything?", if h > 0 { format!("\n\nLived together: {h} h.") } else { String::new() }) }; s }
+/// for the menu: what it thinks of you and what it wants now
+pub fn status() -> String { let t = TRUST.load(Relaxed); let (w, r) = (WANTS[WANT.load(Relaxed) as usize], crate::lang::russian()); let how = |a: &str, b: &str| if r { a.to_string() } else { b.to_string() }; format!("{} {t}% ({}), {}", how("Доверие к тебе:", "Trusts you:"), if t < -25 { how("дикий", "wild") } else if t < 20 { how("присматривается", "looks closely") } else if t < 55 { how("привык", "is used to you") } else { how("ручной", "tame") }, crate::lang::tr(w)) }
+pub struct Mind {
+    /// what stays: fear and comfort of places, trust from -1 to 1, how used it is to a mouse that rushes about
+    pub fear: [f32; N], pub cosy: [f32; N], pub trust: f32, pub used: f32, pub hunger: f32, pub age: f32,
+    alarm: f32, curious: f32, tired: f32, quiet: f32, still: f32, speed: f32, was: (f32, f32), seen: (f32, f32), pub sure: f32, last: f32, since: f32, met: f32, danced: f32, fresh: bool, think: f32, again: f32, reached: f32, mode: Mode, how: i32, goal: Option<(f32, f32)>, pub want: usize, pub came: i32, dice: Dice,
+}
+impl Mind {
+    pub fn new(seed: u64) -> Mind { Mind { fear: [0.; N], cosy: [0.; N], trust: 0., used: 0., hunger: 0.3, age: 0., alarm: 0., curious: 0.4, tired: 0., quiet: 0., still: 0., speed: 0., was: (-1., -1.), seen: (0., 0.), sure: 0., last: 9., since: 0., met: 60., danced: 12., fresh: true, think: 0., again: 0., reached: 0., mode: Mode::default(), how: 4, goal: None, want: 0, came: 0, dice: Dice(seed | 1) } }
+    pub fn text(&self) -> String { [self.trust, self.used, self.hunger].iter().chain(&self.fear).chain(&self.cosy).chain([&self.age]).map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(" ") }
+    pub fn read(&mut self, s: &str) { let v: Vec<f32> = s.split_whitespace().filter_map(|x| x.parse().ok()).filter(|x: &f32| x.is_finite()).collect(); if v.len() < 3 + 2 * N { return; } self.age = v.get(3 + 2 * N).copied().unwrap_or(0.).max(0.); self.fresh = false; self.trust = v[0].clamp(-1., 1.); self.used = v[1].clamp(0., 1.); self.hunger = v[2].clamp(0., 1.); for i in 0..N { self.fear[i] = v[3 + i].clamp(0., 2.); self.cosy[i] = v[3 + N + i].max(0.); } }
+    fn cell(p: (f32, f32), whole: (i32, i32)) -> usize { let f = |v: f32, w: i32, n: usize| ((v / w as f32 * n as f32) as i32).clamp(0, n as i32 - 1) as usize; f(p.1, whole.1, H) * W + f(p.0, whole.0, W) }
+    fn middle(&mut self, i: usize, whole: (i32, i32)) -> (f32, f32) { let (a, b) = (self.dice.from(0.25, 0.75), self.dice.from(0.25, 0.75)); (((i % W) as f32 + a) / W as f32 * whole.0 as f32, ((i / W) as f32 + b) / H as f32 * whole.1 as f32) }
+    /// something bad happened here: the place and a little of the places round it
+    fn mark(&mut self, i: usize, much: f32) { for j in 0..N { let d = ((i % W) as f32 - (j % W) as f32).hypot((i / W) as f32 - (j / W) as f32); if d < 1.8 { self.fear[j] = (self.fear[j] + much * (-d * d / 1.6).exp()).min(2.); } } }
+    /// home: where it has been sitting in peace, and nobody frightened it
+    pub fn home(&self) -> Option<usize> { let v = |i: usize| self.cosy[i] - 90. * self.fear[i]; let i = (0..N).max_by(|a, b| v(*a).total_cmp(&v(*b)))?; if v(i) > 20. { Some(i) } else { None } }
+    fn wants(&mut self, want: usize, how: i32, goal: Option<(f32, f32)>) { self.want = want; self.how = how; self.goal = goal; self.since = 0.; self.again = 0.; self.reached = 0.; }
+    pub fn step(&mut self, kind: usize, may: i32, own: i32, b: &mut dyn Animal, s: &mut Stage, mouse: (f32, f32), whole: (i32, i32), click: Option<(f32, f32)>, dt: f32) -> Option<(f32, f32)> {
+        s.camera(); let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1); let body = s.world_of(b); let gap = |s: &Stage, c: (f32, f32)| s.world(c.0, c.1).map_or(99., |p| (p - body).flat().len()); let me = s.pixel(body); let here = Self::cell(me, whole); let k = &SENSE[kind];
+        let me_ = own.clamp(0, 6) as usize; let own = &OWN[me_]; if self.fresh { self.fresh = false; self.trust = own.base; } let mut t = own.t.unwrap_or(BORN[kind]); for (i, v) in t.iter_mut().enumerate() { if may >> i & 1 == 0 { *v = 0.; } } let [bold, shy, merry, lazy] = t;
+        // the senses: it sees only what moves, before it and near; it feels quick things and knocks from any side
+        if self.was.0 < 0. { self.was = mouse; } let moved = far(mouse, self.was); self.was = mouse; self.speed += (moved / dt.max(1e-3) - self.speed) * ez(dt, 8.); if moved > 2. { self.quiet = 0.; self.still = 0.; } else { self.quiet += dt; self.still += dt; }
+        let d = gap(s, mouse); let way = s.world(mouse.0, mouse.1).map_or(0., |p| { let q = p - body; around(q.1.atan2(q.0) - b.face()).abs() }); let sees = self.speed > 40. && d < k.sight * 2.2 && way < k.wide; let feels = self.speed > 500. && d < 4.2 * k.feel || d < 1.3;
+        if sees || feels { self.seen = mouse; self.sure = 1.; } else { self.sure = (self.sure - dt / 6.).max(0.); }
+        // what it learns from that
+        let calm = 1. - self.used * 0.75; let kind_hand = 1. - 0.6 * self.trust; if feels && self.speed > 700. && self.want != 8 && shy > 0. { self.alarm += dt * (0.5 + shy) * 3.4 * calm * kind_hand * ((self.speed - 600.) / 1500.).clamp(0., 1.); self.used += dt * 0.10 * (1. - self.used); }
+        if d < 3.2 && self.speed < 220. && self.alarm < 0.4 { self.trust = self.trust + dt * 0.0008 * own.good * (1. - self.trust); } self.trust = (self.trust + (own.base - self.trust) * dt / 14400.).clamp(-1., 1.); self.used = (self.used - dt / 3600.).max(0.); self.alarm = (self.alarm - dt * 0.10).max(0.); self.hunger = (self.hunger + dt / 600. * own.eat).clamp(own.least, 1.); self.curious = (self.curious + dt / 70. * k.roam * own.roam).min(1.); self.met += dt; self.danced -= dt; self.since += dt; self.last += dt;
+        self.tired = (self.tired + if self.want == 3 { -dt / if me_ == 6 { 200. } else { 70. } } else { dt / if me_ == 6 { 110. } else { 500. } }).clamp(0., 1.); if b.calm() && self.alarm < 0.2 { self.cosy[here] += dt * (1. - 0.7 * k.dark * s.day.clamp(0., 1.)); } if self.think <= 0. { for x in &mut self.fear { *x *= 1. - 1. / (900. * own.fears); } for x in &mut self.cosy { *x *= 1. - 1. / 5400.; } }
+        if let Some(c) = click { let g = gap(s, c); let twice = self.last < 0.5; self.last = 0.; if g < 1.25 { // touched: a wild one takes it badly, a tame one lets it pass
+                self.trust -= 0.016 * own.bad * (1. + self.trust); self.used *= 0.9; if shy > 0. { self.alarm += 1.1 - 0.9 * self.trust.max(0.); } self.seen = c; self.sure = 1.;
+                if self.alarm > 1. && me_ != 1 { self.mark(here, 0.3); self.wants(2, 2, None); return Some(c); }
+            } else if twice { self.came += 1; let stop = ((0.35 - self.trust) * 2.4).clamp(0., 2.4); let f = (1. - stop / g).max(0.); self.wants(8, 4, Some((me.0 + (c.0 - me.0) * f, me.1 + (c.1 - me.1) * f))); self.sure = 1.; self.seen = c; } else if g < 9. * k.feel { self.seen = c; self.sure = self.sure.max(0.5); self.curious = (self.curious + 0.05).min(1.); } }
+        if self.alarm > 1. && me_ == 1 { // an evil one does not run: it rears up, and then comes for you
+            self.trust -= 0.014 * (1. + self.trust); self.alarm = 0.2; self.hunger = 1.; self.wants(1, 1, None); if d < 5. { b.caught(); } return None; }
+        if self.alarm > 1. && self.want != 2 { self.trust -= 0.010 * own.bad * (1. + self.trust); self.mark(here, 0.35); let x = self.dice.one(); let how = if kind == 3 { if x < 0.35 { 9 } else { 5 } } else if kind == 1 && x < 0.3 { 9 } else { 2 }; self.wants(2, how, None); }
+        // is it done with what it wanted?
+        let g = self.goal.map(|c| gap(s, c)); if g.map_or(false, |g| g < 0.7) { self.reached += dt; } let done = match self.want { 0 => self.since > 5., 1 => self.sure <= 0. || self.since > 25., 2 => self.since > 6. && self.alarm < 0.75 || self.since > 14., 3 => self.tired < 0.05 || self.sure > 0.9 && self.alarm > 0.3, 6 => self.since > 14., 7 => self.reached > 4.5 || self.since > 16., 8 => self.reached > 5. || self.since > 18., _ => self.reached > 3. || self.since > 16. };
+        if self.want == 1 && d < 2. && self.sure > 0. && b.mood() == "Threat" { self.hunger = 0.; self.wants(0, 4, None); } if self.want == 4 && self.reached > 2.9 { self.curious = 0.; } if self.want == 8 && self.reached > 4.9 { self.trust += 0.022 * own.good * (1. - self.trust); }
+        if self.want == 7 && self.reached > 0.6 && self.how == 4 { self.how = 16; self.met = 0.; } // it says hello with a leg
+        if self.want == 8 && self.reached > 1.2 && self.how == 4 && self.danced <= 0. && self.dice.one() < dt * merry * (0.5 + self.trust.max(0.)) { self.wants(6, 8, None); self.danced = own.fool; }
+        self.think -= dt; if self.think <= 0. || done { self.think = 1.; let home = self.home(); let at_home = home.map_or(false, |h| (h % W).abs_diff(here % W) <= 1 && (h / W).abs_diff(here / W) <= 1); let q = gap(s, self.seen);
+            let mut v = [0.30 + if at_home { k.sit + own.sit } else { 0. } + 0.2 * self.tired, if self.sure > 0. && q < 6. { bold * self.hunger * (1.6 - 0.7 * self.trust.max(0.)) } else { 0. }, 0., lazy * (self.tired * self.tired * 2.2 + if self.quiet > 90. { 1.6 } else { 0. }), self.curious * 0.8, if home.is_some() && !at_home { 0.25 + 0.5 * self.alarm + 0.35 * self.tired + 0.6 * self.fear[here] + 0.3 * k.sit } else { 0. }, if self.danced <= 0. { merry * (2.0 + 0.9 * self.trust) } else { 0. }, if self.trust + own.greet > 0.25 && self.sure > 0.05 && self.still > 1.2 && self.met > if me_ == 4 { 20. } else { 60. } && q > 2. && q < 9. { 0.45 + 0.5 * (self.trust + own.greet).min(1.) } else { 0. }, 0.];
+            for x in v.iter_mut() { if *x > 0. { *x += self.dice.from(-0.08, 0.08); } } if !done { v[self.want] = v[self.want].max(0.) + if matches!(self.want, 2 | 6 | 7 | 8) { 9. } else { 0.35 }; } let next = (0..9).max_by(|a, b| v[*a].total_cmp(&v[*b])).unwrap();
+            if done || next != self.want { let (how, goal) = match next { 1 => (1, None), 3 => (3, None), 6 => { self.danced = own.fool + 14.; (if self.dice.one() < 0.6 { 8 } else { 6 }, None) }
+                4 => { let most = self.cosy.iter().fold(20f32, |a, x| a.max(*x)); let mut best = (-9f32, here); for _ in 0..14 { let i = (self.dice.one() * N as f32) as usize % N; if i % W == 0 || i % W == W - 1 || i / W == 0 || i / W == H - 1 { continue; } let u = self.dice.from(0., 0.6) - self.cosy[i] / most - 2.2 * self.fear[i]; if u > best.0 { best = (u, i); } } (4, Some(self.middle(best.1, whole))) }
+                5 => { let h = home.unwrap_or(here); (4, Some(self.middle(h, whole))) } 7 => { let m = self.seen; (4, Some((m.0 + if m.0 > me.0 { -1.7 } else { 1.7 } * s.unit, m.1))) } _ => (4, None) }; self.wants(next, how, goal); } }
+        self.age += dt / 60.; AGE.store(self.age as i32, Relaxed); TRUST.store((self.trust * 100.) as i32, Relaxed); WANT.store(self.want as i32, Relaxed); let c = self.mode.step(self.how, b, s, if self.sure > 0. { self.seen } else { (-9999., -9999.) }, whole, None, dt); b.stay(true); if c.is_some() { return c; }
+        self.again -= dt; if let (Some(p), true) = (self.goal, self.again <= 0. && self.how == 4) { self.again = 1.5; if self.reached == 0. && gap(s, p) > 1.3 { return Some(p); } } None
+    }
+}
