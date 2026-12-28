@@ -139,6 +139,12 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ("Hide", "Сховати"),
     ("Quit", "Вихід"),
     ("Let out a fly", "Випустити муху"),
+    ("Settings…", "Налаштування…"),
+    ("Show", "Показати"),
+    (
+        "Spider: click for the settings",
+        "Павук: клацання відкриває налаштування",
+    ),
     ("Spider", "Павук"),
     ("Language", "Мова"),
     ("As in Windows", "Як у Windows"),
@@ -202,15 +208,22 @@ mod tests {
         let mut all = vec![
             "Spider",
             "Spider: right click for the menu",
+            "Spider: click for the settings",
+            "Show",
             "As in Windows",
             "As in macOS",
             "By itself: a dark body on light places",
             "By itself: a dark body in the light theme",
         ];
-        all.extend(flat(tree()).into_iter().filter_map(|i| match i {
-            Item::Set(_, s) | Item::Order(_, s, _) | Item::Head(s) => Some(s),
-            Item::More(..) | Item::Said(_) | Item::Line => None,
-        }));
+        all.extend(
+            flat(tree())
+                .into_iter()
+                .chain(crate::menu::brief())
+                .filter_map(|i| match i {
+                    Item::Set(_, s) | Item::Order(_, s, _) | Item::Head(s) => Some(s),
+                    Item::More(..) | Item::Said(_) | Item::Line => None,
+                }),
+        );
         assert!(all.len() > 70);
         for s in all
             .into_iter()

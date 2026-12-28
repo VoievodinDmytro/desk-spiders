@@ -702,6 +702,27 @@ unsafe fn hanger(r: Rect, style: usize, view: Id) -> Id {
 }
 /// only for the checks on Windows so far
 pub fn under() {}
+/// no settings window yet
+pub fn over_settings() -> bool {
+    false
+}
+/// what the settings window would be drawn with: the pictures of the check have no words here
+pub struct Ink(Vec<u8>);
+impl Ink {
+    pub fn new(k: f32) -> Ink {
+        let (w, h) = crate::panel::size(k);
+        Ink(vec![0; (w * h * 4) as usize])
+    }
+}
+impl crate::panel::Pen for Ink {
+    fn px(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+    fn long(&self, font: usize, s: &str) -> f32 {
+        s.chars().count() as f32 * crate::panel::FONTS[font].0 * 0.55
+    }
+    fn write(&mut self, _: i32, _: i32, _: usize, _: [u8; 3], _: &str) {}
+}
 pub fn floor(whole: (i32, i32)) -> i32 {
     whole.1
 }
@@ -1050,6 +1071,8 @@ impl Tray {
     pub fn tip(&self) {
         in_main(|| unsafe { name(BUTTON.load(Relaxed)) })
     }
+    /// no settings window to open
+    pub fn settings(&self) {}
     pub fn gone(self) {}
 }
 

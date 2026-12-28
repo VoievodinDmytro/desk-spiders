@@ -39,6 +39,8 @@ static KEPT: [(&AtomicI32, fn(i32) -> i32); 15] = [
 pub static FLIES: AtomicI32 = AtomicI32::new(1);
 /// one was let out from the menu
 pub static GIFT: AtomicI32 = AtomicI32::new(0);
+/// the cobweb is to be torn
+pub static TEAR: AtomicI32 = AtomicI32::new(0);
 /// the effects in the bits 0-2; 8: no cobweb; from 16 on: how well the cobweb is seen
 pub static NOISE: AtomicI32 = AtomicI32::new(1);
 pub static OWN: AtomicI32 = AtomicI32::new(0);
@@ -52,6 +54,9 @@ enum How {
     Is(i32),
     Bit(i32),
     Or(i32, i32),
+    /// the cobweb, seen so well: written in the upper bits of the effects
+    Web(i32),
+    NoWeb,
 }
 use How::*;
 impl How {
@@ -59,6 +64,8 @@ impl How {
         match self {
             Is(n) => n,
             Bit(n) => v ^ 1 << n,
+            Web(n) => v & 7 | n << 4,
+            NoWeb => v | 8,
             Or(n, other) => {
                 if v == n {
                     other
@@ -72,6 +79,8 @@ impl How {
         match self {
             Is(n) | Or(n, _) => v == n,
             Bit(n) => v >> n & 1 == 1,
+            Web(n) => v & 8 == 0 && v >> 4 == n,
+            NoWeb => v & 8 != 0,
         }
     }
 }
@@ -94,6 +103,8 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         100..=108 => (&MODE, Or(if i == 8 { 7 } else { 10 + i }, ALIVE)),
         110..=116 => (&OWN, Is(i)),
         120..=122 => (&NOISE, Bit(i)),
+        140..=142 => (&NOISE, Web(i)),
+        143 => (&NOISE, NoWeb),
         _ => (&LANG, Is(of_id(id)?)),
     })
 }
@@ -107,19 +118,23 @@ fn also(id: u32) -> Vec<(&'static AtomicI32, i32)> {
 }
 /// a setting of the menu by its number: do it; is it on
 pub fn act(id: u32) {
-    let Some((a, how)) = setting(id) else { return };
-    a.store(how.next(a.load(Relaxed)), Relaxed);
+    turn(id);
     for (a, v) in also(id) {
         a.store(v, Relaxed);
     }
-    if !TRIAL.load(Relaxed) {
-        keep();
-    }
+    keep();
+}
+/// as the settings window does it: nothing else changes with the one that is pressed
+pub fn turn(id: u32) {
+    let Some((a, how)) = setting(id) else { return };
+    a.store(how.next(a.load(Relaxed)), Relaxed);
+    keep();
 }
 pub fn on(id: u32) -> bool {
     setting(id).is_some_and(|(a, how)| how.ticked(a.load(Relaxed)))
 }
 pub static TRIAL: AtomicBool = AtomicBool::new(false);
+#[cfg_attr(windows, allow(dead_code))]
 pub fn state() -> String {
     format!(
         "mode {} may {} bent {}",
@@ -143,16 +158,21 @@ fn memory_name(kind: usize, own: usize) -> String {
         format!("spiders-memory-{kind}-{own}.txt")
     }
 }
-// what was chosen last time
-fn keep() {
+/// every saved number as it is now
+pub fn values() -> Vec<i32> {
+    KEPT.iter().map(|k| k.0.load(Relaxed)).collect()
+}
+/// the file of settings: the numbers in the order of KEPT
+fn line(values: impl Iterator<Item = i32>) -> String {
+    values.map(|v| v.to_string()).collect::<Vec<_>>().join(" ")
+}
+// what was chosen last time; a check writes nothing
+pub fn keep() {
+    if TRIAL.load(Relaxed) || cfg!(test) {
+        return;
+    }
     if let Some(f) = file(SETTINGS) {
-        let _ = std::fs::write(
-            f,
-            KEPT.iter()
-                .map(|k| k.0.load(Relaxed).to_string())
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
+        let _ = std::fs::write(f, line(KEPT.iter().map(|k| k.0.load(Relaxed))));
     }
 }
 fn saved(s: &str) -> Vec<(&'static AtomicI32, i32)> {
@@ -268,6 +288,54 @@ mod tests {
                 assert!(std::ptr::eq(a, KEPT[i].0), "{i}");
                 let was: i32 = word.parse().unwrap();
                 assert_eq!(v, if i == 13 { lang } else { was }, "{i}: {file}");
+            }
+        }
+    }
+    /// the file as it is written now has 15 numbers; all of them come back
+    #[test]
+    fn the_settings_of_now_are_read_as_they_were() {
+        for values in [
+            [2, 20, 14, 4, 0, 3, 140, 25, 7, 0, 5, 43, 0, 3, 0],
+            [4, 18, 90, 0, 1, 8, 25, 100, 15, 4, 6, 8, 1, 0, 1],
+        ] {
+            let read = saved(&line(values.into_iter()));
+            assert_eq!(read.iter().map(|x| x.1).collect::<Vec<_>>(), values);
+        }
+    }
+    /// every setting of the window and of the menu goes to the file and back, and no other number of the file moves with it
+    #[test]
+    fn every_setting_goes_to_the_file_and_back() {
+        // 30 is the mode 0, which only the checks have
+        let ids = (10..=199).filter(|id| *id != 30 && setting(*id).is_some());
+        let mut seen = 0;
+        for id in ids {
+            let (a, how) = setting(id).unwrap();
+            let slot = KEPT.iter().position(|k| std::ptr::eq(k.0, a)).unwrap();
+            for was in [
+                [0, 20, 42, 4, 1, 0, 100, 100, 15, 0, 0, 1, 1, 0, 1],
+                [4, 4, 90, 0, 0, 8, 25, 25, 0, 4, 6, 47, 0, 3, 0],
+            ] {
+                let mut now = was;
+                now[slot] = how.next(was[slot]);
+                let read = saved(&line(now.into_iter()));
+                let back: Vec<i32> = read.iter().map(|x| x.1).collect();
+                assert_eq!(back, now, "{id}");
+                if !matches!(how, Bit(_) | Or(..)) {
+                    assert!(how.ticked(back[slot]), "{id}");
+                } else {
+                    assert_ne!(back[slot], was[slot], "{id}");
+                }
+            }
+            seen += 1;
+        }
+        assert!(seen > 70, "{seen}");
+    }
+    /// the sliders: their ends are within what the file gives back
+    #[test]
+    fn the_ends_of_the_sliders_are_kept() {
+        for (slot, ends) in [(2, [14, 90]), (6, [25, 140]), (7, [25, 100])] {
+            for v in ends {
+                assert_eq!((KEPT[slot].1)(v), v);
             }
         }
     }

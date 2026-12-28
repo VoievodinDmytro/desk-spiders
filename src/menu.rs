@@ -7,6 +7,8 @@ use crate::{
     mode::{DANCES, MAY as CAN, NAMES},
 };
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+// the long menu is shown on a Mac; on Windows only its short one and the settings window
+#[cfg_attr(windows, allow(dead_code))]
 pub enum Item {
     Set(u32, &'static str),
     Order(u32, &'static str, bool),
@@ -24,6 +26,7 @@ pub fn is_setting(id: u32) -> bool {
 fn row(first: u32, names: &[&'static str]) -> Vec<Item> {
     names.iter().zip(first..).map(|(n, i)| Set(i, n)).collect()
 }
+#[cfg_attr(windows, allow(dead_code))]
 pub fn tree() -> Vec<Item> {
     let mut how = vec![Set(39, "Alive: gets used to you")];
     if MODE.load(Relaxed) == ALIVE {
@@ -113,11 +116,24 @@ pub fn tree() -> Vec<Item> {
     }
     all
 }
+/// the short menu of Windows: the rest is in the settings window
+#[cfg(any(windows, test))]
+pub fn brief() -> Vec<Item> {
+    let hidden = HIDE.load(Relaxed) == 1;
+    let mut all = vec![Order(1, "Settings…", false)];
+    if MODE.load(Relaxed) == ALIVE && !hidden {
+        all.push(Order(5, "Let out a fly", false));
+    }
+    all.push(Order(2, if hidden { "Show" } else { "Hide" }, false));
+    all.extend([Line, Order(3, "Quit", false)]);
+    all
+}
 #[derive(PartialEq, Debug)]
 enum Choice {
     Setting(u32),
     Forget,
     Fly,
+    Tear,
     Hide,
     Quit,
     Nothing,
@@ -128,6 +144,7 @@ fn chosen(id: u32) -> Choice {
         3 => Choice::Quit,
         4 => Choice::Forget,
         5 => Choice::Fly,
+        6 => Choice::Tear,
         id if is_setting(id) => Choice::Setting(id),
         _ => Choice::Nothing,
     }
@@ -141,6 +158,7 @@ pub fn choose(id: u32, sure: impl FnOnce() -> bool) {
             }
         }
         Choice::Fly => GIFT.store(1, Relaxed),
+        Choice::Tear => TEAR.store(1, Relaxed),
         Choice::Hide => {
             HIDE.fetch_xor(1, Relaxed);
         }
@@ -245,6 +263,7 @@ mod tests {
             (3, Choice::Quit),
             (4, Choice::Forget),
             (5, Choice::Fly),
+            (6, Choice::Tear),
             (9, Choice::Nothing),
             (10, Choice::Setting(10)),
             (133, Choice::Setting(133)),

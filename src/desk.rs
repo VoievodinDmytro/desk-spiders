@@ -385,6 +385,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let mut noticed = (-99f32, -99f32);
     let mut faced = 0f32;
     let (mut ink, mut whole_at, mut masked) = ((0, 0, 0, 0), -9f32, -9f32);
+    let mut shown_at = 0f32;
+    // PANEL=1 with --test: the settings window is opened too, and what it got is told at the end
+    let mut panel_due = test > 0. && std::env::var("PANEL").is_ok();
     let mut glass = std::env::var("CHECK")
         .ok()
         .filter(|_| test > 0.)
@@ -417,6 +420,10 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         if l != tongue {
             tongue = l;
             tray.tip();
+        }
+        if panel_due && now > 1. {
+            panel_due = false;
+            tray.settings();
         }
         let kind = KIND.load(Relaxed);
         if kind != now_kind {
@@ -471,7 +478,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         let p = sys::mouse();
         let at = (p.0 as f32, p.1 as f32);
         let mut click = None;
-        if (down || since) && !held && CLICK.load(Relaxed) == 1 {
+        if (down || since) && !held && CLICK.load(Relaxed) == 1 && !sys::over_settings() {
             click = Some(at);
         }
         held = down;
@@ -584,6 +591,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 q.again = true;
             }
             let caught = fly.as_ref().is_some_and(|f| f.does == Does::Stuck);
+            if TEAR.swap(0, Relaxed) == 1 {
+                q.tear();
+            }
             if q.step(at, caught, dt) {
                 weave_due = true;
             }
@@ -783,6 +793,12 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             let z1 = z0.elapsed();
             let ready = s.earlier(pet.px());
             let z2 = z0.elapsed();
+            if crate::panel::OPEN.load(Relaxed) && now - shown_at > 0.08 {
+                shown_at = now;
+                let mid = (kind == 2).then(|| s.pixel(s.world_of(b)).1.max(0.) as usize);
+                let side = (size as f32 * 8.8) as usize;
+                crate::panel::mirror(kind as usize, pet.px(), w as usize, h as usize, mid, side);
+            }
             // the eyes look three times a second
             if BACK.load(Relaxed) == ITSELF && now - masked > 0.25 {
                 masked = now;
@@ -829,6 +845,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     "draw, read, put on the screen, ms: {:.1?}",
                     part.map(|x| x / (drawn as f32).max(1.))
                 ));
+                if std::env::var("PANEL").is_ok() {
+                    sys::say(&crate::panel::told());
+                }
                 if let Some(g) = &glass {
                     sys::say(&g.to_string());
                 }

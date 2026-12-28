@@ -1,3 +1,4 @@
+use crate::panel::{self, Does, Pen, Press};
 use crate::{
     beast::Animal,
     desk::{beast, told, WHO},
@@ -2662,6 +2663,209 @@ fn hunter_film(g: crate::gl::Gl, file: &str) {
         }
     }
     crate::fly::bmp(file, w, h, &all);
+}
+
+/// a picture of an animal standing still, over nothing; and where the middle of the one on the thread is
+fn still(g: &Gl, kind: i32, unit: f32) -> (Vec<u8>, usize, usize, Option<usize>) {
+    let mut b = beast(kind, 12);
+    b.jerky(true);
+    b.stay(true);
+    let mut s = Stage::new(g.clone(), &*b, 2);
+    s.size(1920, 1080, if unit < 80. { 4 } else { 5 }, unit);
+    for i in 0..240 {
+        b.stay(true);
+        s.step(&mut *b, 1. / 60., None);
+        if i > 225 {
+            s.behind(0.1);
+            s.draw(&*b, 4, (0, 0), None);
+        }
+    }
+    let (w, h) = s.sheet();
+    let p = s.pixels();
+    let mid = b.hangs().then(|| s.pixel(s.world_of(&*b)).1 as usize);
+    (p, w as usize, h as usize, mid)
+}
+/// the five small pictures for the settings; written once into data/faces.bin
+pub fn faces(file: &str) {
+    let g = sys::card();
+    let (fw, fh) = panel::FACE;
+    let mut all = vec![0u8; fw * fh * 5 * 4];
+    for kind in 0..5usize {
+        let (p, w, h, mid) = still(&g, kind as i32, 62.);
+        let get = |x: usize, y: usize, n: usize| p[((h - 1 - y) * w + x) * 4 + n] as f32;
+        // only the animal itself, its shadow is grey and dark; then the smallest frame round it
+        let body = |x: usize, y: usize| {
+            get(x, y, 3) > 0. && get(x, y, 0).max(get(x, y, 1)).max(get(x, y, 2)) > 60.
+        };
+        let m = mid.unwrap_or(h / 2);
+        let (mut l, mut r, mut t, mut e) = (w, 0, h, 0);
+        let reach = if kind == 2 { 120 } else { 270 };
+        for y in m.saturating_sub(reach)..(m + reach).min(h) {
+            for x in 0..w {
+                if body(x, y) {
+                    l = l.min(x);
+                    r = r.max(x);
+                    t = t.min(y);
+                    e = e.max(y);
+                }
+            }
+        }
+        println!("{kind}: {l}..{r} {t}..{e} of {w}x{h}");
+        let (inx, iny) = (fw as f32 - 4., fh as f32 - 4.);
+        let k = ((r - l) as f32 / inx).max((e - t) as f32 / iny);
+        let (cx, cy) = ((l + r) as f32 / 2., (t + e) as f32 / 2.);
+        // so small, letters are only grey mist. A solid shape of the same colours is known at a glance: thin legs are made thicker, what is half covered is covered
+        for y in 0..fh {
+            for x in 0..fw {
+                let (u, v) = (
+                    cx + (x as f32 + 0.5 - fw as f32 / 2.) * k,
+                    cy + (y as f32 + 0.5 - fh as f32 / 2.) * k,
+                );
+                let mut c = [0f32; 3];
+                let mut n = 0.;
+                let q = 8;
+                for i in 0..q {
+                    for j in 0..q {
+                        let (a, b) = (
+                            (u + ((i as f32 + 0.5) / q as f32 - 0.5) * k * 1.5) as i32,
+                            (v + ((j as f32 + 0.5) / q as f32 - 0.5) * k * 1.5) as i32,
+                        );
+                        if a < 0
+                            || b < 0
+                            || a as usize >= w
+                            || b as usize >= h
+                            || !body(a as usize, b as usize)
+                        {
+                            continue;
+                        }
+                        n += 1.;
+                        for (z, c) in c.iter_mut().enumerate() {
+                            *c += get(a as usize, b as usize, z);
+                        }
+                    }
+                }
+                let mut cover = ((n / (q * q) as f32 - 0.04) * 3.2).clamp(0., 1.);
+                if n > 0. {
+                    c = c.map(|c| (c / n * 1.45).min(255.));
+                }
+                // the one on her thread has the thread
+                if kind == 2 && (x as i32 - fw as i32 / 2).abs() <= 1 && y < fh / 3 && cover < 0.5 {
+                    cover = 0.75;
+                    c = [190.; 3];
+                }
+                for z in 0..3 {
+                    all[((kind * fh + y) * fw + x) * 4 + z] = (c[z] * cover) as u8;
+                }
+                all[((kind * fh + y) * fw + x) * 4 + 3] = (cover * 255.) as u8;
+            }
+        }
+    }
+    std::fs::write(file, all).unwrap();
+}
+/// the settings with no window: pictures of the pages, then every word is pressed and must have done what it says. SCALE, TONGUE 2|3, UNIT, STATE=hidden|dance
+pub fn panels(file: &str, kind: i32) {
+    TRIAL.store(true, Relaxed);
+    KIND.store(kind, Relaxed);
+    if let Some(l) = told("TONGUE") {
+        LANG.store(l, Relaxed);
+    }
+    crate::mind::TRUST.store(54, Relaxed);
+    crate::mind::AGE.store(200, Relaxed);
+    match std::env::var("STATE").as_deref() {
+        Ok("hidden") => HIDE.store(1, Relaxed),
+        Ok("dance") => MODE.store(12, Relaxed),
+        _ => {}
+    }
+    let unit: f32 = told("UNIT").unwrap_or(62.);
+    SIZE.store(unit as i32, Relaxed);
+    let (p, w, h, mid) = still(&sys::card(), kind, unit);
+    panel::mirror(kind as usize, &p, w, h, mid, (unit * 8.8) as usize);
+    let k = told("SCALE").unwrap_or(1.);
+    let (w, h) = panel::size(k);
+    let mut drawn = vec![];
+    for page in 0..4 {
+        let mut ink = sys::Ink::new(k);
+        drawn.push(panel::page(&mut ink, k, page));
+        let (w, h) = (w as usize, h as usize);
+        let px = ink.px();
+        let mut all = vec![0u8; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                all[((h - 1 - y) * w + x) * 3..][..3].copy_from_slice(&px[(y * w + x) * 4..][..3]);
+            }
+        }
+        crate::fly::bmp(&format!("{file}{page}.bmp"), w, h, &all);
+    }
+    let (mut pressed, mut bad) = (0, vec![]);
+    let slides = [&SIZE, &LIGHT, &CLEAR];
+    for (page, spots) in drawn.iter().enumerate() {
+        KIND.store(kind, Relaxed);
+        for (i, a) in spots.iter().enumerate() {
+            if a.r.r > w || a.r.b > h || a.r.l < 0 {
+                bad.push(format!("page {page}: {:?} goes over the edge", a.does));
+            }
+            for b in &spots[..i] {
+                let (u, v) = (
+                    a.r.r.min(b.r.r) - a.r.l.max(b.r.l),
+                    a.r.b.min(b.r.b) - a.r.t.max(b.r.t),
+                );
+                if u > 0 && v > 0 {
+                    bad.push(format!("page {page}: {:?} lies on {:?}", a.does, b.does));
+                }
+            }
+        }
+        for a in spots {
+            let at = ((a.r.l + a.r.r) / 2, (a.r.t + a.r.b) / 2);
+            panel::turn_to(page as i32, spots);
+            match a.does {
+                Does::Set(id) => {
+                    let was = on(id);
+                    let before = values();
+                    panel::press(at.0, at.1, k);
+                    pressed += 1;
+                    let is = on(id);
+                    let turns = matches!(id, 18 | 19 | 80..=83 | 120..=122);
+                    let wrong = if turns {
+                        is == was
+                    } else {
+                        !is && !(was && matches!(id, 31..=39 | 100..=108))
+                    };
+                    if wrong {
+                        bad.push(format!("{id} was {was} and is {is}"));
+                    }
+                    let moved = values()
+                        .iter()
+                        .zip(before)
+                        .filter(|(a, b)| **a != *b)
+                        .count();
+                    if moved > 1 {
+                        bad.push(format!("{id} changed {moved} settings"));
+                    }
+                    if turns {
+                        panel::press(at.0, at.1, k);
+                    }
+                }
+                Does::Order(o) => {
+                    if panel::press(at.0, at.1, k) != Press::Order(o) {
+                        bad.push(format!("order {o} is not given"));
+                    }
+                    pressed += 1;
+                }
+                Does::Page(_) => {}
+                Does::Slide(i) => {
+                    let mut got = vec![];
+                    for x in [670., 676., 786., 896., 902.] {
+                        panel::turn_to(page as i32, spots);
+                        panel::press((x * k) as i32, at.1, k);
+                        panel::release();
+                        got.push(slides[i].load(Relaxed));
+                    }
+                    println!("slider {i}: {got:?}");
+                }
+            }
+        }
+    }
+    println!("{pressed} words pressed, wrong: {bad:?}");
 }
 
 /// CHECK=1 with --test: what was handed to the system, put together, must be the picture itself

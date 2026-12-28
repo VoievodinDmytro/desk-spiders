@@ -12,9 +12,10 @@ mod math;
 mod menu;
 mod mind;
 mod mode;
-mod stage;
+mod panel;
 #[cfg(windows)]
-mod stay;
+mod settings;
+mod stage;
 mod trial;
 mod web;
 mod widow;
@@ -101,6 +102,9 @@ fn main() {
         "--turn" => trial::turns(w(1)),
         "--rimjump" => trial::rimjumps(),
         "--debut" => trial::debut(w(1)),
+        "--panel" => trial::panels(w(1), kind(w(2))),
+        "--faces" => trial::faces(w(1)),
+        #[cfg(target_os = "macos")]
         "--menu" => {
             keep::TRIAL.store(true, std::sync::atomic::Ordering::Relaxed);
             sys::rehearse(5, [5, 7])

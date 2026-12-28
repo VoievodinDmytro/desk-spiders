@@ -3118,6 +3118,15 @@ pub const SKINS: [Skin; 9] = [
     },
 ];
 impl Skin {
+    /// how the settings show it
+    pub fn color(&self) -> [u8; 3] {
+        let c = if self.name.starts_with("Golden") {
+            self.mark
+        } else {
+            self.base
+        };
+        c.map(|v| (v * 255.) as u8)
+    }
     pub fn on(&self, c: C, hair: bool) -> C {
         if self.base == [0.; 3] {
             return c;

@@ -5,7 +5,7 @@ use crate::{
     gl::Gl,
     keep::*,
     lang::{by_id, tr},
-    menu::{badge, choose, doubt, sure, tree, Item},
+    menu::{badge, brief, choose, doubt, sure, Item},
 };
 use std::{
     ffi::{c_char, c_void, CStr},
@@ -14,6 +14,7 @@ use std::{
 };
 /// there are windows for a fly and for a cobweb
 pub const GUESTS: bool = true;
+pub use crate::settings::Ink;
 pub const SYSTEM: &str = "As in Windows";
 pub const BY_ITSELF: &str = "By itself: a dark body on light places";
 type H = *mut c_void;
@@ -116,6 +117,10 @@ extern "system" {
         i: H,
         l: H,
     ) -> H;
+    fn GetMessageW(m: *mut MSG, h: H, a: u32, b: u32) -> i32;
+    fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, r: i32, h: H, rc: *const RC) -> i32;
+    fn DestroyMenu(m: H) -> i32;
+    fn SetForegroundWindow(h: H) -> i32;
     fn DefWindowProcW(h: H, m: u32, w: W, l: L) -> L;
     fn PeekMessageW(m: *mut MSG, h: H, a: u32, b: u32, r: u32) -> i32;
     fn DispatchMessageW(m: *const MSG) -> L;
@@ -222,7 +227,7 @@ unsafe extern "system" fn proc(h: H, m: u32, w: W, l: L) -> L {
         0x8001 => {
             let e = (l & 0xFFFF) as u32;
             if e == 0x202 {
-                HIDE.store(0, Relaxed);
+                crate::settings::open();
             } else if e == 0x205 {
                 menu(h);
             }
@@ -248,26 +253,29 @@ unsafe extern "system" fn proc(h: H, m: u32, w: W, l: L) -> L {
         _ => DefWindowProcW(h, m, w, l),
     }
 }
+/// only what is wanted at once; everything else is in the settings window
 unsafe fn menu(h: H) {
-    unsafe fn build(items: Vec<Item>) -> H {
-        let m = CreatePopupMenu();
-        let add = |f: u32, id: usize, s: &str| {
-            AppendMenuW(m, f, id, wide(s).as_ptr());
+    let m = CreatePopupMenu();
+    for i in brief() {
+        match i {
+            Item::Order(id, s, _) => AppendMenuW(m, 0, id as usize, wide(tr(s)).as_ptr()),
+            _ => AppendMenuW(m, 0x800, 0, null()),
         };
-        let tick = |b: bool| if b { 8 } else { 0 };
-        for i in items {
-            match i {
-                Item::Set(id, s) => add(tick(on(id)), id as usize, tr(s)),
-                Item::Order(id, s, t) => add(tick(t), id as usize, tr(s)),
-                Item::Head(s) => add(1, 0, tr(s)),
-                Item::Said(s) => add(1, 0, &s),
-                Item::More(s, m) => add(0x10, build(m) as usize, tr(s)),
-                Item::Line => add(0x800, 0, ""),
-            }
-        }
-        m
     }
-    choose(crate::stay::show(h, build(tree())), || ask(h));
+    let mut p = PT::default();
+    GetCursorPos(&mut p);
+    SetForegroundWindow(h);
+    let c = TrackPopupMenu(m, 0x182, p.x, p.y, 0, h, null());
+    DestroyMenu(m);
+    if c == 1 {
+        crate::settings::open();
+    } else {
+        choose(c as u32, || ask(h));
+    }
+}
+/// an order of the settings window: the same as in the menu
+pub fn order(h: *mut c_void, id: u32) {
+    choose(id, || ask(h));
 }
 /// yes or no, and no is under the Enter key
 fn ask(h: H) -> bool {
@@ -304,20 +312,13 @@ unsafe fn tray(name: &'static str) -> H {
         let h = open(0, 0x80000000, (0, 0, 16, 16), name);
         icon(h, 0);
         a.send(h as usize).unwrap();
-        crate::stay::listen();
+        let mut m: MSG = std::mem::zeroed();
+        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
     });
     b.recv().unwrap() as H
-}
-/// with no mouse: the menu must stay open after a click, and the setting must change
-pub fn rehearse(sub: usize, items: [u32; 2]) {
-    unsafe {
-        SetProcessDpiAwarenessContext(-4);
-        REBORN.store(-1, Relaxed);
-        let h = tray("menu");
-        say(&state());
-        crate::stay::rehearse(h, sub, items, &|s| say(&format!("{s}; {}", state())));
-        icon(h, 2);
-    }
 }
 pub fn folder() -> Option<std::path::PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.into())
@@ -337,7 +338,7 @@ unsafe fn icon(h: H, what: u32) {
     for (a, b) in n
         .tip
         .iter_mut()
-        .zip(wide(tr("Spider: right click for the menu")))
+        .zip(wide(tr("Spider: click for the settings")))
     {
         *a = b;
     }
@@ -582,6 +583,12 @@ impl Tray {
             Tray(tray("Spider"))
         }
     }
+    /// as a click on the icon
+    pub fn settings(&self) {
+        unsafe {
+            PostMessageW(self.0, 0x8001, 0, 0x202);
+        }
+    }
     /// the words of the icon in the language of now
     pub fn tip(&self) {
         unsafe {
@@ -594,7 +601,7 @@ impl Tray {
         }
     }
 }
-unsafe fn picture(d: H, w: i32, h: i32) -> (H, *mut u8) {
+pub unsafe fn picture(d: H, w: i32, h: i32) -> (H, *mut u8) {
     let i = BI {
         size: 40,
         w,
@@ -681,6 +688,14 @@ pub fn floor(whole: (i32, i32)) -> i32 {
         SystemParametersInfoW(0x30, 0, &mut r, 0);
     }
     r.b
+}
+/// a click there is not a call for the animal
+pub fn over_settings() -> bool {
+    crate::settings::covers(unsafe { GetForegroundWindow() })
+}
+/// the checks keep their windows under all the others
+pub fn lies_under() -> bool {
+    UNDER.load(Relaxed)
 }
 pub struct Pet {
     h: H,
