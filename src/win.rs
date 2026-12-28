@@ -1,6 +1,6 @@
 // Windows: a layered window of the size of the animal, the icon near the clock, the ordinary window.
 #![allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
-use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::tr, math::*, menu::{badge, doubt, order, sure, tree, Item}, stage::Stage};
+use crate::{beast::*, desk::{glow, letters, seed, too_small, wants_notice, Place}, gl::Gl, keep::*, lang::{now, tr}, math::*, menu::{badge, doubt, order, sure, tree, Item}, stage::Stage};
 use std::{ffi::c_void, ptr::{null, null_mut}, sync::atomic::{AtomicI32, Ordering::Relaxed}, time::Instant};
 type H = *mut c_void; type W = usize; type L = isize;
 #[repr(C)] #[derive(Clone, Copy, Default)] struct PT { x: i32, y: i32 }
@@ -37,7 +37,7 @@ unsafe extern "system" fn proc(h: H, m: u32, w: W, l: L) -> L {
 unsafe fn menu(h: H) {
     unsafe fn build(items: Vec<Item>) -> H { let m = CreatePopupMenu(); let add = |f: u32, id: usize, s: &str| { AppendMenuW(m, f, id, wide(s).as_ptr()); }; let tick = |b: bool| if b { 8 } else { 0 };
         for i in items { match i { Item::Set(id, s) => add(tick(on(id)), id as usize, tr(s)), Item::Order(id, s, t) => add(tick(t), id as usize, tr(s)), Item::Head(s) => add(1, 0, tr(s)), Item::Said(s) => add(1, 0, &s), Item::More(s, m) => add(0x10, build(m) as usize, tr(s)), Item::Line => add(0x800, 0, "") } } m }
-    order(crate::stay::show(h, build(tree()), act, on), || ask(h));
+    let was = now(); order(crate::stay::show(h, build(tree()), act, on), || ask(h)); if now() != was { icon(h, 1); }
 }
 /// yes or no, and no is under the Enter key
 fn ask(h: H) -> bool { sure(|text, title| unsafe { MessageBoxW(h, wide(text).as_ptr(), wide(title).as_ptr(), 0x4 | 0x20 | 0x100 | 0x10000 | 0x40000) == 6 }) }
