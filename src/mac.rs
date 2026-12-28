@@ -90,6 +90,7 @@ extern "C" {
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
     fn CGColorSpaceCreateWithName(n: Id) -> Id;
+    fn CGColorSpaceCopyPropertyList(s: Id) -> Id;
     fn CGDataProviderCreateWithData(
         own: Id,
         d: *const u8,
@@ -119,6 +120,21 @@ extern "C" {
         info: u32,
     ) -> Id;
     fn CGContextDrawImage(c: Id, r: Rect, i: Id);
+}
+#[link(name = "IOSurface", kind = "framework")]
+extern "C" {
+    static kIOSurfaceWidth: Id;
+    static kIOSurfaceHeight: Id;
+    static kIOSurfaceBytesPerElement: Id;
+    static kIOSurfacePixelFormat: Id;
+    static kIOSurfaceColorSpace: Id;
+    fn IOSurfaceCreate(d: Id) -> Id;
+    fn IOSurfaceSetValue(s: Id, k: Id, v: Id);
+    fn IOSurfaceLock(s: Id, how: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceUnlock(s: Id, how: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceGetBaseAddress(s: Id) -> *mut u8;
+    fn IOSurfaceGetBytesPerRow(s: Id) -> usize;
+    fn IOSurfaceIsInUse(s: Id) -> u8;
 }
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
@@ -503,23 +519,120 @@ fn windows() -> Vec<Win> {
     }
 }
 
-struct Frame {
-    px: Vec<u8>,
-    at: (i32, i32),
+struct Slate {
+    own: Owned,
     size: (i32, i32),
+}
+unsafe impl Send for Slate {}
+unsafe impl Sync for Slate {}
+impl Slate {
+    fn new(size: (i32, i32)) -> Option<Slate> {
+        const BGRA: i32 = 0x42475241;
+        let _pool = Pool::new();
+        unsafe {
+            let how = Owned(new(c"NSMutableDictionary"));
+            for (key, v) in [
+                (kIOSurfaceWidth, size.0),
+                (kIOSurfaceHeight, size.1),
+                (kIOSurfaceBytesPerElement, 4),
+                (kIOSurfacePixelFormat, BGRA),
+            ] {
+                let v = send!(class(c"NSNumber"), c"numberWithInt:", i32: v => Id);
+                send!(how.0, c"setObject:forKey:", Id: v, Id: key);
+            }
+            let own = Owned(IOSurfaceCreate(how.0));
+            if own.0.is_null() {
+                return None;
+            }
+            let colours = Owned(CGColorSpaceCopyPropertyList(srgb()));
+            IOSurfaceSetValue(own.0, kIOSurfaceColorSpace, colours.0);
+            Some(Slate { own, size })
+        }
+    }
+    fn on_screen(&self) -> bool {
+        unsafe { IOSurfaceIsInUse(self.own.0) != 0 }
+    }
+    fn draw(&self, px: &[u8], solid: bool) -> bool {
+        let (s, (w, h)) = (self.own.0, self.size);
+        unsafe {
+            if IOSurfaceLock(s, 0, null_mut()) != 0 {
+                return false;
+            }
+            let row = IOSurfaceGetBytesPerRow(s);
+            let to = std::slice::from_raw_parts_mut(IOSurfaceGetBaseAddress(s), row * h as usize);
+            upright(px, w, solid, to, row);
+            IOSurfaceUnlock(s, 0, null_mut());
+        }
+        true
+    }
+}
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Again(usize),
+    More,
+    InsteadOfOldest,
+    InsteadOfAll,
+}
+fn turn(size: (i32, i32), slates: &[((i32, i32), usize, bool)]) -> Turn {
+    const MOST: usize = 4;
+    if slates.iter().any(|s| s.0 != size) {
+        return Turn::InsteadOfAll;
+    }
+    match slates
+        .iter()
+        .position(|&(_, owners, on_screen)| owners == 1 && !on_screen)
+    {
+        Some(i) => Turn::Again(i),
+        None if slates.len() < MOST => Turn::More,
+        None => Turn::InsteadOfOldest,
+    }
+}
+#[derive(Default)]
+struct Slates(Vec<Arc<Slate>>);
+impl Slates {
+    fn draw(&mut self, px: &[u8], size: (i32, i32), solid: bool) -> Option<Arc<Slate>> {
+        let now: Vec<_> = self
+            .0
+            .iter()
+            .map(|s| (s.size, Arc::strong_count(s), s.on_screen()))
+            .collect();
+        let slate = match turn(size, &now) {
+            Turn::Again(i) => self.0[i].clone(),
+            anew => {
+                let slate = Arc::new(Slate::new(size)?);
+                match anew {
+                    Turn::InsteadOfAll => self.0.clear(),
+                    Turn::InsteadOfOldest => drop(self.0.remove(0)),
+                    _ => {}
+                }
+                self.0.push(slate.clone());
+                slate
+            }
+        };
+        slate.draw(px, solid).then_some(slate)
+    }
+}
+struct Frame {
+    slate: Arc<Slate>,
+    at: (i32, i32),
     whole: (i32, i32),
     solid: bool,
 }
 static NEXT: Mutex<Option<Frame>> = Mutex::new(None);
+static HUNG: Mutex<Option<Arc<Slate>>> = Mutex::new(None);
 static SHEET: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static SHOWN: AtomicBool = AtomicBool::new(false);
-fn upright(px: &[u8], w: i32) -> Vec<u8> {
-    let mut v = Vec::with_capacity(px.len());
-    for r in px.chunks_exact(w as usize * 4).rev() {
-        v.extend_from_slice(r);
+fn upright(px: &[u8], w: i32, solid: bool, to: &mut [u8], row: usize) {
+    let n = w as usize * 4;
+    for (from, to) in px.chunks_exact(n).rev().zip(to.chunks_exact_mut(row)) {
+        to[..n].copy_from_slice(from);
+        if solid {
+            for p in to[..n].chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+        }
     }
-    v
 }
 fn hang(f: Frame) {
     if NEXT.lock().unwrap().replace(f).is_none() {
@@ -531,7 +644,7 @@ fn hang(f: Frame) {
         })
     }
 }
-unsafe fn image(px: Vec<u8>, w: i32, h: i32, alpha: u32) -> Id {
+unsafe fn image(px: Vec<u8>, w: i32, h: i32) -> Id {
     extern "C" fn free(own: Id, _: *const c_void, _: usize) {
         drop(unsafe { Box::from_raw(own as *mut Vec<u8>) })
     }
@@ -550,7 +663,7 @@ unsafe fn image(px: Vec<u8>, w: i32, h: i32, alpha: u32) -> Id {
         32,
         w as usize * 4,
         srgb(),
-        BLUE_FIRST | alpha,
+        BLUE_FIRST | STRAIGHT,
         from.0,
         null(),
         false,
@@ -563,15 +676,15 @@ unsafe fn show(f: Frame) {
         return;
     }
     let win = WINDOW.load(Relaxed);
-    let (w, h) = f.size;
-    let (alpha, resize) = plan(f.solid, f.whole, *FIELD.lock().unwrap());
-    let i = Owned(image(f.px, w, h, alpha));
+    let (w, h) = f.slate.size;
+    let resize = stretches(f.solid, f.whole, *FIELD.lock().unwrap());
     let t = class(c"CATransaction");
     send!(t, c"begin");
     send!(t, c"setDisableActions:", bool: true);
     send!(sheet, c"setFrame:", Rect: rect(f.at.0 as f64, (f.whole.1 - f.at.1 - h) as f64, w as f64, h as f64));
-    send!(sheet, c"setContents:", Id: i.0);
+    send!(sheet, c"setContents:", Id: f.slate.own.0);
     send!(t, c"commit");
+    *HUNG.lock().unwrap() = Some(f.slate);
     if resize {
         send!(win, c"setFrame:display:", Rect: rect(0., 0., f.whole.0 as f64, f.whole.1 as f64), bool: true);
         *FIELD.lock().unwrap() = f.whole;
@@ -580,14 +693,9 @@ unsafe fn show(f: Frame) {
 const BLUE_FIRST: u32 = 2 << 12;
 const PREMULTIPLIED: u32 = 2;
 const STRAIGHT: u32 = 4;
-const NO_ALPHA: u32 = 6;
-/// how the picture is read, and must the window be made as big as the screen
-fn plan(solid: bool, whole: (i32, i32), was: (i32, i32)) -> (u32, bool) {
-    if solid {
-        (NO_ALPHA, false)
-    } else {
-        (PREMULTIPLIED, whole != was)
-    }
+/// must the window be made as big as the screen
+fn stretches(solid: bool, whole: (i32, i32), was: (i32, i32)) -> bool {
+    !solid && whole != was
 }
 static FIELD: Mutex<(i32, i32)> = Mutex::new((0, 0));
 unsafe fn hanger(r: Rect, style: usize, view: Id) -> Id {
@@ -605,6 +713,7 @@ unsafe fn hanger(r: Rect, style: usize, view: Id) -> Id {
 }
 pub struct Pet {
     px: Vec<u8>,
+    slates: Slates,
 }
 impl Pet {
     pub fn new() -> Pet {
@@ -612,7 +721,10 @@ impl Pet {
         in_main(move || unsafe {
             pane(w, h);
         });
-        Pet { px: vec![] }
+        Pet {
+            px: vec![],
+            slates: Slates::default(),
+        }
     }
     pub fn canvas(&mut self, w: i32, h: i32) {
         self.px = vec![0; (w * h * 4) as usize];
@@ -621,13 +733,14 @@ impl Pet {
         &mut self.px
     }
     pub fn put(&mut self, at: (i32, i32), size: (i32, i32), whole: (i32, i32)) {
-        hang(Frame {
-            px: upright(&self.px, size.0),
-            at,
-            size,
-            whole,
-            solid: false,
-        });
+        if let Some(slate) = self.slates.draw(&self.px, size, false) {
+            hang(Frame {
+                slate,
+                at,
+                whole,
+                solid: false,
+            });
+        }
     }
     pub fn show(&self, yes: bool) {
         in_main(move || unsafe {
@@ -896,7 +1009,7 @@ impl Tray {
                 send!(send!(class(c"NSStatusBar"), c"systemStatusBar" => Id), c"statusItemWithLength:", f64: -2. => Id),
             );
             let b = send!(i, c"button" => Id);
-            let p = Owned(image(badge().to_vec(), 32, 32, STRAIGHT));
+            let p = Owned(image(badge().to_vec(), 32, 32));
             let pic = Owned(
                 send!(send!(class(c"NSImage"), c"alloc" => Id), c"initWithCGImage:size:", Id: p.0, Size: Size { w: 18., h: 18. } => Id),
             );
@@ -1179,7 +1292,7 @@ pub fn window(test: f32) {
         let (sw, sh) = screen();
         in_main(move || unsafe { glass(sw * 3 / 4, sh * 3 / 4) });
         let mut room = Room::new(card(), test);
-        let mut px = vec![];
+        let (mut px, mut slates) = (vec![], Slates::default());
         while QUIT.load(Relaxed) == 0 {
             let whole = *FIELD.lock().unwrap();
             let click = || HIT.lock().unwrap().take();
@@ -1190,13 +1303,14 @@ pub fn window(test: f32) {
             let size = room.s.sheet();
             px.resize((size.0 * size.1 * 4) as usize, 0);
             if room.s.earlier(&mut px).is_some() {
-                hang(Frame {
-                    px: upright(&px, size.0),
-                    at,
-                    size,
-                    whole,
-                    solid: true,
-                });
+                if let Some(slate) = slates.draw(&px, size, true) {
+                    hang(Frame {
+                        slate,
+                        at,
+                        whole,
+                        solid: true,
+                    });
+                }
             }
             if room.done() {
                 break;
@@ -1276,14 +1390,50 @@ mod tests {
     }
     #[test]
     fn the_upper_row_comes_first() {
-        let px: Vec<u8> = (0..24).collect();
-        assert_eq!(
-            upright(&px, 2),
-            [
-                16, 17, 18, 19, 20, 21, 22, 23, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6,
-                7
-            ]
-        );
+        let px: Vec<u8> = (0..16).collect();
+        for (solid, row, is) in [
+            (
+                false,
+                8,
+                vec![8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7],
+            ),
+            (
+                false,
+                10,
+                vec![
+                    8, 9, 10, 11, 12, 13, 14, 15, 99, 99, 0, 1, 2, 3, 4, 5, 6, 7, 99, 99,
+                ],
+            ),
+            (
+                true,
+                8,
+                vec![8, 9, 10, 255, 12, 13, 14, 255, 0, 1, 2, 255, 4, 5, 6, 255],
+            ),
+        ] {
+            let mut to = vec![99; row * 2];
+            upright(&px, 2, solid, &mut to, row);
+            assert_eq!(to, is, "{solid} {row}");
+        }
+    }
+    #[test]
+    fn a_slate_is_drawn_on_again_only_when_nobody_has_it() {
+        const OTHER: (i32, i32) = (8, 8);
+        for (slates, is) in [
+            (vec![], Turn::More),
+            (vec![(S, 1, false)], Turn::Again(0)),
+            (vec![(S, 2, false)], Turn::More),
+            (vec![(S, 1, true)], Turn::More),
+            (
+                vec![(S, 2, true), (S, 1, true), (S, 1, false)],
+                Turn::Again(2),
+            ),
+            (vec![(S, 1, true); 3], Turn::More),
+            (vec![(S, 1, true); 4], Turn::InsteadOfOldest),
+            (vec![(OTHER, 1, false)], Turn::InsteadOfAll),
+            (vec![(OTHER, 1, true); 4], Turn::InsteadOfAll),
+        ] {
+            assert_eq!(turn(S, &slates), is, "{slates:?}");
+        }
     }
     #[test]
     fn the_leave_is_asked_only_for_looking() {
@@ -1410,9 +1560,9 @@ mod tests {
     }
     #[test]
     fn what_a_frame_asks_of_the_window() {
-        assert_eq!(plan(true, S, (0, 0)), (NO_ALPHA, false));
-        assert_eq!(plan(false, S, (0, 0)), (PREMULTIPLIED, true));
-        assert_eq!(plan(false, S, S), (PREMULTIPLIED, false));
+        assert!(!stretches(true, S, (0, 0)));
+        assert!(stretches(false, S, (0, 0)));
+        assert!(!stretches(false, S, S));
     }
     #[test]
     fn a_click_is_counted_from_the_top() {
