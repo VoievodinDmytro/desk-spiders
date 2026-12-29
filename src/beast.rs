@@ -2420,7 +2420,13 @@ impl Beast {
                     }
                 }
                 let rest = self.lope.len();
-                let fast = if self.k.leap { 3.5 } else { self.pace };
+                let fast = if self.k.leap {
+                    3.5
+                } else if speed > 0. {
+                    self.pace
+                } else {
+                    0.5 * self.pace /* told to freeze: it glides to the end of its way */
+                };
                 step = if rest > 0. {
                     self.lope * ((fast * dt).min(rest) / rest)
                 } else {
@@ -2582,7 +2588,32 @@ impl Beast {
                 } else {
                     1.
                 };
+            let widow = self.jerks
+                && self.k.gloss
+                && !self.k.leap
+                && !self.k.probe
+                && !crate::house::is(&self.k)
+                && !crate::huntsman::flat(&self.k);
+            let half = half
+                * if widow {
+                    1.3 /* her shortest legs are far shorter than the rest, and the step was measured by them */
+                } else {
+                    1.
+                };
             let going = ground > 0.25 || self.dash.is_some() || self.plan.is_some();
+            let behind = if self.jerks
+                && self.v > 0.05
+                && self.v < 3.5
+                && !self.k.gloss
+                && !self.k.leap
+                && !self.k.probe
+                && !crate::house::is(&self.k)
+                && !crate::huntsman::flat(&self.k)
+            {
+                0.6 * half
+            } else {
+                0.
+            };
             /* running spiders move two sets of four by turns (Spagna et al. 2011, J. Arachnol. 39:84); they leave the floor altogether only above some fifty body lengths a second, far beyond these. So a set lifts only when every foot is down.
             The period is the time of one set; whole frames, or a part of one is lost in each swing */
             let soon = self.dash.map_or(want.abs() * 0.8, |(from, to, _, long)| {
@@ -2614,10 +2645,20 @@ impl Beast {
                     && b.arms[i].max(b.groom[i]) < 0.25
                     && !(b.rear > 0.25 && i < 4)
             };
+            /* a front foot set down with the knee bent is where it should be: counted as a miss it was lifted again at once, and it pattered */
+            let bent = crate::house::is(&self.k) && self.v.abs() < 3. /* house: stealing */;
             let miss: Vec<f32> = (0..8)
                 .map(|i| {
                     if free(i, self) {
-                        (self.feet[i].at - self.home(i, 0.)).len()
+                        let mut h = self.home(i, 0.);
+                        if bent && i < 2 {
+                            let d = (h - self.p).flat();
+                            let most = self.k.legs[0].reach * FRONT;
+                            if d.len() > most {
+                                h = h - d * (1. - most / d.len());
+                            }
+                        }
+                        (self.feet[i].at - h).len()
                     } else {
                         0.
                     }
@@ -2773,7 +2814,9 @@ impl Beast {
                                 at
                             }
                         }
-                    };
+                    }
+                    // a hind leg comes down further forward, or it is a straight stick before its next step
+                    + V(if i >= 6 && going { behind } else { 0. }, 0., 0.).turn(self.h);
                     self.feet[i].new = if going && i < 2 && crate::house::is(&self.k) {
                         /* a front foot put down far ahead leaves the leg a straight stick: it comes down where the knee stays bent */
                         let d = (new - self.p).flat();
