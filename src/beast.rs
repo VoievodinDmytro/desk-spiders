@@ -986,6 +986,8 @@ pub struct Beast {
     lope: V,
     hush: f32,
     then: f32,
+    /** how fast a slow led one goes over its little way */
+    pace: f32,
     /** where the burst ends and how many sets of legs have been lifted for it */
     plan: Option<V>,
     lifted: u8,
@@ -1507,6 +1509,7 @@ impl Beast {
             lope: V(0., 0., 0.),
             hush: 0.,
             then: 0.,
+            pace: 0.,
             plan: None,
             lifted: 0,
             twist: 0.,
@@ -2391,7 +2394,7 @@ impl Beast {
             let d = (to - was_at).flat();
             let l = d.len();
             let far = (speed * dt).min(l * ez(dt, 14.).max(0.5 * dt));
-            /* a real one that means to go slowly does not creep with a patter of tiny steps: one burst of a step, then it stands, and again */
+            /* slowly it goes evenly: each start still carries it a fixed little way, as the hunt is timed for, but without the old dash and stand, which looked like twitching. The jumper keeps the hops */
             let mut step = if l > 0.001 {
                 d * (far / l)
             } else {
@@ -2403,24 +2406,33 @@ impl Beast {
                     let whole = 0.45 * self.k.legs.iter().map(|q| q.reach).fold(9., f32::min);
                     let long = if l < 0.3 * whole { l } else { whole };
                     self.lope = d * (long / l);
+                    self.pace = long
+                        / (long / 3.5
+                            + (long / speed - long / 3.5)
+                                .clamp(0.15, 0.5)
+                                .max(0.38 * self.tempo - long / 3.5));
                     self.then = (long / speed - long / 3.5).clamp(0.15, 0.5).max(
                         0.38 * self.tempo - long / 3.5, /* or the same leg is up again too soon */
                     );
-                    if long > 0.25 {
+                    if self.k.leap && long > 0.25 {
                         self.plan = Some(was_at + self.lope);
                         self.lifted = 0;
                     }
                 }
                 let rest = self.lope.len();
+                let fast = if self.k.leap { 3.5 } else { self.pace };
                 step = if rest > 0. {
-                    self.lope * ((3.5 * dt).min(rest) / rest)
+                    self.lope * ((fast * dt).min(rest) / rest)
                 } else {
                     V(0., 0., 0.)
                 };
                 if rest > 0. {
-                    if rest <= 3.5 * dt {
+                    if !self.k.leap && speed > 0. && rest < fast * dt && l > rest {
+                        step = d * ((fast * dt).min(l) / l); /* or it halts for a frame between two ways */
+                    }
+                    if rest <= fast * dt {
                         self.lope = V(0., 0., 0.);
-                        self.hush = self.then;
+                        self.hush = if self.k.leap { self.then } else { 0. };
                     } else {
                         self.lope = self.lope - step;
                     }
@@ -2551,9 +2563,22 @@ impl Beast {
             let ground = self.v.abs()
                 + 0.95 /* the long hind legs sweep more than the shortest */ * self.w.abs() * reach;
             let half = reach
-                * (0.23 + 0.13 * (self.v.abs() / self.k.quick[1]).min(1.))
+                * (if self.jerks && !self.driven /* the hunt is timed for its own steps */ && !self.k.probe && !self.k.leap && !crate::house::is(&self.k)
+                {
+                    if self.v.abs() < 1.5 {
+                        0.25 /* stealing: its steps are rare anyway, and a longer one would leave a leg stretched out behind */
+                    } else {
+                        0.31 /* a real one that walks takes a long step seldom, not a short one often */
+                    }
+                } else {
+                    0.23
+                } + 0.13 * (self.v.abs() / self.k.quick[1]).min(1.))
                 * if crate::huntsman::flat(&self.k) {
-                    0.70 /* legs this far out have little to spare */
+                    if self.jerks {
+                        0.80
+                    } else {
+                        0.70 /* legs this far out have little to spare */
+                    }
                 } else {
                     1.
                 };
@@ -2731,7 +2756,13 @@ impl Beast {
                                     - self.p)
                         }
                         None => {
-                            let at = self.home(i, if going { later.min(0.45) } else { 0. });
+                            // it steps far ahead when it goes slowly, or its legs trail behind it
+                            let far = if self.jerks && !self.k.leap && self.v.abs() < 1.5 {
+                                1.4
+                            } else {
+                                0.45
+                            };
+                            let at = self.home(i, if going { later.min(far) } else { 0. });
                             // setting off: by the time a hind foot stands the body is faster than now, and
                             // aimed by the present speed it would be left out of reach and dragged; a front
                             // one aimed further would be out of reach if the run is cut short
