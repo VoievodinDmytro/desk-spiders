@@ -596,6 +596,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 let (who, own) = (kind as usize, OWN.load(Relaxed) as usize);
                 let m = minds[who][own].get_or_insert_with(|| {
                     let mut m = Box::new(Mind::new(seed()));
+                    // how far the funnel was spun is not kept: a living one begins it anew
+                    m.unspun = mode == ALIVE;
                     if let (true, Some(t)) = (
                         test == 0.,
                         memory(who, own).and_then(|f| std::fs::read_to_string(f).ok()),
@@ -618,6 +620,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 m.only = if mode == ALIVE { 0 } else { mode };
                 m.typing = typing;
                 m.den = crate::web::den(&web);
+                m.tip = web.as_ref().filter(|q| q.patch).map(|q| q.tip());
                 // another nature is another mind, but the show has been seen
                 m.show = mode == ALIVE && *played[who].get_or_insert(own) == own;
                 m.nested = b.hangs()
@@ -728,12 +731,19 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             if q.step(at, caught, dt) {
                 weave_due = true;
             }
-            // the little one's funnel is there as far as it has been spun
+            // the little one's funnel is there as far as it has been spun, and the mouse tears it
+            if q.lost > 0. {
+                let lost = std::mem::take(&mut q.lost);
+                if let Some(m) = &mut minds[kind as usize][own as usize] {
+                    m.rip(lost);
+                }
+                weave_due = true;
+            }
             if q.patch {
                 let grown = minds[kind as usize][own as usize]
                     .as_ref()
                     .map_or(1., |m| m.silk);
-                if (grown - q.grown).abs() > 0.02 || grown == 1. && q.grown != 1. {
+                if (grown - q.grown).abs() > 0.006 || grown == 1. && q.grown != 1. {
                     q.grown = grown;
                     weave_due = true;
                 }

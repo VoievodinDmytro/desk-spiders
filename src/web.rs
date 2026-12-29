@@ -18,6 +18,8 @@ struct Thread {
 pub struct Web {
     /** how much of the little one's patch is there yet */
     pub grown: f32,
+    /** of the sheet, torn since it was last asked */
+    pub lost: f32,
     /** the little one's: a dense patch with a funnel, nobody spins or tears it */
     pub patch: bool,
     pub w: usize,
@@ -177,6 +179,7 @@ impl Web {
         }
         Web {
             grown: 1.,
+            lost: 0.,
             patch: false,
             w,
             h,
@@ -295,13 +298,22 @@ impl Web {
         let (w, h) = (self.w, self.h);
         let m = w as f32 * 0.55 / 2.4;
         let mut mask = vec![0f32; w * h];
-        for t in self
-            .threads
-            .iter()
-            .take((self.threads.len() as f32 * self.grown).ceil() as usize)
-        {
-            for s in t.line.windows(2) {
-                let (a, b) = (s[0], s[1]);
+        let spun = self.threads.len() as f32 * self.grown;
+        for (n, t) in self.threads.iter().take(spun.ceil() as usize).enumerate() {
+            // the last one is only as long as it has been paid out
+            let laid = (spun - n as f32).min(1.) * (t.line.len() - 1) as f32;
+            for (i, s) in t.line.windows(2).enumerate() {
+                if i as f32 >= laid {
+                    break;
+                }
+                let part = (laid - i as f32).min(1.);
+                let (a, b) = (
+                    s[0],
+                    (
+                        s[0].0 + (s[1].0 - s[0].0) * part,
+                        s[0].1 + (s[1].1 - s[0].1) * part,
+                    ),
+                );
                 let (x0, x1) = (
                     (a.0.min(b.0) - 1.).max(0.) as usize,
                     ((a.0.max(b.0) + 2.).max(0.) as usize).min(w),
@@ -720,16 +732,17 @@ impl Web {
         self.was = mouse;
         let mut hit = false;
         let had = self.threads.iter().filter(|t| t.laid >= 0.).count();
+        // of the little one's sheet only what is spun can be caught
+        let spun = if self.patch {
+            (self.threads.len() as f32 * self.grown).ceil() as usize
+        } else {
+            usize::MAX
+        };
         let mut news = std::mem::take(&mut self.again);
         let swift = far(a, b) / dt.max(1e-3);
-        if !first
-            && !self.patch
-            && swift > 1500.
-            && b.0.min(a.0) < self.w as f32
-            && b.1.min(a.1) < self.h as f32
-        {
-            for t in &mut self.threads {
-                if t.laid < 0. {
+        if !first && swift > 1500. && b.0.min(a.0) < self.w as f32 && b.1.min(a.1) < self.h as f32 {
+            for (n, t) in self.threads.iter_mut().enumerate() {
+                if t.laid < 0. || n >= spun {
                     continue;
                 }
                 if (0..=8).any(|k| {
@@ -739,7 +752,11 @@ impl Web {
                 }) {
                     self.shake = self.shake.max(0.8); /* silk is tough: one sweep only stretches it, three or so in a row break it, two at full swing */
                     if t.numb <= 0. {
-                        t.hold -= (swift / 12000.).clamp(0.22, 0.5);
+                        t.hold -= if self.patch {
+                            0.4
+                        } else {
+                            (swift / 12000.).clamp(0.22, 0.5)
+                        };
                         t.numb = 0.15;
                     }
                     if t.hold <= 0. {
@@ -750,7 +767,10 @@ impl Web {
                     }
                 }
             }
-            if hit {
+            if hit && self.patch {
+                self.mend(spun);
+            }
+            if hit && !self.patch {
                 self.rest = self.rest.max(3.);
                 let left = self.threads.iter().filter(|t| t.laid >= 0.).count();
                 if had > 5 && left < 6 {
@@ -784,7 +804,46 @@ impl Web {
         }
         hit || news || self.shake > 0.
     }
+    /// where on the screen the thread that is being spun ends just now
+    pub fn tip(&self) -> P {
+        let k = self.threads.len() as f32 * self.grown.min(0.9999);
+        let line = &self.threads[(k as usize).min(self.threads.len() - 1)].line;
+        let at = k.fract() * (line.len() - 1) as f32;
+        let (i, f) = ((at as usize).min(line.len() - 2), at.fract());
+        self.flat((
+            line[i].0 + (line[i + 1].0 - line[i].0) * f,
+            line[i].1 + (line[i + 1].1 - line[i].1) * f,
+        ))
+    }
+    /// the torn threads of the sheet go to the back of the line: they are the next to be spun again, and nothing else is lost
+    fn mend(&mut self, spun: usize) {
+        let all = self.threads.len();
+        let (mut kept, mut gone) = (Vec::with_capacity(all), vec![]);
+        for (n, mut t) in std::mem::take(&mut self.threads).into_iter().enumerate() {
+            if t.laid < 0. {
+                (t.laid, t.cut, t.hold) = (9., -1., 1.);
+                if n < spun {
+                    gone.push(t);
+                    continue;
+                }
+            }
+            kept.push(t);
+        }
+        let loss = (gone.len() as f32 / all as f32).min(self.grown);
+        let at = spun.min(all).saturating_sub(gone.len());
+        kept.splice(at..at, gone);
+        self.threads = kept;
+        self.grown -= loss;
+        self.lost += loss;
+        self.again = true;
+    }
     pub fn tear(&mut self) {
+        if self.patch {
+            self.lost += self.grown;
+            self.grown = 0.;
+            self.again = true;
+            return;
+        }
         for t in &mut self.threads {
             if t.laid >= 0. {
                 t.laid = -1.;

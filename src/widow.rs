@@ -99,6 +99,7 @@ pub struct Widow {
     haste: f32,
     asleep: bool,
     stays: bool,
+    fangs: V,
     dice: Dice,
     limbs: Vec<Limb>,
     balls: Vec<Ball>,
@@ -199,6 +200,7 @@ impl Widow {
             haste: 1.,
             asleep: false,
             stays: false,
+            fangs: V(0., 0., 0.),
             dice: Dice(seed | 1),
             limbs: vec![],
             balls: vec![],
@@ -973,6 +975,7 @@ impl Animal for Widow {
         bs.clear();
         let b = basis();
         let put = |v: V| out(&b, v);
+        // filled in below, once the body has found its place
         if sits {
             let on = V(self.head.cos(), self.head.sin(), 0.);
             let left = V(-on.1, on.0, 0.);
@@ -1344,6 +1347,7 @@ impl Animal for Widow {
             });
         }
         let o = o + jump;
+        self.fangs = put(o + out(&m, V(0.78, 0., -0.08)));
         let tail = o + out(&m, V(-1.22, 0., 0.02));
         let head = o + out(&m, V(1.2, 0., 0.));
         let from = mix(V(self.x, top + 0.4, 0.), tail, smooth(self.reel));
@@ -1469,6 +1473,9 @@ impl Animal for Widow {
     }
     fn hangs(&self) -> bool {
         true
+    }
+    fn jaws(&self) -> Option<V> {
+        Some(self.fangs)
     }
     fn nest(&mut self, n: Option<(V, V)>) {
         self.nest = n;

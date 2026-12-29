@@ -144,6 +144,7 @@ pub struct Pholcus {
     /// the corners of the screen in the world
     bounds: (V, V),
     body: V,
+    fangs: V,
     limbs: Vec<Limb>,
     balls: Vec<Ball>,
     pub dice: Dice,
@@ -211,6 +212,7 @@ impl Pholcus {
             fast: 0.,
             bounds: (V(-96., -56., 0.), V(96., 56., 0.)),
             body: at,
+            fangs: at,
             limbs: vec![],
             balls: vec![],
             dice,
@@ -852,6 +854,7 @@ impl Pholcus {
                 KNEE,
             ));
         }
+        self.fangs = at(0.66, 0., -0.09);
         self.limbs = limbs;
         // the abdomen lags behind in the whirl and swings wider
         let lag = V(
@@ -1039,6 +1042,9 @@ impl Animal for Pholcus {
     }
     fn bite(&self) -> f32 {
         0.75
+    }
+    fn jaws(&self) -> Option<V> {
+        Some(self.fangs)
     }
     fn own_ways(&mut self, s: &Stage, w: &Ways) -> usize {
         self.live(s, w);

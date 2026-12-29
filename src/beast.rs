@@ -228,6 +228,10 @@ pub trait Animal {
     fn bite(&self) -> f32 {
         1.2
     }
+    /// where the fangs are drawn just now, in the same world as `place`: what is held is held there
+    fn jaws(&self) -> Option<V> {
+        None
+    }
     /// from how far it strikes at a fly on the floor
     fn strike(&self) -> f32 {
         8.6
@@ -856,6 +860,7 @@ pub struct Beast {
     /** where the snatched prey is */
     quarry: V,
     hidden: bool,
+    fangs: V,
     /** may be beyond the edge of the screen: the little one in its first minutes */
     loose: bool,
     waving: bool,
@@ -1122,6 +1127,9 @@ impl Animal for Beast {
         } else {
             8.6
         }
+    }
+    fn jaws(&self) -> Option<V> {
+        Some(self.fangs)
     }
     fn bite(&self) -> f32 {
         if self.k.leap {
@@ -1391,6 +1399,7 @@ impl Beast {
             snatch: -1.,
             quarry: V(0., 0., 0.),
             hidden: false,
+            fangs: V(0., 0., 0.),
             loose: false,
             waving: false,
             aim: 0.,
@@ -4284,6 +4293,17 @@ impl Beast {
                 bs.push(Ball { at: o + out(&m, V(e[0], if big { 0.21 * self.k.jaw } else { e[1] } * q, e[2] + if big { 0.12 } else { 0. }) + V(if big { 0.08 } else { 0. }, 0., 0.)), half: V(e[3], e[3], e[3]) * if self.k.leap { 1. } else { /* small eyes are lost among the letters: the front pair is big enough to be seen looking */ if n == 0 { (if self.jerks { 0.145 } else { 0.18 }) * self.k.jaw / e[3] + self.upright * if self.jerks { 0.4 } else { 0.8 } } else { 1. } }, m, col: if self.k.leap && e[3] > 0.15 { [0.5 + 0.5 * self.gaze[0], 0.5 + 0.5 * self.gaze[1], 0.5] } else { [0.5, 0.5, if self.k.leap { 0.5 } else if n == 0 { 2. + self.upright * 0.9 /* the shader lights these up when it watches */ } else { 0.6 }] }, kind: if self.k.leap && e[3] > 0.08 { 7. } else { 2. } });
             }
         }
+        // between the tips of the chelicerae, but never under the front of the head: a small jaw hides there
+        let front = self
+            .k
+            .body
+            .iter()
+            .filter(|u| !u.tail)
+            .fold(0f32, |x, u| x.max(u.at.0 + u.half.0));
+        self.fangs = o + out(
+            &m,
+            V((0.80 * self.k.jaw).max(front), 0., -0.28 * self.k.jaw),
+        );
         self.limbs = l;
         self.balls = bs;
     }

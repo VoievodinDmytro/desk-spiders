@@ -431,12 +431,16 @@ pub fn weaving(file: &str) {
         .unwrap_or(1);
     let mut b = beast(kind, 5);
     b.jerky(has("JERKS"));
-    let mut s = Stage::new(g, &*b, 2);
+    let mut s = Stage::new(g.clone(), &*b, 2);
     s.size(1920, 1080, 4, small());
     if let Some(o) = std::env::var("LIFE").ok().and_then(|x| x.parse().ok()) {
         return crate::web::life(&mut *b, &mut s, o);
     }
     if has("TORN") {
+        // the little one has its own funnel, spun by itself
+        if kind == crate::house::KIND {
+            return crate::housecheck::spinning(&g, file);
+        }
         return crate::web::torn(&mut *b, &mut s);
     }
     if has("AWAY") {
@@ -620,6 +624,7 @@ pub fn frights() {
     let g = sys::card();
     let whole = (1920, 1080);
     let dt = 1. / 60.;
+    let mut row = 0;
     for (kind, web) in [
         (0, false),
         (1, false),
@@ -687,6 +692,7 @@ pub fn frights() {
             let mut left = if case == 3 { 6 } else { 1 };
             let mut next = 0f32;
             let mut ate = 0f32;
+            let (mut sum, mut seen, mut sheet_done) = (0f32, 0u32, false);
             while f.does != crate::fly::Does::Gone && t < 500. {
                 t += dt;
                 s.camera();
@@ -752,20 +758,27 @@ pub fn frights() {
                     }
                     f.carry(&mut *b, &s, m.startled(), s.speed < 0.3, dt);
                 }
+                // the picture and the fly as they are on the screen together: both of this very moment
+                if f.does == crate::fly::Does::Held && !f.silk && caught >= 0. && t > caught + 1.5 {
+                    let g = gap(&f, &*b, &s);
+                    apart = apart.max(g);
+                    sum += g;
+                    seen += 1;
+                    // a picture of each in flight with the catch, when asked for
+                    if case == 1 && !web && crate::mind::WANT.load(Relaxed) == 2 && !sheet_done {
+                        if let Ok(file) = std::env::var("FLYSHEET") {
+                            s.behind(0.9);
+                            s.draw(&*b, 4, (0, 0), None);
+                            portrait(&mut s, &f, &file, row);
+                            row += 1;
+                            sheet_done = true;
+                        }
+                    }
+                }
                 s.step(&mut *b, dt, go);
                 if f.does == crate::fly::Does::Held {
                     if caught < 0. {
                         caught = t;
-                    }
-                    if !f.silk && t > caught + 0.6 {
-                        let p = s.world_of(&*b);
-                        let a = b.face();
-                        let jaw = s.pixel(V(
-                            p.0 + a.cos() * b.bite(),
-                            p.1 + a.sin() * b.bite(),
-                            0.28 + b.lift() * 0.93,
-                        ));
-                        apart = apart.max((jaw.0 - f.p.0).hypot(jaw.1 - f.p.1) / s.unit);
                     }
                 }
                 if f.does == crate::fly::Does::Dead && was == crate::fly::Does::Held {
@@ -777,7 +790,7 @@ pub fn frights() {
                 was = f.does;
                 ate = f.eaten.max(ate);
             }
-            println!("{}{}, {name}: caught at {caught:.0} s, carried {away:.0} s, dropped {dropped}, picked up {again}, the fly no farther than {apart:.2} from the jaws, eaten {:.0} %, ends at {t:.0} s ({})", WHO[kind as usize], if web { ", cobweb" } else { "" }, 100. * ate.min(1.), if f.does != crate::fly::Does::Gone { "NOT OVER" } else if f.eaten >= 1. { "a meal, it will wash" } else { "faded, no washing" });
+            println!("{}{}, {name}: caught at {caught:.0} s, carried {away:.0} s, dropped {dropped}, picked up {again}, the fly from the fangs: at most {apart:.2} of its length, {:.2} on average, eaten {:.0} %, ends at {t:.0} s ({})", WHO[kind as usize], if web { ", cobweb" } else { "" }, sum / seen.max(1) as f32, 100. * ate.min(1.), if f.does != crate::fly::Does::Gone { "NOT OVER" } else if f.eaten >= 1. { "a meal, it will wash" } else { "faded, no washing" });
         }
     }
 }
@@ -4685,4 +4698,49 @@ pub fn promo(sound: &str, seed: &str) {
     } else {
         crate::audio::wav(sound, &track, 2).unwrap();
     }
+}
+
+/// for the check: how far the fly's middle is from the drawn fangs, in lengths of the fly, as both are on the screen at one moment
+fn gap(f: &crate::fly::Fly, b: &dyn Animal, s: &Stage) -> f32 {
+    let Some(j) = b.jaws() else { return 0. };
+    let at = s.pixel(s.laid(j));
+    (at.0 - f.p.0).hypot(at.1 - f.p.1) / (36.5 * (s.unit / 62.).clamp(0.4, 1.5))
+}
+
+/// one row of the sheet: the spider on a light wall with the fly, both of one moment; the file grows row by row
+fn portrait(s: &mut Stage, f: &crate::fly::Fly, file: &str, row: usize) {
+    let n = 240i32;
+    let (a, th) = s.sheet();
+    let px = s.pixels();
+    let mut fly = vec![0u8; crate::fly::SIZE * crate::fly::SIZE * 4];
+    let at = f.draw(s.unit, &mut fly);
+    let mut tile: Vec<u8> = (0..n * n).flat_map(|_| [205u8, 208, 212, 255]).collect();
+    let (x0, y0) = (f.p.0 as i32 - n / 2, f.p.1 as i32 - n / 2);
+    let mut lay = |src: &[u8], w: i32, h: i32, from: (i32, i32), up: bool| {
+        for y in 0..n {
+            for x in 0..n {
+                let (u, v) = (x + x0 - from.0, y + y0 - from.1);
+                if u < 0 || v < 0 || u >= w || v >= h {
+                    continue;
+                }
+                let o = (((if up { h - 1 - v } else { v }) * w + u) * 4) as usize;
+                let z = ((y * n + x) * 4) as usize;
+                for k in 0..3 {
+                    tile[z + k] = (src[o + k] as u32
+                        + tile[z + k] as u32 * (255 - src[o + 3] as u32) / 255)
+                        .min(255) as u8;
+                }
+            }
+        }
+    };
+    lay(&px, a, th, (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2), true);
+    let side = crate::fly::SIZE as i32;
+    lay(&fly, side, side, at, false);
+    let mut all = if row == 0 {
+        Vec::new()
+    } else {
+        std::fs::read(file).unwrap_or_default()
+    };
+    all.extend(tile);
+    std::fs::write(file, all).unwrap();
 }

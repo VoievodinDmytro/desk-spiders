@@ -12,6 +12,8 @@ ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, 'docs')
 BUILD = os.environ.get('BUILD') or os.path.join(tempfile.gettempdir(), 'desk-spiders-film')
 SHEETS = os.environ.get('SHEETS')
+# the films the README does not show are kept out of docs/, beside the sheets
+FILMS = SHEETS or os.path.join(BUILD, 'films')
 LOW = 0x4000 if os.name == 'nt' else 0
 EXE = os.path.join(BUILD, 'target', 'release', 'desk-spiders' + ('.exe' if os.name == 'nt' else ''))
 NAMES = ['tarantula', 'widow', 'thread', 'harvest', 'jump', 'hunts', 'house', 'pholcus']
@@ -73,6 +75,16 @@ def sheet(mp4, name, n=16):
     frames = int(said.rsplit('frame=', 1)[1].split()[0])
     step = max(frames // n, 1)
     run([FF, '-y', '-loglevel', 'error', '-i', mp4, '-vf', f"select='not(mod(n\\,{step}))',scale=480:-1,tile=4x{(n + 3) // 4}", '-frames:v', '1', os.path.join(SHEETS, name + '.png')])
+
+
+def films():
+    os.makedirs(FILMS, exist_ok=True)
+    return FILMS
+
+
+def docs(*names):
+    for n in names:
+        shutil.copyfile(os.path.join(FILMS, n), os.path.join(DOCS, n))
 
 
 def scene(name, kind='tarantula', seed=1, **env):
@@ -138,7 +150,7 @@ def small(name, seed):
     # the piece of the program's screen: left, upper, width, height, and how many times it is enlarged
     left, upper, w, h, k = (0, 0, 320, 180, 4) if house else (262, 0, 426, 240, 3)
     base = paint(w, h, (242, 240, 234), (242, 240, 234)) if house else paint(w, h, (34, 36, 48), (34, 36, 48))
-    mp4 = os.path.join(DOCS, name + '.mp4')
+    mp4 = os.path.join(films(), name + '.mp4')
     v = encoder(mp4, w * k, h * k)
     for mouse, _, layers in scene(name, seed=seed):
         im = base.copy()
@@ -176,7 +188,7 @@ def typing():
     for n, line in enumerate(TEXT):
         for i, c in enumerate(line):
             q.text((170 + i * 11, 228 + n * 32), c, (70, 70, 68), mono)
-    mp4 = os.path.join(DOCS, 'typing.mp4')
+    mp4 = os.path.join(films(), 'typing.mp4')
     v = encoder(mp4)
     for i, (_, typed, layers) in enumerate(scene('typing', seed=int(os.environ.get('SEED_TYPING', 3)))):
         page = im.copy()
@@ -266,15 +278,17 @@ def settings():
 
 
 def film():
-    subprocess.run([sys.executable, os.path.join(HERE, 'film.py'), EXE, FF, DOCS], check=True, creationflags=LOW)
+    subprocess.run([sys.executable, os.path.join(HERE, 'film.py'), EXE, FF, films()], check=True, creationflags=LOW)
+    docs('walk.gif', 'real.gif', 'dances.gif', 'spiders.mp4')
     for n in ('walk', 'real', 'dances', 'spiders'):
-        sheet(os.path.join(DOCS, n + '.mp4'), n, 24 if n == 'spiders' else 16)
+        sheet(os.path.join(FILMS, n + '.mp4'), n, 24 if n == 'spiders' else 16)
 
 
 def hunt():
     for kind, name in (('4', 'hunt'), ('0', 'grab'), ('5', 'huntsman')):
-        subprocess.run([sys.executable, os.path.join(HERE, 'hunt.py'), EXE, FF, DOCS], check=True, env=dict(os.environ, KIND=kind), creationflags=LOW)
-        sheet(os.path.join(DOCS, name + '.mp4'), name)
+        subprocess.run([sys.executable, os.path.join(HERE, 'hunt.py'), EXE, FF, films()], check=True, env=dict(os.environ, KIND=kind), creationflags=LOW)
+        docs(name + '.gif')
+        sheet(os.path.join(FILMS, name + '.mp4'), name)
 
 
 ALL = dict(film=film, hunt=hunt, house=lambda: small('house', int(os.environ.get('SEED_HOUSE', 3))), cellar=lambda: small('cellar', int(os.environ.get('SEED_CELLAR', 3))), typing=typing, crowd=crowd, kinds=kinds, settings=settings)

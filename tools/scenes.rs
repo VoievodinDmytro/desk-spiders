@@ -155,32 +155,50 @@ fn house(seed: u64) {
         q.step((-999., -999.), false, DT);
     }
     let mut web = vec![0u8; q.w * q.h * 4];
-    q.draw(&mut web);
     let (at, size) = (q.at(), (q.w as i32, q.h as i32));
-    let web_ = Some(q);
+    let mut web_ = Some(q);
     let mut m = Mind::new(seed);
     m.real = true;
     m.den = crate::web::den(&web_);
     let mut mouse: Option<(f32, f32)> = None;
     let mut from = (0., 0.);
-    for i in 0..60 * 13 {
+    for i in 0..60 * 17 {
         let t = i as f32 * DT;
-        // walks where it is clicked, along the lower edge; then treads round, unseen; then the mouse comes
-        m.only = if t < 4.5 { 4 } else { 25 };
+        // a piece of the funnel is missing and it spins it; then walks where it is clicked, along the lower edge; then
+        // treads round, unseen; then the mouse comes
+        if i == 1 {
+            m.rip(0.35);
+        }
+        m.only = if t < 6.5 {
+            0
+        } else if t < 9. {
+            4
+        } else {
+            25
+        };
         let click = match i {
-            18 => Some((45., 145.)),
-            120 => Some((185., 145.)),
+            396 => Some((45., 145.)),
+            450 => Some((185., 145.)),
             _ => None,
         };
+        let q = web_.as_mut().unwrap();
+        q.step(mouse.unwrap_or((-999., -999.)), false, DT);
+        if q.lost > 0. {
+            m.rip(std::mem::take(&mut q.lost));
+        }
+        if (q.grown - m.silk).abs() > 0.006 || m.silk == 1. {
+            q.grown = m.silk;
+        }
+        m.tip = Some(q.tip());
         s.camera();
         let me = s.pixel(s.world_of(&b));
-        if (8.5..10.).contains(&t) {
+        if (12.5..14.).contains(&t) {
             if mouse.is_none() {
                 from = (-15., 60.);
             }
-            mouse = Some(glide(t, 8.5, 10., from, (me.0 - 45., me.1 - 8.)));
+            mouse = Some(glide(t, 12.5, 14., from, (me.0 - 45., me.1 - 8.)));
         }
-        if t >= 11. {
+        if t >= 15. {
             mouse = mouse.map(|p| (p.0 - 2., p.1 + 0.3));
         }
         let c = m.step(
@@ -196,9 +214,11 @@ fn house(seed: u64) {
         );
         s.step(&mut b, DT, c);
         if i % 60 == 0 {
-            told(&b.mood(), t, &s, &b);
+            told(&format!("{} silk {:.2}", b.mood(), m.silk), t, &s, &b);
         }
         if i % 2 == 1 {
+            web.fill(0);
+            web_.as_mut().unwrap().draw(&mut web);
             s.draw(&b, 4, (0, 0), None);
             let px = s.pixels();
             let l = Layer {

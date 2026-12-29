@@ -318,6 +318,10 @@ pub struct Mind {
     pub silk: f32,
     /** the mouth of the little one's funnel */
     pub den: Option<(f32, f32)>,
+    /** the end of the thread it is spinning */
+    pub tip: Option<(f32, f32)>,
+    /** its funnel is not there yet: set by the program, the checks find it whole */
+    pub unspun: bool,
     /** the one thing it has been told to do, see house::Life */
     pub only: i32,
     lurk: Option<crate::huntsman::Lurk>,
@@ -559,6 +563,8 @@ impl Mind {
             shown: false,
             silk: 1.,
             den: None,
+            tip: None,
+            unspun: false,
             only: 0,
             lurk: None,
             house: None,
@@ -723,13 +729,19 @@ impl Mind {
         dt: f32,
     ) {
         let seed = (self.dice.one() * 1e9) as u64;
-        let l = self
-            .house
-            .get_or_insert_with(|| crate::house::Life::new(seed));
+        let unspun = self.unspun;
+        let l = self.house.get_or_insert_with(|| {
+            let mut l = crate::house::Life::new(seed);
+            if unspun {
+                l.silk = 0.;
+            }
+            l
+        });
         l.nature(own);
         l.only = self.only;
         l.typing = self.typing;
         l.home = self.den;
+        l.tip = self.tip;
         // only one that has never lived here before
         if self.show && !std::mem::replace(&mut self.shown, true) && self.age < 3. {
             l.debut();
@@ -1324,6 +1336,13 @@ fn typing_is_a_caret_that_keeps_moving() {
 }
 impl Mind {
     /// for the checks: what the little one is at, and in which scene of its first minutes
+    /// so much of its funnel has been torn off
+    pub fn rip(&mut self, loss: f32) {
+        if let Some(l) = &mut self.house {
+            l.silk = (l.silk - loss).max(0.);
+            self.silk = l.silk;
+        }
+    }
     pub fn scene(&self) -> Option<String> {
         self.house.as_ref().map(|l| {
             l.show.map_or_else(

@@ -53,6 +53,8 @@ pub struct Fly {
     lone: f32,
     fade: f32,
     weighed: bool,
+    /** it has come to the fangs and is in them: from now on it goes where they go */
+    gripped: bool,
     gaze: Gaze,
     /** what it did a frame ago, the moment the spider stands for it, the dash after a miss, the walk with the catch */
     was: Does,
@@ -169,6 +171,7 @@ impl Fly {
             lone: 0.,
             fade: 0.,
             weighed: false,
+            gripped: false,
             gaze: Gaze::default(),
             was: Does::Air,
             flick: 0.,
@@ -221,6 +224,7 @@ impl Fly {
         trap: Option<(P, f32)>,
         dt: f32,
     ) {
+        self.gripped &= self.does == Does::Held;
         let trap = trap
             .filter(|c| self.lost < c.1 && self.age < 100.)
             .map(|c| c.0); /* a place where it gets stuck and how likely that is */
@@ -412,8 +416,7 @@ impl Fly {
             self.z = 0.;
             return;
         }
-        self.p = self.mouth(b, s);
-        self.z = 0.;
+        self.hold(b, s, 10., dt);
         if still && !strong {
             self.fed = true;
         }
@@ -430,12 +433,7 @@ impl Fly {
         match self.does {
             Does::Held => {
                 let m = self.mouth(b, s);
-                let k = ez(dt, 1.8);
-                self.p = (
-                    self.p.0 + (m.0 - self.p.0) * k,
-                    self.p.1 + (m.1 - self.p.1) * k,
-                );
-                self.z = 0.;
+                self.hold(b, s, 1.8, dt);
                 if far(self.p, m) < s.unit * 0.8 {
                     self.fed = true;
                 }
@@ -477,15 +475,33 @@ impl Fly {
         }
         (true, None)
     }
-    /// the place of the jaws on the screen
+    /// the fly in the fangs: it is drawn in from where it was caught, and once there it is one with them, however fast they go
+    fn hold(&mut self, b: &dyn Animal, s: &Stage, rate: f32, dt: f32) {
+        let to = self.mouth(b, s);
+        self.gripped |= far(self.p, to) < s.unit * 0.35;
+        let k = if self.gripped { 1. } else { ez(dt, rate) };
+        self.p = (
+            self.p.0 + (to.0 - self.p.0) * k,
+            self.p.1 + (to.1 - self.p.1) * k,
+        );
+        (self.z, self.h) = (0., -b.face());
+    }
+    /// where the middle of a fly held in the jaws is on the screen: just ahead of the fangs as they are drawn
     fn mouth(&self, b: &dyn Animal, s: &Stage) -> P {
         let at = s.world_of(b);
         let f = b.face();
-        s.pixel(
-            V(at.0, at.1, 0.)
-                + V(f.cos(), f.sin(), 0.) * b.bite()
-                + V(0., 0., 0.28 + b.lift() * 0.93),
-        )
+        let Some(j) = b.jaws() else {
+            return s.pixel(
+                V(at.0, at.1, 0.)
+                    + V(f.cos(), f.sin(), 0.) * b.bite()
+                    + V(0., 0., 0.28 + b.lift() * 0.93),
+            );
+        };
+        let j = s.laid(j);
+        let (a, c) = (s.pixel(j), s.pixel(j + s.laid(V(f.cos(), f.sin(), 0.))));
+        // a third of the fly: its front is between the fangs, the rest shows
+        let k = 10. * (s.unit / 62.).clamp(0.4, 1.5) / far(a, c).max(1e-3);
+        (a.0 + (c.0 - a.0) * k, a.1 + (c.1 - a.1) * k)
     }
     /// the hunt: turns to the fly, steals up in short runs and freezes when it stirs, stops at the length of a strike, crouches and strikes;
     /// never steps on the prey. Tells whether the spider is busy with it and where it is to be sent
@@ -514,16 +530,7 @@ impl Fly {
             let mouth = body + ahead * jaws + height;
             b.stay(true);
             if !self.silk {
-                let to = s.pixel(mouth);
-                let k = if self.proud > 0. && self.proud < 1.45 {
-                    1. /* settled in the jaws: it does not trail behind on the walk */
-                } else {
-                    ez(dt, 14.)
-                };
-                self.p = (
-                    self.p.0 + (to.0 - self.p.0) * k,
-                    self.p.1 + (to.1 - self.p.1) * k,
-                );
+                self.hold(b, s, 14., dt);
             } else if let Some(q) = s.world(self.p.0, self.p.1) {
                 // the bundle stayed where it was: back to it first
                 let t = q - body;

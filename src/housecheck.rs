@@ -771,3 +771,252 @@ fn dances(g: &crate::gl::Gl, file: &str) {
     }
     std::fs::write(file, all).unwrap();
 }
+
+/// the funnel in the living loop: spun from nothing, torn by the mouse half way and when whole, torn from the menu, and moved to another corner
+pub fn spinning(g: &crate::gl::Gl, file: &str) {
+    use crate::{stage::Stage, web::Web};
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    let mut b = crate::desk::beast(crate::house::KIND, 5);
+    b.jerky(true);
+    let mut s = Stage::new(g.clone(), &*b, 2);
+    s.size(
+        whole.0,
+        whole.1,
+        crate::desk::cell(crate::house::KIND, crate::house::UNIT),
+        crate::house::UNIT,
+    );
+    s.behind(0.8);
+    let span = crate::house::WIDE * s.unit;
+    let mut web = Web::funnel(7, whole, (false, true), 1040., span);
+    let mut m = crate::mind::Mind::new(9);
+    m.real = true;
+    let (cw, ch) = (300usize, 270usize);
+    let mut sheet = vec![0u8; cw * 4 * ch * 2 * 4];
+    let (mut taken, mut next) = (0, 0.02f32);
+    let (mut faults, mut stood, mut idle, mut phase, mut since, mut sweep) =
+        (0, 0f32, 0f32, 0, 0f32, 0f32);
+    let (mut long, mut farthest) = (0f32, 0f32);
+    let mut whole_foot = 0f32;
+    let (mut worst_body, mut worst_toe) = (0f32, 0f32);
+    let mut last = web.grown;
+    let mut old = b.place();
+    let mut notes: Vec<String> = vec![];
+    let mut story: Vec<String> = vec![];
+    for i in 0..60 * 400 {
+        let t = i as f32 * dt;
+        since += dt;
+        sweep -= dt;
+        let mouth = web.mouth();
+        match phase {
+            0 if i == 60 => {
+                m.rip(1.);
+                web.grown = 0.;
+                last = 0.;
+                phase = 1;
+                since = 0.;
+                story.push(format!("{t:.0} s: from nothing"));
+            }
+            1 if m.silk > 0.55 && since > 3. => {
+                sweep = 1.8;
+                phase = 2;
+                since = 0.;
+                story.push(format!(
+                    "{t:.0} s: the mouse in the middle of the spinning at {:.0} %",
+                    m.silk * 100.
+                ));
+            }
+            2 if m.silk >= 1. && since > 6. => {
+                story.push(format!("{t:.0} s: the mouse through the whole one"));
+                sweep = 1.8;
+                phase = 3;
+                since = 0.;
+            }
+            3 if m.silk >= 1. && since > 8. => {
+                web.tear();
+                story.push(format!("{t:.0} s: torn from the menu"));
+                phase = 4;
+                since = 0.;
+            }
+            4 if m.silk >= 1. && since > 8. => {
+                web = Web::funnel(7, whole, (true, true), 1040., span);
+                web.grown = m.silk;
+                phase = 5;
+                since = 0.;
+                story.push(format!("{t:.0} s: another corner"));
+            }
+            5 if m.silk >= 1. && since > 10. => {
+                story.push(format!("{t:.0} s: all spun"));
+                phase = 6;
+                break;
+            }
+            _ => {}
+        }
+        // a sweep over the sheet, much faster than a hand that only passes
+        let mouse = if sweep > 0. {
+            (
+                mouth.0 + (t * 14.).sin() * span * 1.2,
+                mouth.1 + (t * 9.).cos() * span * 0.6,
+            )
+        } else {
+            (960., 200.)
+        };
+        m.den = Some(web.mouth());
+        m.tip = Some(web.tip());
+        let go = m.step(
+            crate::house::KIND as usize,
+            15,
+            0,
+            &mut *b,
+            &mut s,
+            mouse,
+            whole,
+            None,
+            dt,
+        );
+        s.step(&mut *b, dt, go);
+        s.camera();
+        web.step(mouse, false, dt);
+        let lost = std::mem::take(&mut web.lost);
+        if lost > 0. {
+            m.rip(lost);
+            story.push(format!("  {t:.1} s torn {:.0} %", lost * 100.));
+            last = web.grown;
+        }
+        let paid = web.tip(); // where the thread ended while it was being paid out
+        if (m.silk - web.grown).abs() > 0.006 || m.silk == 1. {
+            web.grown = m.silk;
+        }
+        // the faults
+        let p = b.place();
+        let px = s.pixel(s.world_of(&*b));
+        let far = (px.0 - web.mouth().0).hypot(px.1 - web.mouth().1);
+        let moving = (p - old).len() / dt > 0.3;
+        let mut fault = |what: String, faults: &mut i32| {
+            *faults += 1;
+            if notes.len() < 8 {
+                notes.push(format!("{t:.1} s {what}, {}", b.mood()));
+            }
+        };
+        // silk that grows with nobody at the end of it
+        let end = paid;
+        let from_end = (px.0 - end.0).hypot(px.1 - end.1) / span;
+        if web.grown > last + 0.0001 && phase > 0 && web.grown < 1. {
+            let toe = b
+                .limbs()
+                .iter()
+                .filter(|l| l.ra > 0.0121)
+                .map(|l| {
+                    let f = s.pixel(l.b);
+                    (f.0 - end.0).hypot(f.1 - end.1) / span
+                })
+                .fold(f32::MAX, f32::min);
+            (worst_body, worst_toe) = (worst_body.max(from_end), worst_toe.max(toe));
+            // the start of the next thread may be far from the end of the one before
+            if far > 2.3 * span {
+                fault(
+                    format!(
+                        "the thread by itself: the spider {:.1} spans from the mouth",
+                        far / span
+                    ),
+                    &mut faults,
+                );
+            }
+        }
+        let _ = moving;
+        if web.grown > last + 0.045 && phase > 0 {
+            fault(
+                format!("the thread jumps by {:.0} %", (web.grown - last) * 100.),
+                &mut faults,
+            );
+        }
+        if web.grown < 1. && far < 0.5 * span && !moving {
+            stood += dt;
+            if stood > 4. {
+                fault("sits on what is not spun".into(), &mut faults);
+                stood = -30.;
+            }
+        } else {
+            stood = 0.;
+        }
+        if web.grown < 1. && web.grown <= last && far < 2.3 * span {
+            idle += dt;
+            if idle > 14. {
+                fault(format!("stuck: {:.0} %", web.grown * 100.), &mut faults);
+                idle = -30.;
+            }
+        } else {
+            idle = 0.;
+        }
+        if !(p.len() < 1e4) || i > 5 && (p - old).len() > 1.5 {
+            fault("a jump or NaN".into(), &mut faults);
+        }
+        for l in b.limbs().iter().filter(|l| l.ra > 0.0121) {
+            let x = (l.a - l.b).len();
+            if x < 6. {
+                long = long.max(x);
+            }
+            farthest = farthest.max((l.b - p).len());
+            if web.grown >= 1. && phase != 1 {
+                whole_foot = whole_foot.max((l.b - p).len());
+            }
+        }
+        // eight pictures of the first spinning
+        if (phase == 1 || phase == 2) && taken < 8 && m.silk >= next {
+            let at = web.mouth();
+            let (x0, y0) = (at.0 as i32 - 110, at.1 as i32 - 170);
+            let mut cell: Vec<u8> = (0..cw * ch)
+                .flat_map(|k| {
+                    let (x, y) = (x0 + (k % cw) as i32, y0 + (k / cw) as i32);
+                    if x < 0 || y >= 1080 {
+                        [60, 50, 40, 255]
+                    } else {
+                        [238, 240, 245, 255]
+                    }
+                })
+                .collect();
+            let mut lay = |src: &[u8], w: i32, h: i32, from: (i32, i32), up: bool| {
+                for y in 0..ch as i32 {
+                    for x in 0..cw as i32 {
+                        let (u, v) = (x + x0 - from.0, y + y0 - from.1);
+                        if u < 0 || v < 0 || u >= w || v >= h {
+                            continue;
+                        }
+                        let o = (((if up { h - 1 - v } else { v }) * w + u) * 4) as usize;
+                        let z = ((y * cw as i32 + x) * 4) as usize;
+                        for k in 0..3 {
+                            cell[z + k] = (src[o + k] as u32
+                                + cell[z + k] as u32 * (255 - src[o + 3] as u32) / 255)
+                                .min(255) as u8;
+                        }
+                    }
+                }
+            };
+            let mut silk = vec![0u8; web.w * web.h * 4];
+            web.draw(&mut silk);
+            lay(&silk, web.w as i32, web.h as i32, web.at(), false);
+            s.draw(&*b, 4, (0, 0), None);
+            let (a, th) = s.sheet();
+            let shot = s.pixels();
+            lay(&shot, a, th, (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2), true);
+            let (row, col) = (taken / 4, taken % 4);
+            for y in 0..ch {
+                let o = ((row * ch + y) * cw * 4 + col * cw) * 4;
+                sheet[o..o + (cw - 2) * 4]
+                    .copy_from_slice(&cell[y * cw * 4..(y * cw + cw - 2) * 4]);
+            }
+            taken += 1;
+            next = (taken as f32 / 7.).min(1.);
+        }
+        last = web.grown;
+        old = p;
+    }
+    if file.len() > 1 {
+        std::fs::write(file, sheet).unwrap();
+    }
+    for n in notes {
+        println!("{n}");
+    }
+    println!("{}", story.join("\n"));
+    println!("funnel: stage {phase} of 6, {faults} faults; longest joint {long:.2}, farthest foot {farthest:.2} ({whole_foot:.2} with the funnel whole), while silk grew the body was at most {worst_body:.2} and the nearest foot {worst_toe:.2} spans from its end, {taken} pictures");
+}

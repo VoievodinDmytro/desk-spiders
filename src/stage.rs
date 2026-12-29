@@ -847,6 +847,14 @@ impl Stage {
     pub fn changing(&self) -> bool {
         self.day >= 0. && (self.lit - self.day).abs() > 0.01
     }
+    /// a point of the animal's own world as `pixel` takes it: the one that hangs lives in the plane of the thread
+    pub fn laid(&self, p: V) -> V {
+        if self.hangs {
+            V(p.0, p.dot(self.y), 0.)
+        } else {
+            p
+        }
+    }
     pub fn world_of(&self, b: &dyn Animal) -> V {
         let p = b.place();
         if self.hangs {

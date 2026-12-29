@@ -147,6 +147,11 @@ pub struct Life {
     pub show: Option<Show>,
     /// how much of the funnel is spun, 1 but for the first minutes
     pub silk: f32,
+    /// seconds at the spinning, seconds since the last fright, and the funnel it knows
+    settled: f32,
+    /** where the thread being spun ends, as the web says */
+    pub tip: Option<(f32, f32)>,
+    knows: Option<(f32, f32)>,
 }
 /// where the show is: which scene, how long in it, how long in all, how long nobody has frightened it
 #[derive(Clone, Copy)]
@@ -185,6 +190,9 @@ impl Life {
             dice,
             show: None,
             silk: 1.,
+            settled: 9.,
+            tip: None,
+            knows: None,
         }
     }
     pub fn nature(&mut self, n: usize) {
@@ -264,8 +272,12 @@ impl Life {
         // told to do one thing only: that is done, not the show
         if p.t > 175. || self.only != 0 {
             self.show = None;
-            self.silk = 1.;
             b.loose(false);
+            return;
+        }
+        // the funnel comes first: whatever was torn is spun again before the next scene
+        if p.step > 11 && self.silk < 1. && self.home.is_some() {
+            self.show = Some(p);
             return;
         }
         let afraid = matches!(
@@ -356,20 +368,8 @@ impl Life {
                 (act, to) = (Act::Run, home);
                 next = near(to) || p.st > 9.;
             }
-            // the funnel: round and round its mouth, the silk grows under it
-            11 => {
-                let a = (p.st / 1.7).floor() * 2.3;
-                let q = inside(
-                    (home.0 + a.cos() * 0.7 * span, home.1 + a.sin() * 0.7 * span),
-                    whole,
-                    span,
-                );
-                if p.st % 1.7 < 1.1 {
-                    (act, to) = (Act::Stalk, q);
-                }
-                self.silk = (self.silk + dt / 22.).min(1.);
-                next = self.silk >= 1.;
-            }
+            // the funnel: see `spin`
+            11 => next = self.silk >= 1.,
             12 => {
                 (act, to) = (Act::Run, home);
                 next = near(to) || p.st > 6.;
@@ -433,7 +433,6 @@ impl Life {
             }
             _ => {
                 self.show = None;
-                self.silk = 1.;
                 b.loose(false);
                 return;
             }
@@ -452,6 +451,49 @@ impl Life {
             p.st = 0.;
         }
         self.show = Some(p);
+    }
+    /// a funnel that is not whole: round and round its mouth, and the silk grows only under its feet
+    fn spin(&mut self, at: (f32, f32), whole: (i32, i32), hunting: bool, dt: f32) {
+        let Some(home) = self.home else { return };
+        // another corner: nothing is there yet
+        if self
+            .knows
+            .map_or(false, |k| (k.0 - home.0).hypot(k.1 - home.1) > self.span)
+        {
+            self.silk = 0.;
+        }
+        self.knows = Some(home);
+        self.settled += dt;
+        if matches!(
+            self.act,
+            Act::Flinch | Act::Rear | Act::Flee | Act::Still | Act::Back
+        ) {
+            self.settled = 0.;
+            return;
+        }
+        if self.silk >= 1.
+            || self.only != 0
+            || hunting
+            || self.settled < 2.5
+            || self.show.map_or(false, |p| p.step < 11)
+        {
+            return;
+        }
+        let span = self.span;
+        self.left = 9.;
+        if (home.0 - at.0).hypot(home.1 - at.1) > 2.2 * span {
+            (self.act, self.to) = (Act::Run, home);
+            return;
+        }
+        // it goes where the thread ends, and the thread is paid out only while it is there
+        let to = inside(self.tip.unwrap_or(home), whole, span);
+        (self.act, self.to) = (Act::Stalk, to);
+        if (to.0 - at.0).hypot(to.1 - at.1) < 0.45 * span {
+            self.silk = (self.silk + dt / 14.).min(1.);
+        }
+        if self.silk >= 1. {
+            self.sit(3., 8.);
+        }
     }
     /// a double click far from it while it walks about
     pub fn call(&mut self, to: (f32, f32), whole: (i32, i32)) {
@@ -543,9 +585,10 @@ impl Life {
                 }
                 // already in its funnel: it only draws still, unless the mouse is upon it
                 Act::Flinch
-                    if self
-                        .home
-                        .map_or(false, |h| (h.0 - at.0).hypot(h.1 - at.1) < 0.5 * span)
+                    if self.silk > 0.5
+                        && self
+                            .home
+                            .map_or(false, |h| (h.0 - at.0).hypot(h.1 - at.1) < 0.5 * span)
                         && dist > 1.2 * span =>
                 {
                     self.shamed = false;
@@ -556,7 +599,9 @@ impl Life {
                     self.to = self.escape(at, m, whole, span);
                     // its funnel is the place to hide, if the way there does not lead past the mouse
                     if let Some(h) = self.home.filter(|h| {
-                        (h.0 - at.0).hypot(h.1 - at.1) > 0.5 * span && clear_way(at, *h, m)
+                        self.silk > 0.5
+                            && (h.0 - at.0).hypot(h.1 - at.1) > 0.5 * span
+                            && clear_way(at, *h, m)
                     }) {
                         self.to = h;
                     }
@@ -745,6 +790,7 @@ impl Life {
         if !hunting {
             self.play(b, s, whole, at, dist, fast, dt);
         }
+        self.spin(at, whole, hunting, dt);
         // the stage quickens the time of the small ones, so the speed asked of the body is that much less
         let pace = span / s.unit / s.brisk();
         let body = s.world_of(b);
