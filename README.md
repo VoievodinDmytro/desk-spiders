@@ -101,7 +101,7 @@ English and Ukrainian: it follows your system, or you choose.
 
 **What it looks at.** It never goes online. To know how light the place under the spider is, on Windows and Linux it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and goes by the light or dark theme.
 
-**What it keeps.** The settings are in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`, on Linux in `~/.config/desk-spiders`. If nothing can be written there, they are kept in `%LOCALAPPDATA%\desk-spiders`.
+**What it keeps.** The settings are in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`, on Linux in `~/.config/desk-spiders`. On Windows, when the folder of the program cannot be written to, they go to `%LOCALAPPDATA%\desk-spiders`.
 
 ## Linux
 
