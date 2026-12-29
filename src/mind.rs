@@ -522,7 +522,10 @@ impl Mind {
                 return Some(None);
             }
         }
-        let (look, _) = self.gaze.step(b, body, c - body, 0.06, dt);
+        let (look, _) = {
+            self.gaze.lazy = kind == 3;
+            self.gaze.step(b, body, c - body, 0.06, dt)
+        };
         b.drive(body, 0., look, 0.);
         b.alert(0.7);
         Some(None)
@@ -1274,7 +1277,10 @@ impl Mind {
                     self.eye = 0.;
                     self.stare = 0.
                 }
-                let (look, _) = self.gaze.step(b, body, p - body, 0.06, dt);
+                let (look, _) = {
+                    self.gaze.lazy = kind == 3;
+                    self.gaze.step(b, body, p - body, 0.06, dt)
+                };
                 b.stay(true);
                 b.drive(body, 0., look, 0.);
                 b.alert(0.8);

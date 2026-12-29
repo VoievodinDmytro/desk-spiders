@@ -75,6 +75,7 @@ fn far(a: P, b: P) -> f32 {
 /// how a hunter looks at something: it lets a moment pass, turns there in one snap, stands like a stone and snaps again when the thing has moved off far enough
 #[derive(Default)]
 pub struct Gaze {
+    pub lazy: bool,
     /** watching one on the wing */
     calm: bool,
     at: f32,
@@ -90,6 +91,7 @@ impl Gaze {
         if !self.set {
             *self = Gaze {
                 calm: self.calm,
+                lazy: self.lazy,
                 at: b.face(),
                 set: true,
                 wait: delay,
@@ -103,7 +105,9 @@ impl Gaze {
             && (noticing
                 || self.hold <= 0.
                     && around(a - self.at).abs()
-                        > if !real {
+                        > if self.lazy {
+                            0.7
+                        } else if !real {
                             0.17
                         } else if self.calm {
                             0.40
@@ -112,7 +116,9 @@ impl Gaze {
                         })
         {
             self.at = a;
-            self.hold = if !real {
+            self.hold = if self.lazy {
+                3. /* long legs: one turn, not a shuffle after every move of the thing */
+            } else if !real {
                 0.07
             } else if self.calm {
                 0.45 /* a look, and it stands: not a patter after every wriggle of a fly */

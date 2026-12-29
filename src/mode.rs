@@ -241,6 +241,11 @@ impl Mode {
                     && s.world(mouse.0 + side * s.unit * 1.45, mouse.1)
                         .map_or(false, |p| (p - s.world_of(b)).flat().len() < 0.6 * b.span())
                 {
+                    /* a mouse within its reach: it does not merely wait there, it rears at it now and then */
+                    if near < 5. && self.wait <= 0. {
+                        self.wait = 5.;
+                        b.caught();
+                    }
                     return None;
                 }
                 self.leap = pounce;

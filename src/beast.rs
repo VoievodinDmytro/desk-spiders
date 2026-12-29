@@ -1949,13 +1949,13 @@ impl Beast {
             } else if self.fumble < 0. {
                 if self.one < 0 {
                     self.one = (self.dice.one() < 0.5) as i32;
-                    self.fumble = self.dice.from(1.6, 4.5);
+                    self.fumble = self.dice.from(3., 5.);
                 } else if self.dice.one() < 0.35 {
                     self.one = 1 - self.one;
-                    self.fumble = self.dice.from(1.6, 3.5);
+                    self.fumble = self.dice.from(3., 5.);
                 } else {
                     self.one = -1;
-                    self.fumble = self.dice.from(9., 26.);
+                    self.fumble = self.dice.from(16., 36.);
                 }
             }
             for k in 0..2 {
@@ -2300,6 +2300,23 @@ impl Beast {
         /* nothing drives it any more: a real one stands at once, its legs as they are, and only the body swings on them; the cartoon one brakes softer */
         if want == 0. && led.is_none() && self.dash.is_none() {
             brake = if self.jerks { 40. } else { 12. };
+        }
+        /* a standing harvestman does not shuffle round after every little thing: it lets it go by, and when it does turn, it is one turn worth seeing */
+        if self.k.probe
+            && want == 0.
+            && led.is_none()
+            && !matches!(self.mood, Mood::Walk | Mood::Threat)
+            && !self.dances
+            && self.hop == 0.
+            && self.dash.is_none()
+            && self.stepping.is_none()
+            && self.w.abs() < 0.2
+        {
+            if turn.abs() < 0.6 || self.t - self.spun < 3. {
+                turn = 0.;
+            } else {
+                self.spun = self.t;
+            }
         }
         let quick = self.driven || self.jerks && !self.k.leap;
         if self.jerks
@@ -3719,9 +3736,9 @@ impl Beast {
         let mut tip = V(f.at.0, f.at.1, 0.05 + z + self.sky * 0.93);
         if self.k.probe && k == 1 {
             let q = self.reach.max(self.idle[i % 2]);
-            let w = self.t * 3.6 + if sd > 0. { PI } else { 0. }; /* by turns, like the stick of a blind man: a touch far ahead, an arc in the air, a touch at the side */
-            z = q * 0.46 * w.cos().abs().powf(0.8);
-            let a = (l.angle.to_radians() * (1. - q) + q * (0.66 + 0.40 * w.sin())) * sd;
+            let w = self.t * 2.0 + if sd > 0. { PI } else { 0. }; /* by turns, like the stick of a blind man: a touch far ahead, an arc in the air, a touch at the side */
+            z = q * 0.55 * w.cos().abs().powf(1.5);
+            let a = (l.angle.to_radians() * (1. - q) + q * (0.66 + 0.48 * w.sin())) * sd;
             z += 0.22 * self.aloft * (1. - q);
             tip = self.p
                 + V(a.cos(), a.sin(), 0.).turn(self.h)
