@@ -149,6 +149,10 @@ pub trait Animal {
     fn thin(&self) -> bool {
         false
     }
+    /** a trail of letters round a whirling body, see Pholcus::ring */
+    fn ring(&self) -> Option<[V; 5]> {
+        None
+    }
     /// one frame of that mind; what it is busy with, in the words of mind::WANTS
     fn own_ways(&mut self, _: &crate::stage::Stage, _: &Ways) -> usize {
         0

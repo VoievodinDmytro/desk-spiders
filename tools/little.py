@@ -59,8 +59,8 @@ def encoder(path, w=1280, h=720, fps=30):
     return subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path], stdin=subprocess.PIPE, creationflags=LOW)
 
 
-def gif(mp4, out, width=640, flags='neighbor'):
-    for fps, w, colours in ((20, width, 128), (15, width, 96), (12, width, 64), (10, width * 3 // 4, 64)):
+def gif(mp4, out, width=640, flags='neighbor', rates=None):
+    for fps, w, colours in rates or ((20, width, 128), (15, width, 96), (12, width, 64), (10, width * 3 // 4, 64)):
         run([FF, '-y', '-loglevel', 'error', '-i', mp4, '-filter_complex', f'fps={fps},scale={w}:-1:flags={flags},split[a][b];[a]palettegen=max_colors={colours}:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', out])
         if os.path.getsize(out) < 3_000_000:
             return
@@ -148,10 +148,10 @@ def small(name, seed):
     """house.gif (on a light wall) and cellar.gif (on a dark one): a small piece of the screen, enlarged by a whole number"""
     house = name == 'house'
     # the piece of the program's screen: left, upper, width, height, and how many times it is enlarged
-    left, upper, w, h, k = (0, 0, 320, 180, 4) if house else (262, 0, 426, 240, 3)
+    left, upper, w, h, k = (0, 0, 320, 180, 4) if house else (255, 0, 440, 360, 2)
     base = paint(w, h, (242, 240, 234), (242, 240, 234)) if house else paint(w, h, (34, 36, 48), (34, 36, 48))
     mp4 = os.path.join(films(), name + '.mp4')
-    v = encoder(mp4, w * k, h * k)
+    v = encoder(mp4, w * k, h * k, 30 if house else 25)
     for mouse, _, layers in scene(name, seed=seed):
         im = base.copy()
         for i, (x, y, a) in enumerate(layers):
@@ -163,8 +163,12 @@ def small(name, seed):
         v.stdin.write(big.tobytes())
     v.stdin.close()
     v.wait()
-    gif(mp4, os.path.join(DOCS, name + '.gif'), w * 2)
-    sheet(mp4, name)
+    if house:
+        gif(mp4, os.path.join(DOCS, name + '.gif'), w * 2)
+    else:
+        # every picture of the whirl, 25 a second
+        gif(mp4, os.path.join(DOCS, name + '.gif'), w * 2, rates=((25, w * 2, 128), (25, w * 2, 48), (25, w * 2, 24), (25, w * 3 // 2, 32), (25, w, 48), (25, w, 32), (25, w, 24)))
+    sheet(mp4, name, 16 if house else 24)
 
 
 TEXT = ['Notes on the garden', '', 'The tomatoes by the south wall did well this year, and the', 'beans climbed higher than the fence. Next spring I will try']

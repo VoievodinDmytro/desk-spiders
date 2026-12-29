@@ -24,5 +24,15 @@ void look(){F=gl_FragCoord.xy;float R=floor((F.y-off.y)/cell.y),slip=0.;if(torn>
  if(back==3){vec3 s=vec3(0);float n=0.,m=0.;ivec2 k=ivec2(floor(u));for(int y=-2;y<3;y++)for(int x=-1;x<2;x++){vec4 t=texelFetch(tone,k+ivec2(x,y),0);float w=exp(-float(x*x)*.9-float(y*y)*.35);m+=w;if(t.a>.015){n+=w;s+=w*t.rgb*(.13+.62*t.a);}}
   if(n>0.)s/=n;float a=smoothstep(.22,.62,n/m);vec3 h=q.rgb/max(max(q.r,max(q.g,q.b)),.01);h=mix(vec3(dot(h,vec3(.3,.6,.1))),h,1.25);vec3 e=mix(s,max(s,h*(.30+.85*max(q.r,max(q.g,q.b)))),g*.62);o=vec4(clamp(e,0.,1.)*a,a+(1.-a)*d*.85);}
 }
-void main(){look();vec2 Z=vec2(textureSize(cells,0))*cell;float e=gl_FragCoord.x-off.x;e=min(e,Z.x-e);o*=smoothstep(0.,Z.x*(Z.y>Z.x*1.2?.24:.05),e); // nothing may end at the edge of the picture: a cut thread shows the frame
+// the whirl: letters along the circle the body has just been round, thick at the body and thinning out to the tail
+uniform vec2 rc;uniform vec4 ra,rt;uniform float rtick;
+vec4 ring(){vec2 p=gl_FragCoord.xy-off,c=floor(p/cell),d=(c+.5)*cell-rc;float det=ra.x*ra.w-ra.z*ra.y;if(abs(det)<1.)return vec4(0);
+ vec2 u=vec2(d.x*ra.w-ra.z*d.y,ra.x*d.y-d.x*ra.y)/det;float t=mod((rt.x-atan(u.y,u.x))*rt.y,6.28318)/rt.w;if(t>1.)return vec4(0);
+ float big=length(ra.xy),far=abs(length(u)-1.)*big,wide=max(mix(.34,.17,t)*big,3.5);if(far>wide)return vec4(0);
+ if(rnd(c+7.)<.16+.45*t*t)return vec4(0);
+ ivec2 i=ivec2(p-c*cell);int g=1+int(rnd(c*1.7+floor(rtick*.5+t*5.))*93.);float ink_=texelFetch(font,ivec2(g*int(cell.x)+i.x,int(cell.y)-1-i.y),0).r;
+ float near=1.-t,a=rt.z*(.38+.62*near)*(1.-.30*far/wide)*min(1.,ink_*2.2+.06*near*near);
+ vec3 col=mix(mix(vec3(.80,.62,.40),vec3(.96,.86,.64),near*near),mix(vec3(.50,.36,.20),vec3(.40,.26,.12),near),day);
+ return vec4(col*a,a);}
+void main(){look();if(back==5&&rt.z>0.)o+=ring()*(1.-o.a);vec2 Z=vec2(textureSize(cells,0))*cell;float e=gl_FragCoord.x-off.x;e=min(e,Z.x-e);o*=smoothstep(0.,Z.x*(Z.y>Z.x*1.2?.24:.05),e); // nothing may end at the edge of the picture: a cut thread shows the frame
  o.a=max(o.a,min(1.,max(o.r,max(o.g,o.b))*bright));o=vec4(min(o.rgb*bright,vec3(o.a)),o.a)*clear;} // bright: how much light; clear: how much of it all is there

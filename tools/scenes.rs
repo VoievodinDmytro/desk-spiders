@@ -238,31 +238,47 @@ fn house(seed: u64) {
 fn cellar(seed: u64) {
     let g = sys::card();
     let whole = (640, 360);
-    let unit = UNITS[7];
+    // close up: twice its first size
+    let unit = UNITS[7] * 2.;
+    // 25 pictures a second of film: the whirl goes round four times a second, fewer would run its circles together
+    let dt = 1. / 50.;
     let (mut b, mut s) =
         crate::pholcus::born(&g, seed, whole, unit, 0.1, -std::f32::consts::FRAC_PI_2);
     s.camera();
-    b.pos = s.world(330., 175.).unwrap();
+    b.pos = s.world(320., 190.).unwrap();
     let mut m = Mind::new(seed);
     m.real = true;
-    for i in 0..60 * 7 {
-        let t = i as f32 * DT;
+    let mut home = None;
+    for i in 0..50 * 14 {
+        let t = i as f32 * dt;
         s.camera();
-        let me = s.pixel(s.world_of(&b));
-        let swing = |t: f32| {
-            let a = t * 5.;
-            (me.0 - 30. * a.cos(), me.1 + 30. * a.cos().abs())
+        let me = *home.get_or_insert_with(|| s.pixel(s.world_of(&b)));
+        let swing = |t: f32, pace: f32, reach: f32| {
+            let a = t * pace;
+            (me.0 - reach * a.cos(), me.1 + reach * a.cos().abs())
         };
-        let near = (me.0 - 30., me.1 + 30.);
-        let off = (me.0 - 170., me.1 + 110.);
-        // once, and not for long: it whirls, and hangs again; a mouse that stays makes it walk away
-        let mouse = Some(if t < 0.6 {
-            glide(t, 0., 0.6, off, near)
-        } else if t < 1.7 {
-            swing(t - 0.6)
+        let near = (me.0 - 45., me.1 + 45.);
+        let off = (me.0 - 300., me.1 + 130.);
+        // twice, and not for long (a mouse that stays makes it walk away): calmly, then in a rush
+        let mouse = if t < 0.4 {
+            None
+        } else if t < 1.2 {
+            Some(glide(t, 0.4, 1.2, off, near))
+        } else if t < 1.8 {
+            Some(swing(t - 1.2, 5., 45.))
+        } else if t < 2.4 {
+            Some(glide(t, 1.8, 2.4, near, off))
+        } else if t < 6.6 {
+            None
+        } else if t < 6.85 {
+            Some(glide(t, 6.6, 6.85, off, near))
+        } else if t < 7.8 {
+            Some(swing(t - 6.85, 14., 55.))
+        } else if t < 8.1 {
+            Some(glide(t, 7.8, 8.1, near, off))
         } else {
-            glide(t, 1.7, 2.4, near, (me.0 - 330., me.1 + 250.))
-        });
+            None
+        };
         let c = m.step(
             7,
             15,
@@ -272,10 +288,10 @@ fn cellar(seed: u64) {
             mouse.unwrap_or((5000., 5000.)),
             whole,
             None,
-            DT,
+            dt,
         );
-        s.step(&mut b, DT, c);
-        if i % 60 == 0 {
+        s.step(&mut b, dt, c);
+        if i % 25 == 0 {
             told(&b.mood(), t, &s, &b);
         }
         if i % 2 == 1 {

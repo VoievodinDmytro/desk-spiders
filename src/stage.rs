@@ -740,6 +740,30 @@ impl Stage {
                     [-1.; 3]
                 };
                 (g.Uniform3f)(g.at(p, "silk"), silk[0], silk[1], silk[2]);
+                let ring = b.ring().filter(|_| back == 5);
+                let mut rt = [0.; 4];
+                if let Some([c, a, bb, t, l]) = ring {
+                    let px = |q: V| {
+                        let d = q - (self.here.0 - self.f * 34.5);
+                        let z = d.dot(self.f).max(0.05);
+                        let k = self.k / z;
+                        let s = (
+                            self.here.1 - self.cell0.0 as f32 * 3. + d.dot(self.x) * k,
+                            self.here.2 - self.cell0.1 as f32 * 6. - d.dot(self.y) * k,
+                        );
+                        (
+                            s.0 * self.cw as f32 / 3.,
+                            (self.rows * self.cw * 2) as f32 - s.1 * self.cw as f32 / 3.,
+                        )
+                    };
+                    let o = px(c);
+                    let (u, v) = (px(c + a), px(c + bb));
+                    (g.Uniform2f)(g.at(p, "rc"), o.0, o.1);
+                    (g.Uniform4f)(g.at(p, "ra"), u.0 - o.0, u.1 - o.1, v.0 - o.0, v.1 - o.1);
+                    rt = [t.0, t.1, t.2, l.0];
+                    (g.Uniform1f)(g.at(p, "rtick"), (l.1 * 8.).floor() % 509.);
+                }
+                (g.Uniform4f)(g.at(p, "rt"), rt[0], rt[1], rt[2], rt[3]);
                 self.bind(
                     p,
                     &[

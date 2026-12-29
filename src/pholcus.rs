@@ -27,7 +27,7 @@ const WALK: f32 = 1.9;
 const FLEE: f32 = 4.8;
 /// whirls a second and the radius of the circle the body goes round, units
 pub const WHIRL: f32 = 4.2;
-pub const SWING: f32 = 1.7;
+pub const SWING: f32 = 2.1;
 /// a mouse faster than this, pixels a second, is a sudden one
 const SUDDEN: f32 = 500.;
 
@@ -131,6 +131,16 @@ pub struct Pholcus {
     /// whirl: phase, strength 0..1, seconds it still lasts, seconds since it began
     phase: f32,
     pub whirl: f32,
+    /// how this whirl goes, another every time: which way round, how wide, how flat and turned the circle, how long the trail
+    dir: f32,
+    wide: f32,
+    squash: f32,
+    tilt: f32,
+    arc: f32,
+    /// how hard it was frightened, 0..1
+    power: f32,
+    /// a dice for looks only, so that they change nothing in what it does
+    fancy: Dice,
     since: f32,
     /// how long the trouble has gone on
     pub trouble: f32,
@@ -204,6 +214,13 @@ impl Pholcus {
             feet: [Foot::default(); 8],
             phase: 0.,
             whirl: 0.,
+            dir: 1.,
+            wide: SWING,
+            squash: 0.72,
+            tilt: 0.,
+            arc: 5.,
+            power: 0.,
+            fancy: Dice(seed.wrapping_mul(0xD1B54A32D192ED03) | 1),
             since: 0.,
             trouble: 0.,
             cool: 0.,
@@ -281,8 +298,28 @@ impl Pholcus {
         )
     }
 
+    /// the place of the body on its circle, `p` radians round it
+    fn orbit(&self, p: f32) -> V {
+        let r = self.wide * smooth(self.whirl);
+        // dying down, the circle closes into a swing to and fro
+        let flat = if self.act == Act::Whirl {
+            self.squash
+        } else {
+            self.squash * self.whirl * self.whirl
+        };
+        let (x, y) = (p.cos() * r, p.sin() * r * flat);
+        V(
+            x * self.tilt.cos() - y * self.tilt.sin(),
+            x * self.tilt.sin() + y * self.tilt.cos(),
+            0.,
+        )
+    }
+
     /// something frightening: begin to whirl, or go on
     pub fn scare(&mut self) {
+        // the faster the hand and the longer it goes on, the wider and longer the whirl
+        let fright = ((self.fast - 90.) / 700. + self.trouble * 0.15).clamp(0., 1.);
+        self.power = self.power.max(fright);
         match self.act {
             Act::Whirl => self.left = self.left.max(1.2),
             Act::Flee => {}
@@ -292,6 +329,7 @@ impl Pholcus {
             _ => {
                 // an evil one sways longer
                 let long = self.dice.from(2., 3.5)
+                    * (0.85 + 0.5 * self.power)
                     * if self.own == 1 { 1.6 } else { 1. }
                     * (1. - 0.4 * self.calm_hand);
                 self.wear[self.spot] += 0.5;
@@ -299,6 +337,11 @@ impl Pholcus {
                 self.go(Act::Whirl, long);
             }
         }
+    }
+
+    /// for the pictures: whirl for this long
+    pub fn stay_in_whirl(&mut self, t: f32) {
+        self.left = t;
     }
 
     /// one frame of deciding: `mouse` and `typing` are places on the screen. The body itself moves in step()
@@ -371,7 +414,7 @@ impl Pholcus {
             (self.trouble - 0.35 * dt).max(0.)
         };
         if click {
-            self.cool = 0.;
+            (self.cool, self.power) = (0., 1.);
         }
         if alarm || click {
             self.scare();
@@ -774,8 +817,8 @@ impl Pholcus {
     fn pose(&mut self) {
         let e = smooth(self.whirl);
         // the body goes round in an ellipse over the feet that stand
-        let (c, sn) = (self.phase.cos(), self.phase.sin());
-        let round = V(c * SWING, sn * SWING * 0.72, 0.) * e;
+        let sn = self.phase.sin();
+        let round = self.orbit(self.phase);
         let going = (self.speed / WALK).min(1.);
         let sway = (self.t * TAU * 0.8).sin() * going;
         let side = V(-self.head.sin(), self.head.cos(), 0.);
@@ -834,7 +877,7 @@ impl Pholcus {
             let (from, to) = (seen(hip), seen(foot));
             let line = to - from;
             // in the whirl the knees give after the body
-            let give = 1. + 0.45 * (self.phase - 1.3 - i as f32 * 0.4).sin() * e;
+            let give = 1. + 0.45 * (self.phase * self.dir - 1.3 - i as f32 * 0.4).sin() * e;
             let off = V(-line.1, line.0, 0.) * (s * p.bow * give);
             let j: [V; 6] = std::array::from_fn(|n| {
                 let (along, aside, high) = BOW[n];
@@ -889,13 +932,8 @@ impl Pholcus {
         self.fangs = at(0.66, 0., -0.09);
         self.limbs = limbs;
         // the abdomen lags behind in the whirl and swings wider
-        let lag = V(
-            (self.phase - 0.7).cos() * SWING,
-            (self.phase - 0.7).sin() * SWING * 0.72,
-            0.,
-        ) * e
-            - round;
-        let tail = head + (sway * -0.10) + (self.phase - 0.9).sin() * 0.3 * e;
+        let lag = self.orbit(self.phase - 0.7 * self.dir) - round;
+        let tail = head + (sway * -0.10) + (self.phase - 0.9 * self.dir).sin() * 0.3 * e;
         let (tf, tl) = (
             V(tail.cos(), tail.sin(), 0.),
             V(-tail.sin(), tail.cos(), 0.),
@@ -934,15 +972,13 @@ impl Pholcus {
         ];
         // where the body has just been it still shows, faintly: the body only, or it all runs into a tangle
         if e > 0.4 {
-            let here = V(c * SWING, sn * SWING * 0.72, 0.) * e;
-            for k in 1..3 {
-                let p = self.phase - 0.5 * k as f32;
-                let off = V(p.cos() * SWING, p.sin() * SWING * 0.72, 0.) * e
-                    - here
-                    - up * (0.3 * k as f32);
+            for k in 1..4 {
+                let off = self.orbit(self.phase - 0.38 * k as f32 * self.dir)
+                    - round
+                    - up * (0.25 * k as f32);
                 self.balls.push(ball(
                     belly + off,
-                    V(0.68, 0.36, 0.2) * (1. - 0.06 * k as f32),
+                    V(0.68, 0.36, 0.2) * (1. - 0.08 * k as f32),
                     tm,
                     TRACE,
                     GONE,
@@ -1018,16 +1054,28 @@ impl Animal for Pholcus {
         // the whirl grows over half a second and dies down over a second; the feet stay where they are
         let on = self.act == Act::Whirl;
         self.since += dt;
+        if on && self.whirl <= 0. {
+            let f = &mut self.fancy;
+            self.dir = if f.one() < 0.5 { -1. } else { 1. };
+            (self.squash, self.tilt, self.arc) =
+                (f.from(0.68, 0.95), f.from(-0.45, 0.45), f.from(5.2, 6.1));
+            self.wide = SWING * f.from(0.95, 1.08) * (1. + 0.3 * self.power);
+        }
+        if on {
+            self.wide += (SWING * (1. + 0.3 * self.power) - self.wide).max(0.) * ez(dt, 3.);
+        } else if self.whirl <= 0. {
+            self.power = 0.;
+        }
         self.whirl = (self.whirl
             + if on {
-                dt / 0.55
+                dt / 0.35
             } else {
                 -dt / if moving { 0.3 } else { 1.1 }
             })
         .clamp(0., 1.);
         if self.whirl > 0. {
-            self.phase =
-                (self.phase + dt * TAU * WHIRL * (0.55 + 0.45 * self.whirl)) % (TAU * 100.);
+            self.phase = (self.phase + self.dir * dt * TAU * WHIRL * (0.3 + 0.7 * self.whirl))
+                .rem_euclid(TAU * 100.);
         }
         if !on && self.whirl <= 0.01 {
             self.walk(
@@ -1098,6 +1146,31 @@ impl Animal for Pholcus {
     }
     fn thin(&self) -> bool {
         true
+    }
+    /// the ring of letters behind the body: its middle, its two half-axes, then where the head of the trail is, which way round, how strong and how long
+    fn ring(&self) -> Option<[V; 5]> {
+        let strength = smooth((self.whirl / 0.75).clamp(0., 1.));
+        if strength <= 0. {
+            return None;
+        }
+        let f = V(self.head.cos(), self.head.sin(), 0.);
+        let middle = self.pos - f * 0.83 + V(0., 0., 1.2 - 0.15 * self.web);
+        // a little outside the path of the middle of the body: the round of its far end
+        let r = self.wide * smooth(self.whirl) * 1.12;
+        let flat = if self.act == Act::Whirl {
+            self.squash
+        } else {
+            self.squash * self.whirl * self.whirl
+        };
+        let (c, s) = (self.tilt.cos(), self.tilt.sin());
+        let (a, b) = (V(c, s, 0.) * r, V(-s, c, 0.) * (r * flat.max(0.12)));
+        Some([
+            middle,
+            a,
+            b,
+            V(self.phase - 0.14 * self.dir, self.dir, strength),
+            V(self.arc * (0.5 + 0.5 * self.whirl), self.t, 0.),
+        ])
     }
     fn room(&mut self, _: V, _: V) {}
     fn face(&self) -> f32 {

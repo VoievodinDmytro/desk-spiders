@@ -29,7 +29,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 | **Jumping spider** | All eyes. Turns to look at the mouse, creeps up, crouches and leaps. |
 | **Huntsman** | Flat and long-legged. Spots a fly from far off, freezes, rushes and grabs. Frightened, it shoots beyond the edge of the screen and peeks out later. |
 | **House spider** | Tiny, brown and always a coward. Keeps to the edges, bolts from the mouse in a fifth of a second and hides in a little funnel of silk in the corner. It does dance, but only when nobody looks. |
-| **Cellar spider** | A tiny body on legs like hairs. Hangs still for minutes. Disturb it and it whirls until it blurs, with its feet staying where they are, as the real one does. |
+| **Cellar spider** | A tiny body on legs like hairs. Hangs still for minutes. Disturb it and it whirls until it blurs into a ring of letters, with its feet staying where they are, as the real one does. |
 
 ![A huntsman lies flat and still on a light desktop while a fly sits down, crouches, rushes at it and grabs it.](docs/huntsman.gif)
 
@@ -165,7 +165,7 @@ The films and pictures are made by the program itself, without recording the scr
 - **Скакун:** самі очі. Стежить за мишкою, підкрадається, припадає й [стрибає](docs/hunt.gif).
 - **Мисливець:** плаский і довгоногий. Бачить муху здалеку, [завмирає, робить ривок і хапає](docs/huntsman.gif).
 - **Домовик:** маленький, бурий і завжди боягуз. Тікає від мишки за п'яту частку секунди й ховається у своїй павутинній лійці. [Танцює](docs/house.gif), але лише коли ніхто не дивиться.
-- **Фолькус:** крихітне тіло на лапах-волосинках. Висить нерухомо, а як потривожити, [крутиться так, що розпливається](docs/cellar.gif), стопи при цьому стоять на місці.
+- **Фолькус:** крихітне тіло на лапах-волосинках. Висить нерухомо, а як потривожити, [крутиться так, що розпливається кільцем із літер](docs/cellar.gif), стопи при цьому стоять на місці.
 
 **Що вони вміють:**
 

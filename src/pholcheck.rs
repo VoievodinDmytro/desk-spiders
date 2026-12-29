@@ -161,6 +161,71 @@ fn film(g: &crate::gl::Gl, file: &str) {
     std::fs::write(file, all).unwrap();
 }
 
+/// the whirl, close up: rows of 4 — twelve frames at full speed 1/30 s apart, four of the start, four of the dying down;
+/// the left half on a light wall, the right on a dark one. UNIT=20 for the large size
+fn whirl_sheet(g: &crate::gl::Gl, file: &str) {
+    let unit: f32 = std::env::var("UNIT")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(10.);
+    let c = (unit * 17.) as usize;
+    let (w, h) = (c * 8, c * 5);
+    let whole = (1920, 1080);
+    let mut all = vec![0u8; w * h * 4];
+    for side in 0..2 {
+        let light = side == 0;
+        let (mut b, mut s) = born(g, 3, whole, unit, if light { 0.9 } else { 0.1 }, -0.4);
+        for _ in 0..200 {
+            frame(&mut b, &mut s, None, whole);
+        }
+        let origin = s.pixel(s.world_of(&b));
+        let mut cell;
+        let mut shot = |b: &Pholcus, s: &mut Stage, cell: &mut usize| {
+            let mut pic = wall(light, (1920, 1080));
+            put(b, s, &mut pic, (1920, 1080));
+            let (x0, y0) = (
+                (origin.0 as usize).saturating_sub(c / 2).min(1920 - c),
+                (origin.1 as usize).saturating_sub(c / 2).min(1080 - c),
+            );
+            let row = [0, 1, 2, 3, 4][*cell / 4];
+            for y in 0..c {
+                let z = ((row * c + y) * w + (side * 4 + *cell % 4) * c) * 4;
+                all[z..z + c * 4].copy_from_slice(&pic[((y0 + y) * 1920 + x0) * 4..][..c * 4]);
+                all[z..z + 4].copy_from_slice(&[128, 128, 128, 255]);
+            }
+            *cell += 1;
+        };
+        b.scare();
+        b.stay_in_whirl(3.);
+        // the start: every 6th frame of the first 0.4 s; full speed: every 2nd; the end: every 0.27 s
+        let mut ramp = Vec::new();
+        for i in 0..600 {
+            frame(&mut b, &mut s, None, whole);
+            let ended = b.act != Act::Whirl;
+            if i % 7 == 2 && i < 30 {
+                ramp.push(1);
+                cell = 12 + ramp.len() - 1;
+                shot(&b, &mut s, &mut cell);
+            }
+            if i >= 60 && i < 84 && i % 2 == 0 {
+                cell = (i - 60) / 2;
+                shot(&b, &mut s, &mut cell);
+            }
+            if ended {
+                break;
+            }
+        }
+        for i in 0..64 {
+            frame(&mut b, &mut s, None, whole);
+            if i % 16 == 6 {
+                cell = 16 + i / 16;
+                shot(&b, &mut s, &mut cell);
+            }
+        }
+    }
+    std::fs::write(file, all).unwrap();
+}
+
 /// do the two pieces cross, seen from above
 fn cross(a: V, b: V, c: V, d: V) -> bool {
     let side = |p: V, q: V, r: V| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
@@ -435,6 +500,7 @@ pub fn check(mode: &str, file: &str) {
         "torn" => torn(&g, file),
         "trust" => trusts(&g),
         "first" => first(&g, file),
+        "sheet" => whirl_sheet(&g, file),
         _ => numbers(&g),
     }
 }
