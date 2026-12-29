@@ -244,6 +244,7 @@ pub fn sure(text: &str, ask: impl FnOnce(&str, &str) -> bool) -> bool {
     BUSY.store(0, Relaxed);
     yes
 }
+#[cfg_attr(windows, allow(dead_code))]
 pub fn badge() -> [u8; 4096] {
     let mut px = [0u8; 32 * 32 * 4];
     let seg = |x: f32, y: f32, a: (f32, f32), b: (f32, f32)| {

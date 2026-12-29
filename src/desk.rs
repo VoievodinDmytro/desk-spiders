@@ -299,6 +299,25 @@ fn light(raw: &[u8; 256], me: &[bool]) -> Option<f32> {
         None
     }
 }
+/// how wide a letter is: a small spider is made of smaller ones, or its legs and eyes are lost
+pub fn cell(unit: f32) -> i32 {
+    if let Some(c) = std::env::var("CW").ok().and_then(|x| x.parse::<i32>().ok()) {
+        return c.clamp(2, 8);
+    }
+    let big = if unit < 80. { 4 } else { 5 };
+    match crate::keep::LETTERS.load(Relaxed) {
+        1 => 2,
+        2 => 3,
+        3 => big,
+        _ => {
+            if unit < 48. {
+                3
+            } else {
+                big
+            }
+        }
+    }
+}
 pub const WHO: [&str; 6] = [
     "Tarantula",
     "Black widow: runs about",
@@ -433,6 +452,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let mut sound = crate::audio::Sound::default();
     let begin = Instant::now();
     let (mut last, mut look, mut meter) = (begin, None, Meter::default());
+    let (mut keys, mut asked_at, mut typing) = (crate::mind::Typing::default(), 0f32, None);
     while QUIT.load(Relaxed) == 0 {
         sys::pump();
         let now = begin.elapsed().as_secs_f32();
@@ -458,10 +478,10 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         let b = zoo[kind as usize].get_or_insert_with(|| beast(kind, seed()));
         let b: &mut dyn Animal = &mut **b;
         let s = stage_for(&mut stage, &g, kind, b);
-        if SIZE.load(Relaxed) != size || want != whole {
+        if SIZE.load(Relaxed) != size || want != whole || cell(size as f32) != s.cw {
             size = SIZE.load(Relaxed);
             whole = want;
-            s.size(whole.0, whole.1, if size < 80 { 4 } else { 5 }, size as f32);
+            s.size(whole.0, whole.1, cell(size as f32), size as f32);
             let (w, h) = s.sheet();
             pet.canvas(w, h);
             (whole_at, masked) = (-9., -9.);
@@ -513,6 +533,15 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             });
         }
         let asked = click.is_some();
+        if now - asked_at >= 0.25 {
+            let caret = if MODE.load(Relaxed) == ALIVE && test == 0. {
+                sys::caret(whole)
+            } else {
+                None
+            };
+            typing = keys.see(caret, now - asked_at);
+            asked_at = now;
+        }
         let click = match MODE.load(Relaxed) {
             ALIVE => {
                 let (who, own) = (kind as usize, OWN.load(Relaxed) as usize);
@@ -537,6 +566,12 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 let m = minds[who][own].as_mut().unwrap();
                 m.real = JERKS.load(Relaxed) == 1;
                 m.busy = hunts;
+                m.typing = typing;
+                m.nested = b.hangs()
+                    || web.as_ref().is_some_and(|q| {
+                        let (heart, me) = (q.heart(), s.pixel(s.world_of(b)));
+                        (heart.0 - me.0).hypot(heart.1 - me.1) < 260.
+                    });
                 m.step(
                     who,
                     MAY.load(Relaxed),

@@ -67,6 +67,8 @@ static WHOLE: AtomicI32 = AtomicI32::new(0);
 pub enum Does {
     Set(u32),
     Slide(usize),
+    /** that slider back to what a first start has */
+    Back(usize),
     Page(i32),
     /// the numbers of the orders of the menu
     Order(u32),
@@ -307,6 +309,47 @@ impl<'a> Sheet<'a> {
     }
     fn head(&mut self, x: f32, y: f32, s: &str) {
         self.text(x, y, 0, DIM, s);
+    }
+    /// a line to drag with its name and number; when the number is not that of a first start, a small arrow back stands before it
+    fn slider(&mut self, i: usize, y: f32, name: &str) {
+        let v = SLIDE[i].load(Relaxed);
+        let (a, b) = ENDS[i];
+        let q = ((v - a) as f32 / (b - a) as f32).clamp(0., 1.);
+        self.head(552., y, name);
+        let hot =
+            self.spot(668., y - 8., 236., 32., Does::Slide(i)) || DRAG.load(Relaxed) == i as i32;
+        self.fill(676., y + 8., 220., 2., LINE);
+        self.fill(676., y + 8., 220. * q, 2., PLAIN);
+        let r = if hot { 7. } else { 5. };
+        self.fill(676. + 220. * q - r, y + 9. - r, r * 2., r * 2., FIRE);
+        let t = v.to_string();
+        let w = self.long(0, &t);
+        self.text(952. - w, y, 0, PLAIN, &t);
+        if v != crate::keep::fresh(i) {
+            let hot = self.spot(907., y - 5., 20., 27., Does::Back(i));
+            let c = if hot { [255; 3] } else { DIM };
+            let (cx, cy) = (917., y + 8.);
+            /* three quarters of a ring and the head of an arrow at its open end */
+            for n in 0..=40 {
+                let t = -1.4 + n as f32 / 40. * 4.6;
+                self.fill(
+                    cx + 5. * t.cos() - 0.75,
+                    cy + 5. * t.sin() - 0.75,
+                    1.5,
+                    1.5,
+                    c,
+                );
+            }
+            for n in 0..=8 {
+                let d = n as f32 * 0.55;
+                let (px, py) = (cx + 5. * (-1.4f32).cos(), cy + 5. * (-1.4f32).sin());
+                self.fill(px - d - 0.5, py - 0.75, 1.5, 1.5, c);
+                self.fill(px - 0.75, py - d - 0.5, 1.5, 1.5, c);
+            }
+            if hot {
+                self.fill(909., y + 21., 16., 1., DIM);
+            }
+        }
     }
 }
 fn short(kind: usize) -> &'static str {
@@ -571,43 +614,44 @@ fn paint(s: &mut Sheet<'_>) {
             .iter()
             .enumerate()
             {
-                let y = 84. + i as f32 * 34.;
-                let v = SLIDE[i].load(Relaxed);
-                let (a, b) = ENDS[i];
-                let q = ((v - a) as f32 / (b - a) as f32).clamp(0., 1.);
-                s.head(x, y, n);
-                let hot = s.spot(668., y - 8., 236., 32., Does::Slide(i))
-                    || DRAG.load(Relaxed) == i as i32;
-                s.fill(676., y + 8., 220., 2., LINE);
-                s.fill(676., y + 8., 220. * q, 2., PLAIN);
-                let r = if hot { 7. } else { 5. };
-                s.fill(676. + 220. * q - r, y + 9. - r, r * 2., r * 2., FIRE);
-                let t = v.to_string();
-                let w = s.long(0, &t);
-                s.text(952. - w, y, 0, PLAIN, &t);
+                s.slider(i, [82., 145., 178.][i], n);
             }
-            s.head(x, 196., say("колір", "colour"));
+            s.head(x, 112., say("літери", "letters"));
+            let mut u = 668.;
+            for (i, n) in [
+                say("само", "by itself"),
+                say("дрібні", "fine"),
+                say("середні", "medium"),
+                say("великі", "large"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let id = 170 + i as u32;
+                u += s.word(u, 112., n, on(id), Does::Set(id)) + 18.;
+            }
+            s.head(x, 208., say("колір", "colour"));
             let mut name = String::new();
             for (i, k) in crate::beast::SKINS.iter().enumerate() {
                 let u = x + i as f32 * 44.;
                 let on = on(50 + i as u32);
-                let hot = s.spot(u - 6., 214., 42., 40., Does::Set(50 + i as u32));
+                let hot = s.spot(u - 6., 226., 42., 40., Does::Set(50 + i as u32));
                 let c = if i == 0 { [150, 140, 134] } else { k.color() };
-                s.text(u, 220., 3, c, "@#");
+                s.text(u, 232., 3, c, "@#");
                 if on {
-                    s.fill(u, 248., 28., 2., FIRE);
+                    s.fill(u, 260., 28., 2., FIRE);
                 } else if hot {
-                    s.fill(u, 248., 28., 1., DIM);
+                    s.fill(u, 260., 28., 1., DIM);
                 }
                 if hot || on && name.is_empty() {
                     name = tr(k.name).to_lowercase();
                 }
             }
-            s.text(x, 258., 0, PLAIN, &name);
-            s.head(x, 298., say("під літерами", "behind the letters"));
+            s.text(x, 270., 0, PLAIN, &name);
+            s.head(x, 308., say("під літерами", "behind the letters"));
             let y = s.words(
                 x,
-                318.,
+                328.,
                 &[
                     (say("само", "by itself").into(), 24),
                     (say("нічого", "nothing").into(), 20),
@@ -682,19 +726,7 @@ fn paint(s: &mut Sheet<'_>) {
                         (say("натуральний", "natural").into(), 152),
                     ],
                 );
-                let y = 442.;
-                let v = SLIDE[3].load(Relaxed);
-                let q = v as f32 / 100.;
-                s.head(x, y, say("гучність", "volume"));
-                let hot =
-                    s.spot(668., y - 8., 236., 32., Does::Slide(3)) || DRAG.load(Relaxed) == 3;
-                s.fill(676., y + 8., 220., 2., LINE);
-                s.fill(676., y + 8., 220. * q, 2., PLAIN);
-                let r = if hot { 7. } else { 5. };
-                s.fill(676. + 220. * q - r, y + 9. - r, r * 2., r * 2., FIRE);
-                let t = v.to_string();
-                let w = s.long(0, &t);
-                s.text(952. - w, y, 0, PLAIN, &t);
+                s.slider(3, 442., say("гучність", "volume"));
             }
         }
         _ => {
@@ -908,6 +940,10 @@ pub fn press(x: i32, y: i32, k: f32) -> Press {
         Some(Does::Set(id)) => turn(id),
         Some(Does::Page(p)) => PAGE.store(p, Relaxed),
         Some(Does::Order(o)) => return Press::Order(o),
+        Some(Does::Back(i)) => {
+            SLIDE[i].store(crate::keep::fresh(i), Relaxed);
+            keep();
+        }
         Some(Does::Slide(i)) => {
             DRAG.store(i as i32, Relaxed);
             slide(i, x, k);
@@ -952,6 +988,24 @@ pub fn left() -> bool {
         FULL.store(true, Relaxed);
     }
     anew
+}
+/// a second click right after the first: on a slider it takes it back to what a first start has, anywhere else it is one more press
+pub fn twice(x: i32, y: i32, k: f32) -> Press {
+    let does = {
+        let spots = SPOTS.lock().unwrap();
+        under(&spots, x, y).map(|i| spots[i].does)
+    };
+    match does {
+        Some(Does::Slide(i)) => {
+            MX.store(x, Relaxed);
+            MY.store(y, Relaxed);
+            FULL.store(true, Relaxed);
+            SLIDE[i].store(crate::keep::fresh(i), Relaxed);
+            keep();
+            Press::Done
+        }
+        _ => press(x, y, k),
+    }
 }
 /// what is written in the window and can change by itself, without a press in it
 fn state() -> u64 {

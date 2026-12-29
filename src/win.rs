@@ -5,7 +5,7 @@ use crate::{
     gl::Gl,
     keep::*,
     lang::{by_id, tr},
-    menu::{badge, brief, choose, doubt, sure, Item},
+    menu::{brief, choose, doubt, sure, Item},
 };
 use std::{
     ffi::{c_char, c_void, CStr},
@@ -145,7 +145,10 @@ extern "system" {
     fn MsgWaitForMultipleObjects(n: u32, h: *const H, a: i32, ms: u32, k: u32) -> u32;
     fn LoadCursorW(i: H, n: usize) -> H;
     fn DestroyIcon(i: H) -> i32;
-    fn CreateIcon(i: H, w: i32, h: i32, p: u8, b: u8, a: *const u8, x: *const u8) -> H;
+    fn LoadImageW(i: H, name: usize, kind: u32, w: i32, h: i32, flags: u32) -> H;
+    fn SendMessageW(h: H, m: u32, w: usize, l: isize) -> isize;
+    fn GetGUIThreadInfo(thread: u32, i: *mut Typed) -> i32;
+    fn ClientToScreen(h: H, p: *mut PT) -> i32;
     fn RegisterWindowMessageW(s: *const u16) -> u32;
     fn FindWindowW(c: *const u16, t: *const u16) -> H;
     fn PostMessageW(h: H, m: u32, w: W, l: L) -> i32;
@@ -331,15 +334,78 @@ pub fn folder() -> Option<std::path::PathBuf> {
 pub fn tongue() -> i32 {
     by_id(unsafe { GetUserDefaultUILanguage() })
 }
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> H;
+}
+/// the icon that build.rs puts into the exe, in the small size of the system or the big one
+unsafe fn app_icon(big: bool) -> H {
+    let (x, y) = if big { (11, 12) } else { (49, 50) };
+    LoadImageW(
+        GetModuleHandleW(null()),
+        1,
+        1,
+        GetSystemMetrics(x),
+        GetSystemMetrics(y),
+        0x8000,
+    )
+}
+/// for the title bar, the task bar and Alt+Tab
+pub(crate) unsafe fn set_icons(h: H) {
+    for big in [false, true] {
+        SendMessageW(h, 0x80, big as usize, app_icon(big) as isize);
+    }
+}
+/// GUITHREADINFO of Windows
+#[repr(C)]
+struct Typed {
+    size: u32,
+    flags: u32,
+    windows: [H; 5],
+    caret: H,
+    rc: [i32; 4],
+}
+/// where the text cursor of the window in front stands, on the screen; None where a program draws its own (most browsers). Only this place is asked: no keys, nothing of what is written
+pub fn caret(whole: (i32, i32)) -> Option<(f32, f32)> {
+    unsafe {
+        let front = GetForegroundWindow();
+        if front.is_null() || crate::settings::covers(front) {
+            return None;
+        }
+        let mut i: Typed = std::mem::zeroed();
+        i.size = std::mem::size_of::<Typed>() as u32;
+        if GetGUIThreadInfo(GetWindowThreadProcessId(front, null_mut()), &mut i) == 0
+            || i.caret.is_null()
+        {
+            return None;
+        }
+        let mut p = PT {
+            x: i.rc[0],
+            y: (i.rc[1] + i.rc[3]) / 2,
+        };
+        if ClientToScreen(i.caret, &mut p) == 0
+            || p.x < 0
+            || p.y < 0
+            || p.x >= whole.0
+            || p.y >= whole.1
+        {
+            return None;
+        }
+        Some((p.x as f32, p.y as f32))
+    }
+}
+#[test]
+fn thread_info_as_windows_has_it() {
+    assert_eq!(std::mem::size_of::<Typed>(), 72);
+}
 unsafe fn icon(h: H, what: u32) {
-    let px = badge();
     let mut n: NID = std::mem::zeroed();
     n.size = 976;
     n.h = h;
     n.id = 1;
     n.flags = 7;
     n.msg = 0x8001;
-    n.icon = CreateIcon(null_mut(), 32, 32, 1, 32, [0u8; 128].as_ptr(), px.as_ptr());
+    n.icon = app_icon(false);
     for (a, b) in n
         .tip
         .iter_mut()

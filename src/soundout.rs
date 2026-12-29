@@ -1,7 +1,7 @@
 // Sound out: a thread that owns the mixer and the device. What it is told comes from audio.rs; the device is of the system: winmm here on Windows, linux/sound.rs on Linux.
+use crate::audio::{obey, Cmd, Counts};
 #[cfg(target_os = "linux")]
 use crate::linux::sound::Device;
-use crate::audio::{obey, Cmd, Counts};
 use crate::sound::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{mpsc, Arc};

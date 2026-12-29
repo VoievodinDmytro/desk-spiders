@@ -97,13 +97,7 @@ impl Pen for Ink {
     fn long(&self, font: usize, s: &str) -> f32 {
         let mut e = Extents::default();
         unsafe {
-            (xft().XftTextExtentsUtf8)(
-                x().d,
-                self.fonts[font],
-                s.as_ptr(),
-                s.len() as i32,
-                &mut e,
-            )
+            (xft().XftTextExtentsUtf8)(x().d, self.fonts[font], s.as_ptr(), s.len() as i32, &mut e)
         }
         e.x_off as f32
     }
@@ -150,7 +144,8 @@ impl Pen for Ink {
                             let p = ((b * self.w + a) * 4) as usize;
                             for (k, v) in [c[2], c[1], c[0]].into_iter().enumerate() {
                                 let was = self.px[p + k] as u32;
-                                self.px[p + k] = ((was * (255 - much) + v as u32 * much) / 255) as u8;
+                                self.px[p + k] =
+                                    ((was * (255 - much) + v as u32 * much) / 255) as u8;
                             }
                         }
                     }
@@ -300,7 +295,9 @@ impl Menu {
         for y in 0..h {
             for x in 0..w {
                 let i = if y < EDGE { -1 } else { (y - EDGE) / self.row };
-                let lit = i >= 0 && (i == self.over || i == self.hover) && self.rows.get(i as usize).is_some_and(|r| r.1 > 0);
+                let lit = i >= 0
+                    && (i == self.over || i == self.hover)
+                    && self.rows.get(i as usize).is_some_and(|r| r.1 > 0);
                 let v = if x == 0 || y == 0 || x == w - 1 || y == h - 1 {
                     [90, 90, 90]
                 } else if lit {
@@ -513,7 +510,11 @@ fn ask(text: &str) -> bool {
         );
         // Enter means no, as on Windows
         m.asks = true;
-        m.over = m.rows.iter().position(|r| r.1 == 2).map_or(-1, |i| i as i32);
+        m.over = m
+            .rows
+            .iter()
+            .position(|r| r.1 == 2)
+            .map_or(-1, |i| i as i32);
         m.draw();
         let x = x();
         let mut e = Event::zero();
@@ -600,7 +601,19 @@ pub fn event(e: &mut Event) {
                 }
             }
             BUTTON_PRESS if e.button() == 1 => {
-                let got = panel::press(a, b, p.k);
+                // X tells of single presses only: a second one close by and soon after is a double click
+                static LAST: std::sync::Mutex<Option<(std::time::Instant, i32, i32)>> =
+                    std::sync::Mutex::new(None);
+                let mut last = LAST.lock().unwrap();
+                let second = last.is_some_and(|(t, x, y)| {
+                    t.elapsed().as_millis() < 400 && (a - x).abs() < 5 && (b - y).abs() < 5
+                });
+                *last = (!second).then(|| (std::time::Instant::now(), a, b));
+                let got = if second {
+                    panel::twice(a, b, p.k)
+                } else {
+                    panel::press(a, b, p.k)
+                };
                 p.draw(None);
                 if let Press::Order(o) = got {
                     return Some(o);

@@ -263,8 +263,13 @@ unsafe extern "system" fn proc(h: H, m: u32, w: usize, l: isize) -> isize {
             }
             0
         }
-        0x201 => {
-            match panel::press(x, y, scale()) {
+        0x201 | 0x203 => {
+            let got = if m == 0x203 {
+                panel::twice(x, y, scale())
+            } else {
+                panel::press(x, y, scale())
+            };
+            match got {
                 Press::Held => {
                     SetCapture(h);
                 }
@@ -321,7 +326,7 @@ pub unsafe fn open() {
     }
     let c = wide("spider-settings");
     RegisterClassW(&Class {
-        style: 0,
+        style: 8, /* tells of double clicks */
         f: proc,
         a: 0,
         b: 0,
@@ -355,6 +360,7 @@ pub unsafe fn open() {
         return;
     }
     dark_title(h);
+    crate::win::set_icons(h);
     WINDOW.store(h as isize, Relaxed);
     panel::opened();
     SetTimer(h, 1, 90, null_mut());

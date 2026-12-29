@@ -1,7 +1,7 @@
 use crate::panel::{self, Does, Pen, Press};
 use crate::{
     beast::Animal,
-    desk::{beast, stage_for, told, WHO},
+    desk::{beast, cell, stage_for, told, WHO},
     gl::Gl,
     keep::*,
     lang::{LANG, LANGS},
@@ -44,7 +44,7 @@ pub fn shot(
     let mut s = Stage::new(g, &*b, if over { 2 } else { 1 });
     s.skin = told("SKIN").unwrap_or(0);
     if over {
-        s.size(w, h, 4, small());
+        s.size(w, h, cell(small()), small());
     } else {
         b.rush(0.);
         s.size(w, h, 5, 0.);
@@ -3126,7 +3126,7 @@ fn still(g: &Gl, kind: i32, unit: f32) -> (Vec<u8>, usize, usize, Option<usize>)
     b.jerky(true);
     b.stay(true);
     let mut s = Stage::new(g.clone(), &*b, 2);
-    s.size(1920, 1080, if unit < 80. { 4 } else { 5 }, unit);
+    s.size(1920, 1080, cell(unit), unit);
     for i in 0..240 {
         b.stay(true);
         s.step(&mut *b, 1. / 60., None);
@@ -3246,6 +3246,23 @@ pub fn panels(file: &str, kind: i32) {
     let k = told("SCALE").unwrap_or(1.);
     let (w, h) = panel::size(k);
     let mut drawn = vec![];
+    // the sliders stand away from a first start, so that the arrows back are there
+    let kept = [&SIZE, &LIGHT, &CLEAR, &LOUD].map(|a| a.load(Relaxed));
+    let off = |i: usize| {
+        let f = fresh(i);
+        if f + 8 <= [90, 140, 100, 100][i] {
+            f + 8
+        } else {
+            f - 8
+        }
+    };
+    let slides = [&SIZE, &LIGHT, &CLEAR, &LOUD];
+    let move_off = || {
+        for (i, a) in slides.iter().enumerate() {
+            a.store(off(i), Relaxed);
+        }
+    };
+    move_off();
     for page in 0..4 {
         let mut ink = sys::Ink::new(k);
         drawn.push(panel::page(&mut ink, k, page));
@@ -3260,7 +3277,6 @@ pub fn panels(file: &str, kind: i32) {
         crate::fly::bmp(&format!("{file}{page}.bmp"), w, h, &all);
     }
     let (mut pressed, mut bad) = (0, vec![]);
-    let slides = [&SIZE, &LIGHT, &CLEAR, &LOUD];
     for (page, spots) in drawn.iter().enumerate() {
         KIND.store(kind, Relaxed);
         sized();
@@ -3280,6 +3296,14 @@ pub fn panels(file: &str, kind: i32) {
         }
         if !spots.iter().any(|a| a.does == Does::Order(7)) {
             bad.push(format!("page {page}: no reset"));
+        }
+        let arrows = spots
+            .iter()
+            .filter(|a| matches!(a.does, Does::Back(_)))
+            .count();
+        let want = [0, 3, usize::from(sys::SOUNDS), 0][page];
+        if arrows != want {
+            bad.push(format!("page {page}: {arrows} arrows"));
         }
         for a in spots {
             let at = ((a.r.l + a.r.r) / 2, (a.r.t + a.r.b) / 2);
@@ -3321,6 +3345,17 @@ pub fn panels(file: &str, kind: i32) {
                     pressed += 1;
                 }
                 Does::Page(_) => {}
+                Does::Back(i) => {
+                    move_off();
+                    panel::press(at.0, at.1, k);
+                    pressed += 1;
+                    for (n, a) in slides.iter().enumerate() {
+                        let want = if n == i { fresh(n) } else { off(n) };
+                        if a.load(Relaxed) != want {
+                            bad.push(format!("back {i}: slider {n} is {}", a.load(Relaxed)));
+                        }
+                    }
+                }
                 Does::Slide(i) => {
                     let mut got = vec![];
                     for x in [670., 676., 786., 896., 902.] {
@@ -3330,9 +3365,19 @@ pub fn panels(file: &str, kind: i32) {
                         got.push(slides[i].load(Relaxed));
                     }
                     println!("slider {i}: {got:?}");
+                    move_off();
+                    panel::turn_to(page as i32, spots);
+                    panel::twice(at.0, at.1, k);
+                    pressed += 1;
+                    if slides[i].load(Relaxed) != fresh(i) {
+                        bad.push(format!("a double click leaves slider {i}"));
+                    }
                 }
             }
         }
+    }
+    for (a, v) in slides.iter().zip(kept) {
+        a.store(v, Relaxed);
     }
     println!("{pressed} words pressed, wrong: {bad:?}");
 }

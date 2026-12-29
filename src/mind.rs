@@ -333,10 +333,196 @@ pub struct Mind {
     reached: f32,
     mode: Mode,
     how: i32,
+    /** where somebody is typing, on the screen */
+    pub typing: Option<(f32, f32)>,
+    /** sits in its cobweb or hangs: it only turns there */
+    pub nested: bool,
+    /** seconds it has been watching the typing, 0: not; what it does about it: 1 looks, 2 comes nearer, 3 backs off, 4 steps off the line */
+    peek: f32,
+    react: u8,
+    ended: f32,
+    rest: f32,
+    caret: (f32, f32),
+    walk: Option<(V, f32)>,
     goal: Option<(f32, f32)>,
     pub want: usize,
     pub came: i32,
     dice: Dice,
+}
+/// Typing is told by the text cursor alone: it has moved several times within the last two seconds. Asked a few times a second
+#[derive(Default)]
+pub struct Typing {
+    was: Option<(f32, f32)>,
+    t: f32,
+    moves: [f32; 3],
+}
+impl Typing {
+    pub fn see(&mut self, caret: Option<(f32, f32)>, dt: f32) -> Option<(f32, f32)> {
+        self.t += dt;
+        match (caret, self.was) {
+            (Some(a), Some(b)) if a != b => self.moves = [self.moves[1], self.moves[2], self.t],
+            (None, _) => self.moves = [0.; 3],
+            _ => {}
+        }
+        self.was = caret;
+        caret.filter(|_| self.moves[0] > 0. && self.t - self.moves[0] <= 2.)
+    }
+}
+impl Mind {
+    /// Somebody types: it notices, stands still, turns and watches from afar; maybe comes a little nearer, a coward backs off, a sleepy one does not care. Never on the line, and
+    /// off it if it stands there. Hunting, fright, sleep, a call and a dance come first. None: typing is none of its business now
+    fn watch_typing(
+        &mut self,
+        kind: usize,
+        me_: usize,
+        b: &mut dyn Animal,
+        s: &mut Stage,
+        whole: (i32, i32),
+        dt: f32,
+    ) -> Option<Option<(f32, f32)>> {
+        self.rest -= dt;
+        let free = matches!(self.want, 0 | 4 | 5)
+            && self.alarm < 0.4
+            && self.hold <= 0.
+            && !self.busy
+            && !b.washes();
+        if let Some(at) = self.typing {
+            self.caret = at;
+            self.ended = 0.;
+        } else {
+            self.ended += dt;
+        }
+        if !free
+            || self.peek > if self.react == 4 { 7. } else { 12. }
+            || self.peek > 0. && self.ended > 3.
+        {
+            if self.peek > 0. {
+                self.peek = 0.;
+                self.gaze.drop();
+            }
+            return None;
+        }
+        let at = self.caret;
+        let body = s.world_of(b);
+        let c = s.world(at.0, at.1)?;
+        let d = (body - c).flat().len(); /* it covers the line: by what is seen on the screen, not by the floor */
+        let on_it = {
+            let me = s.pixel(body);
+            (me.0 - at.0).abs() < 3.5 * s.unit
+                && (me.1 - at.1).abs() < 2.5 * s.unit
+                && !self.nested
+                && self.typing.is_some()
+        };
+        if self.peek == 0. {
+            if self.typing.is_none() || !on_it && self.rest > 0. {
+                return None;
+            }
+            let x = self.dice.one();
+            self.react = if on_it {
+                4 /* only steps off: that is not one of its rare looks */
+            } else if me_ == 6 {
+                0
+            } else if self.nested {
+                1
+            } else if me_ == 3 {
+                3
+            } else if me_ == 4 || me_ == 0 && kind == 4 {
+                2
+            } else if me_ == 1 {
+                1
+            } else if kind == 0 {
+                if x < 0.75 {
+                    0
+                } else {
+                    1
+                }
+            } else if x < 0.35 {
+                2
+            } else {
+                1
+            };
+            if !on_it {
+                self.rest = self.dice.from(60., 120.);
+            }
+            self.walk = None;
+            if self.react == 0 {
+                return None;
+            }
+        } else if on_it && self.react < 3 {
+            self.react = 4;
+            self.walk = None;
+            self.peek = 0.6;
+        }
+        self.peek += dt;
+        b.stay(true);
+        if self.peek < 0.6 {
+            b.drive(
+                body,
+                0.,
+                body + V(b.face().cos(), b.face().sin(), 0.) * 3.,
+                0.04,
+            );
+            b.alert(0.8);
+            return Some(None);
+        }
+        // one walk in an episode: off the line or away (3), or nearer (2) after it has watched for a while
+        let far = if self.react == 2 {
+            6.5
+        } else if me_ == 3 && self.react == 3 {
+            11.
+        } else {
+            7.
+        };
+        if self.walk.is_none()
+            && (self.react >= 3 && d < far - 0.5 || self.react == 2 && self.peek > 2. && d > 8.5)
+        {
+            if let Some(go) = Self::aside(s, at, s.pixel(body), far, whole) {
+                self.walk = Some((s.world(go.0, go.1)?, self.peek));
+                return Some(Some(go));
+            }
+        }
+        if let Some((to, since)) = self.walk {
+            if (to - body).flat().len() > 0.8 && self.peek - since < 5. {
+                return Some(None);
+            }
+        }
+        let (look, _) = self.gaze.step(b, body, c - body, 0.06, dt);
+        b.drive(body, 0., look, 0.);
+        b.alert(0.7);
+        Some(None)
+    }
+    /// a place `far` from the text cursor on the side where it already is, and well above or below the line, so that what is being written stays seen
+    fn aside(
+        s: &Stage,
+        at: (f32, f32),
+        me: (f32, f32),
+        far: f32,
+        whole: (i32, i32),
+    ) -> Option<(f32, f32)> {
+        let c = s.world(at.0, at.1)?;
+        let (x, y) = (me.0 - at.0, me.1 - at.1);
+        let l = x.hypot(y).max(1.);
+        let (x, y) = (x / l, y / l);
+        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        for (x, y) in [(x, y), (x, -y), (-x, y), (-x, -y)] {
+            let y = if y.abs() < 0.75 {
+                0.75f32.copysign(y)
+            } else {
+                y
+            };
+            let x = x.signum() * (1. - y * y).max(0.).sqrt();
+            let q = (
+                (at.0 + x * far * s.unit).clamp(w * 0.08, w * 0.92),
+                (at.1 + y * far * s.unit).clamp(h * 0.12, h * 0.85),
+            );
+            if s.world(q.0, q.1)
+                .map_or(false, |p| (p - c).flat().len() > 5.5)
+            {
+                return Some(q);
+            }
+        }
+        None
+    }
 }
 impl Mind {
     pub fn new(seed: u64) -> Mind {
@@ -375,6 +561,14 @@ impl Mind {
             reached: 0.,
             mode: Mode::default(),
             how: 4,
+            typing: None,
+            nested: false,
+            peek: 0.,
+            react: 0,
+            ended: 0.,
+            rest: 0.,
+            caret: (0., 0.),
+            walk: None,
             goal: None,
             want: 0,
             came: 0,
@@ -888,6 +1082,11 @@ impl Mind {
                 self.stare = (self.stare - dt * 0.5).max(0.);
             }
         }
+        if click.is_some() {
+            self.peek = 0.;
+        } else if let Some(go) = self.watch_typing(kind, me_, b, s, whole, dt) {
+            return go;
+        }
         let c = self.mode.step(
             self.how,
             b,
@@ -920,4 +1119,30 @@ impl Mind {
         }
         None
     }
+}
+#[test]
+fn typing_is_a_caret_that_keeps_moving() {
+    let mut k = Typing::default();
+    let at = |x: f32| Some((x, 10.));
+    assert!(
+        k.see(at(1.), 0.25).is_none()
+            && k.see(at(2.), 0.25).is_none()
+            && k.see(at(3.), 0.25).is_none(),
+        "two moves are not typing yet"
+    );
+    assert_eq!(k.see(at(4.), 0.25), at(4.));
+    for _ in 0..5 {
+        assert_eq!(k.see(at(4.), 0.25), at(4.));
+    }
+    for _ in 0..3 {
+        k.see(at(4.), 0.25);
+    }
+    assert!(k.see(at(4.), 0.25).is_none(), "a caret that stands");
+    for x in 5..9 {
+        k.see(at(x as f32), 0.25);
+    }
+    assert!(
+        k.see(None, 0.25).is_none() && k.see(at(9.), 0.25).is_none(),
+        "a program with no caret wipes it"
+    );
 }

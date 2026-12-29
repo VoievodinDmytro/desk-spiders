@@ -26,6 +26,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 - **A cobweb** (Windows). The black widows spin it in a corner of the screen. The silk is tough: the mouse has to sweep across it a few times to break it. You can choose how well it is seen, tear it, or do without it.
 - **The widow on a thread** has dances of her own: a yo-yo, a swing and, on Windows, a harp on her cobweb.
 - **A settings window** (Windows), with the spider itself shown alive in it. From it you can also reset the settings to those of a first start, or have the spider forget you.
+- **It notices typing** (Windows): while you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
 - **Small sizes** (Windows): any size from 14 to 90 on a slider, and every kind keeps its own.
 - **Running and turning** are redone.
 - **Legs in quick strokes.** The real one does not move a leg slowly: it stands, moves it in one quick stroke and stands again.
@@ -117,6 +118,7 @@ The film is made by the program itself, without recording the screen: `tools/fil
 - **Павутина** (Windows): чорні вдови плетуть її в кутку екрана. Можна вибрати, наскільки її видно, порвати або обійтися без неї.
 - **Вдова на нитці** має власні танці: йо-йо, гойдалку та, на Windows, арфу на павутині.
 - **Вікно налаштувань** (Windows), у ньому видно самого павука, живого.
+- **Помічає, що ви друкуєте** (Windows): поки ви пишете, він може спинитися, повернутися й дивитися здалеку, а з рядка відходить. Клавіатуру не читає: лише питає, де стоїть текстовий курсор, а в програмах, що малюють курсор самі (більшість браузерів), нічого не помічає.
 - **Малі розміри** (Windows): повзунком від 14 до 90, у кожного виду свій.
 - **Біг і повороти** перероблені.
 - **Лапи рухаються ривками:** справжній не веде лапу повільно, а стоїть, переставляє її одним швидким рухом і знову стоїть.

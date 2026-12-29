@@ -128,6 +128,8 @@ impl Stage {
                 include_bytes!("../data/shape.bin").as_ptr(),
             );
             let fonts = vec![
+                include_bytes!("../data/font2.bin").to_vec(),
+                include_bytes!("../data/font3.bin").to_vec(),
                 include_bytes!("../data/font4.bin").to_vec(),
                 include_bytes!("../data/font5.bin").to_vec(),
                 include_bytes!("../data/font6.bin").to_vec(),
@@ -226,7 +228,7 @@ impl Stage {
                 0x8229,
                 0x1903,
                 0x1401,
-                self.fonts[(cw - 4) as usize].as_ptr(),
+                self.fonts[(cw - 2) as usize].as_ptr(),
             );
             let (sw, sh) = (self.cols * 3, self.rows * 6);
             let (w, h) = self.sheet();
@@ -316,7 +318,8 @@ impl Stage {
         let t = self.t;
         let s = self.sub();
         if self.unit > 0. {
-            self.o = V(0., -17., 30.);
+            /* 18 degrees off straight down: the legs stand apart, the body keeps its depth */
+            self.o = V(0., -10.655, 32.792);
             self.f = (self.o * -1.).unit();
             self.k = self.unit / self.cw as f32 * 3. * 34.5;
         } else {
@@ -664,17 +667,26 @@ impl Stage {
             (g.Uniform2f)(g.at(p, "off"), offset.0 as f32, offset.1 as f32);
             if desk {
                 (g.Uniform1f)(g.at(p, "torn"), self.torn.min(1.4));
-                (g.Uniform1f)(g.at(p, "tick"), (self.t * 14.).floor() % 611.);
-                (g.Uniform1f)(g.at(p, "bright"), self.bright);
+                (g.Uniform1f)(g.at(p, "tick"), (self.t * 14.).floor() % 611.); /* letters are whole pixels, 3, 4 or 5 wide, and each width shines a little differently: made even here, or the slider of the size would step in brightness too */
+                let even = {
+                    let d = self.day.clamp(0., 1.);
+                    match self.cw {
+                        2 => 1.18 - 0.03 * d,
+                        3 => 1.09 - 0.12 * d,
+                        5 => 1.03 - 0.03 * d,
+                        _ => 1.,
+                    }
+                };
+                (g.Uniform1f)(g.at(p, "bright"), self.bright * even);
                 (g.Uniform1f)(g.at(p, "clear"), self.clear);
                 (g.Uniform1i)(g.at(p, "back"), back);
                 (g.Uniform2f)(g.at(p, "open"), edge * m, lift * m);
                 /* any kind under 42: see night in veil.glsl */
                 let small = if self.unit > 0. {
-                    smooth(((42. - self.unit) / 10.).clamp(0., 1.))
+                    0.3 * smooth(((40. - self.unit) / 22.).clamp(0., 1.))
                 } else {
                     0.
-                };
+                }; /* with letters of its own size it needs only a little of it, and that comes slowly: the slider must not blink */
                 (g.Uniform3f)(g.at(p, "night"), small, 0.29, 0.62);
                 /* silk gets no ground: a thread would turn into a strip */
                 let silk = if self.hangs {

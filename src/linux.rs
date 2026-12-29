@@ -9,7 +9,6 @@ use crate::{
     lang::by_tag,
 };
 use ffi::*;
-pub use ui::Ink;
 use std::{
     cell::Cell,
     ffi::{CStr, CString},
@@ -22,6 +21,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+pub use ui::Ink;
 
 pub use crate::soundout::Player;
 pub const GUESTS: bool = true;
@@ -276,7 +276,9 @@ pub fn pressed() -> (bool, bool) {
 }
 fn called() {
     thread_local!(static ASKED: Cell<Option<Instant>> = const { Cell::new(None) });
-    let due = ASKED.get().is_none_or(|t| t.elapsed() > Duration::from_millis(700));
+    let due = ASKED
+        .get()
+        .is_none_or(|t| t.elapsed() > Duration::from_millis(700));
     if due {
         ASKED.set(Some(Instant::now()));
         if call_file().is_some_and(|f| std::fs::remove_file(f).is_ok()) {
@@ -295,12 +297,8 @@ pub fn pump() {
             if xi != 0 && e.int(32) == xi && unsafe { (x.l.XGetEventData)(x.d, &mut e) } != 0 {
                 let data = e.long(48) as *const u8;
                 // XIRawEvent: evtype at 36, the button at 56
-                let (kind, button) = unsafe {
-                    (
-                        *(data.add(36) as *const i32),
-                        *(data.add(56) as *const i32),
-                    )
-                };
+                let (kind, button) =
+                    unsafe { (*(data.add(36) as *const i32), *(data.add(56) as *const i32)) };
                 if kind == 15 && button == 1 {
                     PRESS.store(true, Relaxed);
                 }
@@ -331,7 +329,10 @@ pub fn card() -> Gl {
         let want = [0x8010, 4, 0x8011, 1, 8, 8, 9, 8, 10, 8, 11, 8, 0];
         let mut n = 0;
         let all = (g.glXChooseFBConfig)(x.d, x.screen, want.as_ptr(), &mut n);
-        assert!(!all.is_null() && n > 0, "OpenGL 3.3 is not here: no framebuffer");
+        assert!(
+            !all.is_null() && n > 0,
+            "OpenGL 3.3 is not here: no framebuffer"
+        );
         let config = *all;
         (x.l.XFree)(all as P);
         let p = (g.glXGetProcAddressARB)(c"glXCreateContextAttribsARB".as_ptr());
@@ -517,7 +518,11 @@ impl Over {
             let seeing = SEEING.load(Relaxed);
             if !seeing {
                 // no compositor: only what is solid enough belongs to the window at all
-                shape(self.w, BOUNDING, &shape_of(&self.out, size, 1, least, false));
+                shape(
+                    self.w,
+                    BOUNDING,
+                    &shape_of(&self.out, size, 1, least, false),
+                );
                 self.cut.set(true);
             } else if self.cut.replace(false) {
                 // one has come: the whole window again, however big it grows
@@ -781,7 +786,9 @@ pub fn busy() -> bool {
     }
     if is(c"_NET_WM_WINDOW_TYPE", c"_NET_WM_WINDOW_TYPE_DESKTOP")
         || is(c"_NET_WM_STATE", c"_NET_WM_STATE_MAXIMIZED_VERT")
-        || property(front, c"_NET_FRAME_EXTENTS").iter().any(|v| *v > 0)
+        || property(front, c"_NET_FRAME_EXTENTS")
+            .iter()
+            .any(|v| *v > 0)
     {
         return false;
     }
@@ -789,8 +796,9 @@ pub fn busy() -> bool {
     let (mut at_x, mut at_y, mut child) = (0, 0, 0);
     unsafe {
         if (x.l.XGetWindowAttributes)(x.d, front, &mut a) == 0
-            || (x.l.XTranslateCoordinates)(x.d, front, x.root, 0, 0, &mut at_x, &mut at_y, &mut child)
-                == 0
+            || (x.l.XTranslateCoordinates)(
+                x.d, front, x.root, 0, 0, &mut at_x, &mut at_y, &mut child,
+            ) == 0
         {
             return false;
         }
@@ -805,6 +813,10 @@ pub fn floor(whole: (i32, i32)) -> i32 {
         [_, y, _, h, ..] => ((y + h) as i32 - origin().1).min(whole.1),
         _ => whole.1,
     }
+}
+/// no watching of typing here: the place of the text cursor is not asked for
+pub fn caret(_whole: (i32, i32)) -> Option<(f32, f32)> {
+    None
 }
 pub fn over_settings() -> bool {
     ui::busy()
@@ -850,7 +862,8 @@ impl Eye {
             let top = (at.1 + (2 * j + 1) * at.3 / 32).clamp(0, all.1 - DEEP);
             unsafe {
                 // all planes, ZPixmap
-                let image = (x.l.XGetImage)(self.d, from, left, top, wide as u32, DEEP as u32, !0, 2);
+                let image =
+                    (x.l.XGetImage)(self.d, from, left, top, wide as u32, DEEP as u32, !0, 2);
                 if image.is_null() {
                     return None;
                 }
@@ -925,8 +938,9 @@ fn wallpaper(d: Dpy, root: Id) -> Option<(Id, (i32, i32))> {
         (x.l.XFree)(p);
         let (mut r, mut a, mut b, mut w, mut h, mut edge, mut depth) = (0, 0, 0, 0, 0, 0, 0);
         if map == 0
-            || (x.l.XGetGeometry)(d, map, &mut r, &mut a, &mut b, &mut w, &mut h, &mut edge, &mut depth)
-                == 0
+            || (x.l.XGetGeometry)(
+                d, map, &mut r, &mut a, &mut b, &mut w, &mut h, &mut edge, &mut depth,
+            ) == 0
             || w < 16
             || h < 16
         {
@@ -1028,9 +1042,7 @@ pub fn window(test: f32) {
                     s.0 * 4,
                 );
                 if !image.is_null() {
-                    (x.l.XPutImage)(
-                        x.d, w, gc, image, 0, 0, at.0, at.1, s.0 as u32, s.1 as u32,
-                    );
+                    (x.l.XPutImage)(x.d, w, gc, image, 0, 0, at.0, at.1, s.0 as u32, s.1 as u32);
                     (x.l.XFree)(image as P);
                 }
                 (x.l.XFlush)(x.d);

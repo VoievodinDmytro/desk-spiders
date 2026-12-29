@@ -721,6 +721,10 @@ unsafe fn hanger(r: Rect, style: usize, view: Id) -> Id {
 /// only for the checks on Windows so far
 pub fn under() {}
 /// no settings window yet
+/// no watching of typing here: the place of the text cursor is not asked for
+pub fn caret(_whole: (i32, i32)) -> Option<(f32, f32)> {
+    None
+}
 pub fn over_settings() -> bool {
     false
 }

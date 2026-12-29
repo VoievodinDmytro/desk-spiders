@@ -18,7 +18,9 @@ pub const ITSELF: i32 = 4;
 /// what it is at heart: 1 a real spider, 0 a cartoon
 pub static JERKS: AtomicI32 = AtomicI32::new(1);
 /// every kind has its own size: SIZE is that of the kind OF, the others wait in BY
-const SIZE_OF: [i32; 6] = [62, 42, 42, 50, 30, 56];
+const SIZE_OF: [i32; 6] = [48, 52, 50, 38, 70, 32];
+/// what a file written before these were saved had them at
+const SIZE_BEFORE: [i32; 6] = [62, 42, 42, 50, 30, 56];
 static BY: [AtomicI32; 6] = [
     AtomicI32::new(SIZE_OF[0]),
     AtomicI32::new(SIZE_OF[1]),
@@ -38,7 +40,9 @@ pub fn sized() {
     }
 }
 /// what is saved, in its order in the file, and what may come back from there
-static KEPT: [(&AtomicI32, fn(i32) -> i32); 17] = [
+/// the letters: 0 as the size asks, 1 fine, 2 medium, 3 large; one for all the spiders
+pub static LETTERS: AtomicI32 = AtomicI32::new(0);
+static KEPT: [(&AtomicI32, fn(i32) -> i32); 18] = [
     (&KIND, |v| v.clamp(0, 5)),
     (&MODE, |v| if v <= 0 { ALIVE } else { v.min(HARP) }),
     (&SIZE, |v| v.clamp(14, 90)),
@@ -56,6 +60,7 @@ static KEPT: [(&AtomicI32, fn(i32) -> i32); 17] = [
     (&FLIES, |v| v.clamp(0, 1)),
     (&SOUND, |v| v.clamp(0, 2)),
     (&LOUD, |v| v.clamp(0, 100)),
+    (&LETTERS, |v| v.clamp(0, 3)),
 ];
 /// the sound: 0 off, 1 digital, 2 natural; and how loud
 /// the last of the dances of the one on a thread: the modes 21-23
@@ -69,7 +74,7 @@ pub static GIFT: AtomicI32 = AtomicI32::new(0);
 /// the cobweb is to be torn
 pub static TEAR: AtomicI32 = AtomicI32::new(0);
 /// the effects in the bits 0-2; 8: no cobweb; from 16 on: how well the cobweb is seen
-pub static NOISE: AtomicI32 = AtomicI32::new(1);
+pub static NOISE: AtomicI32 = AtomicI32::new(3);
 pub static OWN: AtomicI32 = AtomicI32::new(0);
 pub static FORGET: AtomicI32 = AtomicI32::new(0);
 const SIZES: [i32; 3] = [42, 62, 90];
@@ -134,6 +139,7 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         140..=142 => (&NOISE, Web(i)),
         143 => (&NOISE, NoWeb),
         150..=152 => (&SOUND, Is(i)),
+        170..=173 => (&LETTERS, Is(i)),
         _ => (&LANG, Is(of_id(id)?)),
     })
 }
@@ -176,8 +182,18 @@ pub fn state() -> String {
     )
 }
 /// what a first start has: the statics as they were born, taken before a file or a press can change them
-fn factory() -> &'static ([i32; 17], [i32; 6]) {
-    static FRESH: std::sync::OnceLock<([i32; 17], [i32; 6])> = std::sync::OnceLock::new();
+/// what a first start has on the slider `i` of the window; the size is that of the chosen spider
+pub fn fresh(i: usize) -> i32 {
+    let (all, by) = factory();
+    match i {
+        0 => by[KIND.load(Relaxed) as usize],
+        1 => all[6],
+        2 => all[7],
+        _ => all[16],
+    }
+}
+fn factory() -> &'static ([i32; 18], [i32; 6]) {
+    static FRESH: std::sync::OnceLock<([i32; 18], [i32; 6])> = std::sync::OnceLock::new();
     FRESH.get_or_init(|| {
         (
             std::array::from_fn(|i| KEPT[i].0.load(Relaxed)),
@@ -260,7 +276,12 @@ pub fn recall() {
 }
 /// a file without the second line: the size in it is that of the kind in it, the others stay as they are
 fn restore(s: &str) {
-    factory();
+    factory(); /* somebody's file: what it does not name is what the program that wrote it had, not what a new start has now */
+    NOISE.store(1, Relaxed);
+    LETTERS.store(0, Relaxed);
+    for (by, v) in BY.iter().zip(SIZE_BEFORE) {
+        by.store(v, Relaxed);
+    }
     for (a, v) in saved(s) {
         a.store(v, Relaxed);
     }
@@ -393,8 +414,8 @@ mod tests {
     #[test]
     fn the_settings_of_now_are_read_as_they_were() {
         for values in [
-            [2, 20, 14, 4, 0, 3, 140, 25, 7, 0, 5, 43, 0, 3, 0, 2, 0],
-            [4, 18, 90, 0, 1, 8, 25, 100, 15, 4, 6, 8, 1, 0, 1, 1, 100],
+            [2, 20, 14, 4, 0, 3, 140, 25, 7, 0, 5, 43, 0, 3, 0, 2, 0, 0],
+            [4, 18, 90, 0, 1, 8, 25, 100, 15, 4, 6, 8, 1, 0, 1, 1, 100, 3],
         ] {
             let read = saved(&line(values.into_iter()));
             assert_eq!(read.iter().map(|x| x.1).collect::<Vec<_>>(), values);
@@ -410,8 +431,8 @@ mod tests {
             let (a, how) = setting(id).unwrap();
             let slot = KEPT.iter().position(|k| std::ptr::eq(k.0, a)).unwrap();
             for was in [
-                [0, 20, 42, 4, 1, 0, 100, 100, 15, 0, 0, 1, 1, 0, 1, 0, 60],
-                [4, 4, 90, 0, 0, 8, 25, 25, 0, 4, 6, 47, 0, 3, 0, 2, 0],
+                [0, 20, 42, 4, 1, 0, 100, 100, 15, 0, 0, 1, 1, 0, 1, 0, 60, 0],
+                [4, 4, 90, 0, 0, 8, 25, 25, 0, 4, 6, 47, 0, 3, 0, 2, 0, 3],
             ] {
                 let mut now = was;
                 now[slot] = how.next(was[slot]);
@@ -449,7 +470,7 @@ mod tests {
         let _alone = SETTINGS.lock().unwrap();
         let by_size = || written().split_once("\nsizes ").unwrap().1.to_string();
         let (fresh, by) = factory();
-        restore("3 12 33 1 0 5 65 50 2 3 4 17 0 2 0 2 15\nsizes 70 71 72 33 74 75");
+        restore("3 12 33 1 0 5 65 50 2 3 4 17 0 2 0 2 15 2\nsizes 70 71 72 33 74 75");
         crate::mind::TRUST.store(54, Relaxed);
         crate::mind::AGE.store(200, Relaxed);
         for (i, v) in values().into_iter().enumerate() {
@@ -485,6 +506,76 @@ mod tests {
         SIZE.store(by[0], Relaxed);
         LANG.store(fresh[13], Relaxed);
         BY.iter().zip(by).for_each(|(b, v)| b.store(*v, Relaxed));
+    }
+    #[test]
+    fn one_slider_back() {
+        let _alone = SETTINGS.lock().unwrap();
+        factory();
+        let sliders = [&SIZE, &LIGHT, &CLEAR, &LOUD];
+        let all = || {
+            (
+                values(),
+                BY.iter().map(|k| k.load(Relaxed)).collect::<Vec<_>>(),
+            )
+        };
+        restore("4 20 33 1 0 5 65 50 2 3 4 17 0 2 0 2 15 2\nsizes 70 71 72 73 33 75");
+        for (i, a) in sliders.iter().enumerate() {
+            let before = all();
+            a.store(fresh(i), Relaxed);
+            let after = all();
+            let at = [2, 6, 7, 16][i];
+            assert_eq!(after.0[at], [70, 100, 100, 60][i], "slider {i}");
+            assert_eq!(after.1, before.1);
+            for k in 0..18 {
+                if k != at {
+                    assert_eq!(after.0[k], before.0[k], "slider {i} moved setting {k}");
+                }
+            }
+        }
+        reset(|| true);
+    }
+    #[test]
+    fn letters_are_kept_last() {
+        let _alone = SETTINGS.lock().unwrap();
+        factory();
+        let cells = |u: [f32; 3]| u.map(crate::desk::cell);
+        restore("1 20 42 4 1 2 100 75 15 0 3 1 1 2 0 2 15 3");
+        assert_eq!(LETTERS.load(Relaxed), 3);
+        assert_eq!(cells([30., 62., 90.]), [4, 4, 5]);
+        restore("1 20 42 4 1 2 100 75 15 0 3 1 1 2 0 2 15");
+        assert_eq!(LETTERS.load(Relaxed), 0);
+        assert_eq!(cells([47., 48., 80.]), [3, 4, 5]);
+        LETTERS.store(1, Relaxed);
+        assert_eq!(cells([90.; 3]), [2; 3]);
+        LETTERS.store(2, Relaxed);
+        assert_eq!(cells([90.; 3]), [3; 3]);
+        assert!(reset(|| true));
+        assert_eq!(LETTERS.load(Relaxed), 0);
+    }
+    #[test]
+    fn first_start_and_saved() {
+        let _alone = SETTINGS.lock().unwrap();
+        let at = |a: &AtomicI32| a.load(Relaxed);
+        let by = || std::array::from_fn::<i32, 6, _>(|i| BY[i].load(Relaxed));
+        let (fresh, sizes) = factory();
+        assert_eq!(
+            [fresh[2], fresh[11], fresh[12], fresh[15]],
+            [48, 3, 1, 0],
+            "size, assembling and fright without trail, like a real one, silent"
+        );
+        assert_eq!(*sizes, SIZE_OF);
+        let now = || [at(&SIZE), at(&NOISE), at(&SOUND), at(&JERKS)];
+        restore("0 20 62 4 1 2 100 75 15 0 0 1");
+        assert_eq!(now(), [62, 1, 0, 1]);
+        assert_eq!(by(), SIZE_BEFORE);
+        restore("0 20 90 4 1 2 100 75 15 0 0 5 0 2 0 2 15\nsizes 90 20 21 22 23 24");
+        assert_eq!(now(), [90, 5, 2, 0]);
+        assert_eq!(by(), [90, 20, 21, 22, 23, 24]);
+        assert!(reset(|| true));
+        assert_eq!(now(), [48, 3, 0, 1]);
+        // back to a first start for the other tests
+        LANG.store(fresh[13], Relaxed);
+        BY.iter().zip(sizes).for_each(|(b, v)| b.store(*v, Relaxed));
     }
     #[test]
     fn every_kind_has_its_own_size() {
