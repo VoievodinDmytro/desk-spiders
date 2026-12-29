@@ -271,13 +271,29 @@ fn written() -> String {
         .map(|(i, v)| if i == now { &SIZE } else { v }.load(Relaxed));
     format!("{}\nsizes {}", line(values().into_iter()), line(sizes))
 }
+/// a power cut in the middle of writing must not empty the file: the new one is written beside it, reaches the disk and only then takes its place
+pub fn write(f: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut new = f.as_os_str().to_owned();
+    new.push(".new");
+    let done = std::fs::File::create(&new)
+        .and_then(|mut n| {
+            n.write_all(text.as_bytes())?;
+            n.sync_all()
+        })
+        .and_then(|_| std::fs::rename(&new, f));
+    if done.is_err() {
+        // somebody holds it, or the folder takes no new files
+        let _ = std::fs::write(f, text);
+    }
+}
 // what was chosen last time; a check writes nothing
 pub fn keep() {
     if TRIAL.load(Relaxed) || cfg!(test) {
         return;
     }
     if let Some(f) = file(SETTINGS) {
-        let _ = std::fs::write(f, written());
+        write(&f, &written());
     }
 }
 fn saved(s: &str) -> Vec<(&'static AtomicI32, i32)> {
@@ -341,6 +357,18 @@ pub(crate) mod tests {
         ] {
             assert_eq!(memory_name(kind, own), name);
         }
+    }
+    #[test]
+    fn a_file_is_replaced_whole() {
+        let name = format!("spiders-test-{}.txt", std::process::id());
+        let f = std::env::temp_dir().join(name);
+        write(&f, "1 2 3");
+        write(&f, "4");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "4");
+        let mut new = f.clone().into_os_string();
+        new.push(".new");
+        assert!(!std::path::Path::new(&new).exists());
+        let _ = std::fs::remove_file(&f);
     }
     #[test]
     fn what_a_row_does_to_its_setting() {

@@ -492,7 +492,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let keeps = |minds: &Minds| {
         for (kind, own, text) in to_keep(minds, test > 0.) {
             if let Some(f) = memory(kind, own) {
-                let _ = std::fs::write(f, text);
+                crate::keep::write(&f, &text);
             }
         }
     };
