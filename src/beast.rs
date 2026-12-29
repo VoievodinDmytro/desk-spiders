@@ -99,6 +99,7 @@ pub trait Animal {
     /// the strings of the web that the claws have got hold of: the point and the way it is pulled
     fn strung(&mut self, _silk: [[(V, V); 2]; 2]) {}
     /// a place well inside the web, among its threads
+    fn nature_of(&mut self, _own: i32, _near: Option<(f32, f32)>) {}
     fn harp_seat(&mut self, _at: V) {}
     /// small and thin: solid under its letters, or it looks like smoke
     fn solid(&self) -> bool {

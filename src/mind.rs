@@ -882,6 +882,13 @@ impl Mind {
         dt: f32,
     ) -> Option<(f32, f32)> {
         s.camera();
+        if b.hangs() {
+            let at = s.pixel(s.world_of(b));
+            b.nature_of(
+                own,
+                Some(((mouse.0 - at.0) / s.unit, (at.1 - mouse.1) / s.unit)),
+            );
+        }
         if b.thin() {
             self.by_itself(own.clamp(0, 6) as usize, b, s, mouse, whole, click, dt);
             return None;

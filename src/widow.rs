@@ -53,7 +53,48 @@ enum Do {
 }
 /// where the claws like to be when she walks: ahead, aside
 const HOME: [(f32, f32); 4] = [(1.62, 0.78), (0.92, 1.22), (-0.02, 1.08), (-1.40, 0.82)];
+/// what an evil or a timid one does on her thread that the others do not
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Own {
+    No,
+    /** evil: jerks the thread and swings hard */
+    Shake,
+    /** evil: darts down at it and springs back */
+    Lunge,
+    /** timid: up the thread into a knot, then lets the legs out one by one */
+    Knot,
+    /** timid: comes down a little at a time */
+    Steps,
+    /** timid: mends her thread */
+    Mend,
+}
+impl Own {
+    fn long(self) -> f32 {
+        match self {
+            Own::No => 0.,
+            Own::Shake => 2.4,
+            Own::Lunge => 1.5,
+            Own::Knot => 9.6,
+            Own::Steps => 9.0,
+            Own::Mend => 7.0,
+        }
+    }
+}
 pub struct Widow {
+    own: i32,
+    near: Option<(f32, f32)>,
+    act: Own,
+    at: f32,
+    pause: f32,
+    turns: u32,
+    luck: Dice,
+    ex: f32,
+    esw: f32,
+    at_side: f32,
+    /** how much of the mended place shows */
+    patch: f32,
+    /** where on the thread it is */
+    knot: (V, V),
     /** the dances: figures asked, the one asked by its number (-1 none), the one danced, its seconds, the turn about the thread, no dancing for a while, the swing and the drop it adds, how the legs trail */
     silk: [[(V, V); 2]; 2],
     tied: bool,
@@ -162,6 +203,18 @@ impl Widow {
     pub fn new(seed: u64) -> Widow {
         let z = V(0., 0., 0.);
         Widow {
+            own: 0,
+            near: None,
+            act: Own::No,
+            at: 0.,
+            pause: 6.,
+            turns: 0,
+            luck: Dice(seed.wrapping_mul(7919) | 1),
+            ex: 0.,
+            esw: 0.,
+            at_side: 1.,
+            patch: 0.,
+            knot: (V(0., 0., 0.), V(0., 0., 0.)),
             silk: [[(V(0., 0., 0.), V(0., 0., 0.)); 2]; 2],
             tied: false,
             aimed: false,
@@ -244,6 +297,194 @@ impl Widow {
     fn go(&mut self, d: Do) {
         self.does = d;
         self.clock = 0.;
+    }
+    /// begins, goes on with or drops what is her nature's own; gives what it adds: length of thread, swing, legs folded and moved, head up, shake of the silk
+    fn nature(&mut self, dt: f32, busy: bool) -> ([f32; 8], [V; 8], f32, f32) {
+        let (mut tuck, mut adj, mut flip, mut wave) = ([0f32; 8], [V(0., 0., 0.); 8], 0f32, 0f32);
+        let web = self.does == Do::Web && !self.onto && self.v < 0.05 && self.web >= 1. /* most of her hour is in her web */;
+        let free = !busy
+            && (web || self.does == Do::Hang && self.side < 0.05)
+            && !self.dances
+            && self.dance < 0.02
+            && self.limp <= 0.
+            && self.grab == 0.
+            && !self.asleep
+            && self.scrub < 0.;
+        if !free {
+            self.act = Own::No;
+            self.pause = self.pause.max(2.);
+        } else if matches!(self.own, 1 | 3) {
+            self.pause -= dt;
+            let near = self.near.map_or(false, |(x, y)| x.hypot(y) < 6.);
+            if self.act == Own::No
+                && self.clock > 1.
+                && self.quirk.still()
+                && (self.pause <= 0. || near && self.pause <= if self.own == 1 { 7. } else { 4. })
+            {
+                self.turns += 1;
+                self.at = 0.;
+                let x = self.luck.one();
+                self.act = if self.own == 1 {
+                    if near {
+                        if self.turns % 2 == 0 {
+                            Own::Shake
+                        } else {
+                            Own::Lunge
+                        }
+                    } else if x < 0.30 {
+                        Own::Shake
+                    } else if x < 0.55 {
+                        Own::Lunge
+                    } else {
+                        self.quirk.ask();
+                        Own::No
+                    }
+                } else if near {
+                    Own::Knot
+                } else if x < 0.45 {
+                    if web {
+                        Own::Mend /* in the web she has no thread to come down on */
+                    } else {
+                        Own::Steps
+                    }
+                } else if x < 0.90 {
+                    Own::Mend
+                } else {
+                    Own::Knot
+                };
+                self.at_side =
+                    self.near
+                        .map_or(if self.luck.one() < 0.5 { 1. } else { -1. }, |(x, _)| {
+                            if x < 0. {
+                                -1.
+                            } else {
+                                1.
+                            }
+                        });
+                self.pause = self.act.long()
+                    + if self.own == 1 {
+                        self.luck.from(8., 16.)
+                    } else {
+                        self.luck.from(9., 18.)
+                    };
+            }
+        }
+        let (mut ex, mut esw) = (0f32, 0f32);
+        if self.act != Own::No {
+            self.at += dt;
+            let t = self.at;
+            self.clock = self.clock.min(if web { 99. } else { 5. });
+            // in the web she turns on the mouse before she does anything to it
+            if web && self.own == 1 {
+                if let Some((x, y)) = self.near.filter(|n| n.0.hypot(n.1) < 9.) {
+                    let turn = around(y.atan2(x) - self.head);
+                    self.head += turn.clamp(-5. * dt, 5. * dt);
+                }
+            }
+            let up = |most: f32| most.min((self.len - 1.5).max(0.));
+            let ramp = |from: f32, long: f32| smooth(((t - from) / long).clamp(0., 1.));
+            match self.act {
+                Own::Shake => {
+                    let env = ramp(0., 0.15)
+                        * (1. - ramp(2.0, 0.4))
+                        * (1. - 0.9 * ramp(0.95, 0.1) * (1. - ramp(1.3, 0.1)));
+                    esw = 0.20 * env * (t * 15.).sin();
+                    ex = 0.30 * env * (t * 15.).cos().abs();
+                    wave = env * (t * 37.).sin();
+                    let high = ramp(0., 0.2) * (1. - ramp(2.0, 0.4));
+                    for i in 0..4 {
+                        let k = if i < 2 { 1. } else { 0.5 };
+                        adj[i] = V(0.20, 0.85 * sd(i), 0.55) * (high * k) /* spread wide: she shows what she has */ + V(0.30 * env * (t * 30. + i as f32 * 2.).sin(), 0., 0.) * k;
+                    }
+                }
+                Own::Lunge => {
+                    let gather = ramp(0., 0.3) * (1. - ramp(0.34, 0.08));
+                    let out = ramp(0.34, 0.11) * (1. - ramp(0.80, 0.65));
+                    ex = -up(0.6) * gather + 2.0 * out;
+                    esw = self.at_side * 0.30 * out;
+                    for i in 0..8 {
+                        if i < 4 {
+                            tuck[i] = 0.45 * gather;
+                            adj[i] = V(0.65, if i < 2 { 0.55 } else { 0.65 } * sd(i), 0.25) * out;
+                        } else if i != 6 {
+                            adj[i] = V(-0.35, 0.10 * sd(i), 0.) * out;
+                        }
+                    }
+                }
+                Own::Knot => {
+                    let high = up(1.9);
+                    let back = (ramp(6.6, 0.4) + ramp(7.6, 0.4) + ramp(8.6, 0.4)) / 3.;
+                    ex = -high * ramp(0., 0.45) * (1. - back);
+                    esw = 0.006 * (t * 47.).sin() * ramp(0.3, 0.2) * (1. - ramp(2.4, 0.4));
+                    for (k, i) in [0usize, 1, 2, 3, 4, 5, 7].into_iter().enumerate() {
+                        let from = 2.8 + 0.50 * k as f32;
+                        tuck[i] = ramp(0., 0.25) * (1. - ramp(from, 0.40));
+                        adj[i] = V(0.60, 0.40 * sd(i), 0.20) * /* feels about before it stays out */ (((t - from) / 0.55).clamp(0., 1.) * PI).sin();
+                    }
+                    tuck[6] = 0.5 * ramp(0., 0.25) * (1. - ramp(6.0, 0.4));
+                }
+                Own::Steps => {
+                    let high = up(2.2);
+                    flip = if t < 1.6 { 1. } else { 0. };
+                    if t < 1.6 {
+                        self.pull += dt * 7.;
+                    }
+                    let down: f32 = (0..4)
+                        .map(|k| ramp(2.8 + 1.5 * k as f32, 0.35))
+                        .sum::<f32>()
+                        / 4.;
+                    ex = -high * ramp(0.3, 1.3) * (1. - down);
+                    for k in 0..4 {
+                        let u = (t - (2.0 + 1.5 * k as f32)) / 0.8;
+                        if u > 0. && u < 1. {
+                            let i = k % 2;
+                            adj[i] = V(0.95, 0.10 * sd(i), 0.20) * (u * PI).sin();
+                        }
+                    }
+                }
+                Own::Mend => {
+                    let high = up(1.1);
+                    flip = if t < 5.4 { 1. } else { 0. };
+                    if t > 0.5 && t < 2.0 {
+                        self.pull += dt * 3.5;
+                    }
+                    ex = -high * ramp(0.5, 1.5) * (1. - ramp(5.6, 1.2));
+                    let work = ramp(2.0, 0.3) * (1. - ramp(5.0, 0.4));
+                    wave = 0.12 * work * (t * 9.).sin();
+                    self.patch = ramp(2.0, 2.8);
+                    for i in 0..2 {
+                        let a = t * 9. + i as f32 * PI;
+                        adj[i] = V(0.28 * a.sin(), 0.20 * a.cos() * sd(i), 0.) * work;
+                        if web {
+                            adj[i] = V(
+                                -0.15 + 0.30 * a.sin(),
+                                (-0.55 + 0.20 * a.cos()) * sd(i),
+                                0.15,
+                            ) * work; /* in the web both claws meet at the torn place */
+                        }
+                    }
+                    for i in [4usize, 5, 7] {
+                        adj[i] = V(0.16 * (t * 4.5 + i as f32).sin(), 0., 0.) * work;
+                    }
+                }
+                Own::No => {}
+            }
+            if t >= self.act.long() {
+                self.act = Own::No;
+            }
+        }
+        if self.act != Own::Mend {
+            self.patch = (self.patch - dt * 0.35).max(0.);
+        }
+        {}
+        let k = ez(dt, if self.act == Own::Lunge { 40. } else { 18. });
+        self.ex += (ex - self.ex) * k;
+        self.esw += (esw - self.esw) * k;
+        if self.act == Own::No && self.ex.abs() < 0.003 && self.esw.abs() < 0.002 {
+            self.ex = 0.;
+            self.esw = 0.;
+        }
+        (tuck, adj, flip, wave)
     }
     fn send(&mut self, g: V) {
         self.goal = g;
@@ -390,7 +631,7 @@ impl Widow {
     fn frame(&self) -> M {
         let (fig, sw) = (
             if self.kd == 0 { self.dance } else { 0. },
-            self.swing + self.dsw,
+            self.swing + self.dsw + self.esw,
         );
         let spin = fig * 0.95 * (self.beat * PI / 2.).sin()
             + 0.38 * (self.t * 0.43).sin() * (1. - self.side)
@@ -739,6 +980,8 @@ impl Animal for Widow {
             }
         }
         let (mut side, mut flip, mut curl) = (0., 0., 0.);
+        let (tuck, adj, head_up, wave) =
+            self.nature(dt, led.is_some() || touch.is_some() || self.held.is_some());
         match self.does {
             Do::Hang if !self.dances && self.clock > 0.15 && self.inside(self.body, 0.7) => {
                 let p = self.body;
@@ -893,6 +1136,7 @@ impl Animal for Widow {
                 }
             }
         }
+        flip = f32::max(flip, head_up);
         self.side += (side - self.side) * ez(dt, 5.);
         self.flip += (flip - self.flip) * ez(dt, 4.);
         self.curl += (curl - self.curl) * ez(dt, if curl > self.curl { 16. } else { 3.5 });
@@ -930,10 +1174,10 @@ impl Animal for Widow {
             self.sv +=
                 dt * 0.55 * (self.t * w).sin().signum() * (0.22 - self.swing.abs()).max(0.) * 4.;
         }
-        let long = self.len + fig * 0.32 * (self.beat * PI).sin().abs() + self.deep;
+        let long = self.len + fig * 0.32 * (self.beat * PI).sin().abs() + self.deep + self.ex;
         let hang = V(
-            self.x + (self.swing + self.dsw).sin() * long,
-            top - (self.swing + self.dsw).cos() * long,
+            self.x + (self.swing + self.dsw + self.esw).sin() * long,
+            top - (self.swing + self.dsw + self.esw).cos() * long,
             0.,
         );
         let line = top - 0.12;
@@ -1030,6 +1274,7 @@ impl Animal for Widow {
         }
         // her habit: she plucks, to learn who is on the silk. On her thread the hind legs give it sharp tugs and she bounces; in the web the front claws pull the threads in
         let still = calm
+            && self.act == Own::No
             && self.scrub < 0.
             && led.is_none()
             && self.held.is_none()
@@ -1084,7 +1329,7 @@ impl Animal for Widow {
         } else {
             0.
         };
-        let shiver = shiver + twitch;
+        let shiver = shiver + twitch + wave;
         // the harp: a front claw takes the string by its tip, draws it for six tenths of a beat and lets go; the claws take turns and now and then both pull
         let (beat, part) = ((self.tm / 0.5) as usize, (self.tm / 0.5).fract());
         let tied = self.tied && harp > 0.;
@@ -1108,7 +1353,10 @@ impl Animal for Widow {
         };
         let hard = if real { 0.125 } else { 0.25 };
         let jump = if sits {
-            V(0., 0., 0.)
+            /* her own ways in the web: the body moves over the claws, which hold the silk */
+            V(self.head.cos(), self.head.sin(), 0.)
+                * (self.ex * if self.ex > 0. { 0.65 } else { 0.35 })
+                + V(-self.head.sin(), self.head.cos(), 0.) * (self.esw * 2.6)
         } else {
             V(0., 0.40 * tug + 0.05 * shiver, 0.)
         };
@@ -1147,10 +1395,11 @@ impl Animal for Widow {
                 let reach = (self.pull + if (i / 2 + i % 2) % 2 == 0 { 0. } else { PI }).sin();
                 free = mix(free, V(1.55 + 0.45 * reach - 0.45 * q, 0.03 * s, 0.), climb);
             }
+            free = free + adj[i];
             let free = mix(
                 o + out(&m, free),
                 o + out(&m, V(0.42 - 0.10 * q, 0.10 * s, -0.36)),
-                c,
+                c.max(tuck[i]),
             );
             let look = self.phi.cos();
             let up = self.wall > 0.5;
@@ -1243,6 +1492,13 @@ impl Animal for Widow {
                         w,
                     ) + V(0., 0., 0.35 * (w * PI).sin());
                 }
+            }
+            if sits && (tuck[i] > 0. || adj[i].len() > 0.) {
+                tip = mix(
+                    tip,
+                    o + jump + out(&m, V(0.42 - 0.10 * q, 0.10 * s, -0.36)),
+                    tuck[i],
+                ) + out(&m, adj[i]);
             }
             if self.grab > 0. && i < 2 {
                 let q = V(self.at_prey.0, self.at_prey.1, 0.30)
@@ -1399,6 +1655,30 @@ impl Animal for Widow {
                         cb: SILK,
                     });
                 }
+            }
+        }
+        if self.patch > 0.01 && k < 0.97 && self.reel < 1. {
+            /* new silk wound crosswise round the old place; in the web there is no thread to carry it */
+            if self.act == Own::Mend && self.at < 2.3 {
+                self.knot = (o + out(&m, V(1.30, 0., 0.)), m[0]);
+            }
+            let (from, way) = self.knot;
+            let across = V(way.1, -way.0, 0.).unit();
+            let on = |n: i32| {
+                let u = n as f32 / 20.;
+                from + way * (1.0 * u)
+                    + across * (0.17 * (u * PI).sin() * if n % 2 == 0 { 1. } else { -1. })
+            };
+            let shown = (self.patch * 20.) as i32;
+            for n in 0..shown {
+                l.push(Limb {
+                    a: put(on(n)),
+                    ra: 0.014,
+                    b: put(on(n + 1)),
+                    rb: 0.014,
+                    ca: SILK,
+                    cb: SILK,
+                });
             }
         }
         if k > 0.03 {
@@ -1568,8 +1848,12 @@ impl Animal for Widow {
     fn room(&mut self, _: V, b: V) {
         self.room = b;
     }
+    fn nature_of(&mut self, own: i32, near: Option<(f32, f32)>) {
+        self.own = own;
+        self.near = near;
+    }
     fn calm(&self) -> bool {
-        if !self.quirk.still() {
+        if !self.quirk.still() || self.act != Own::No {
             return false;
         }
         if self.does == Do::Rim {
@@ -1623,6 +1907,9 @@ impl Animal for Widow {
         r
     }
     fn mood(&self) -> String {
+        if self.act != Own::No {
+            return format!("{:?} of her own", self.act);
+        }
         if self.does == Do::Web {
             return format!(
                 "Web climbs {} at {:.1} {:.1}",
