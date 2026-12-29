@@ -59,10 +59,10 @@ def encoder(path, w=1280, h=720, fps=30):
     return subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path], stdin=subprocess.PIPE, creationflags=LOW)
 
 
-def gif(mp4, out, width=640, flags='neighbor', rates=None):
+def gif(mp4, out, width=640, flags='neighbor', rates=None, most=3_000_000):
     for fps, w, colours in rates or ((20, width, 128), (15, width, 96), (12, width, 64), (10, width * 3 // 4, 64)):
         run([FF, '-y', '-loglevel', 'error', '-i', mp4, '-filter_complex', f'fps={fps},scale={w}:-1:flags={flags},split[a][b];[a]palettegen=max_colors={colours}:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', out])
-        if os.path.getsize(out) < 3_000_000:
+        if os.path.getsize(out) < most:
             return
 
 
@@ -165,29 +165,55 @@ def small(name, seed):
     sheet(mp4, name, 16)
 
 
-def cellar(name, scene_name, w, h, seed):
-    """cellar.gif and cellar-fly.gif, on a dark wall, point for point; they come out of the dark and go back into it, so
+def cellar(name, scene_name, seed, most):
+    """cellar.gif and cellar-fly.gif, on a dark wall, twice the size: a window close round the spider that follows it
+    softly, over faint specks that stay where they are on the wall. They come out of the dark and go back into it, so
     that the film begins again without a jump"""
-    base = paint(w, h, (34, 36, 48), (34, 36, 48))
+    W, H = 500, 380
+    frames, aims, bodies = [], [], []
+    for mouse, told, layers in scene(scene_name, seed=seed):
+        body = np.array(divmod(told, 10000), float)
+        bodies.append(body)
+        # between the spider and the fly while both are about
+        fly = [np.array((x + a.shape[1] / 2, y + a.shape[0] / 2)) for x, y, a in layers[1:] if a[..., 3].any()]
+        aims.append((body + fly[0]) / 2 if fly else body)
+        frames.append((mouse, layers))
+    aims = np.array(aims)
+    soft = np.exp(-0.5 * (np.arange(-40, 41) / 16.0) ** 2)
+    soft /= soft.sum()
+    path = np.stack([np.convolve(np.pad(aims[:, i], 40, 'edge'), soft, 'valid') for i in (0, 1)], 1)
+    # never so far behind that a leg leaves the picture
+    reach = np.array((W / 2 - 125, H / 2 - 115))
+    path = np.clip(path, np.array(bodies) - reach, np.array(bodies) + reach)
     mp4 = os.path.join(films(), name + '.mp4')
-    shots = []
-    for mouse, _, layers in scene(scene_name, seed=seed):
-        im = base.copy()
+    v = encoder(mp4, W * 2, H * 2, 25)
+    wall = np.array((34, 36, 48), np.uint8)
+    cut = 0
+    for i, ((mouse, layers), c) in enumerate(zip(frames, path)):
+        left, upper = int(round(c[0])) - W // 2, int(round(c[1])) - H // 2
+        im = np.empty((H, W, 3), np.uint8)
+        im[:] = wall
+        for y in range((-upper) % 48, H - 1, 48):
+            shift = 24 if ((y + upper) // 48) % 2 else 0
+            for x in range((shift - left) % 48, W - 1, 48):
+                im[y:y + 2, x:x + 2] = wall + 16
         for x, y, a in layers:
-            lay(im, x, y, a)
-        im = Image.fromarray(im)
+            lay(im, x - left, y - upper, a)
+        # whatever of the spider is in the outermost points, apart from its thread at the top, is counted
+        x, y, a = layers[0]
+        ys, xs = np.nonzero(a[..., 3] > 60)
+        ys, xs = ys + y - upper, xs + x - left
+        cut += int(((xs < 0) | (xs >= W) | (ys >= H)).any())
+        big = Image.fromarray(im).resize((W * 2, H * 2), Image.NEAREST)
         if mouse:
-            arrow(im, mouse, 1.6)
-        shots.append(im)
-    v = encoder(mp4, w, h, 25)
-    bare = Image.fromarray(base)
-    for i, im in enumerate(shots):
-        k = min((i + 1) / 10, (len(shots) - i) / 10, 1)
-        v.stdin.write(Image.blend(bare, im, k).tobytes())
+            arrow(big, ((mouse[0] - left) * 2, (mouse[1] - upper) * 2), 2.6)
+        k = min((i + 1) / 10, (len(frames) - i) / 10, 1)
+        v.stdin.write(Image.blend(Image.new('RGB', big.size, tuple(int(q) for q in wall)), big, k).tobytes())
     v.stdin.close()
     v.wait()
+    print(name, 'frames with the spider over the side or bottom edge:', cut)
     # every picture of the whirl, 25 a second
-    gif(mp4, os.path.join(DOCS, name + '.gif'), w, rates=((25, w, 128), (25, w, 48), (25, w, 24), (25, w * 3 // 4, 32), (25, w * 3 // 4, 24), (20, w * 2 // 3, 24)))
+    gif(mp4, os.path.join(DOCS, name + '.gif'), W * 2, rates=((25, W * 2, 64), (25, W * 2, 32), (25, W * 2, 16), (25, W * 3 // 2, 32), (25, W, 64), (25, W, 32), (20, W, 24)), most=most)
     sheet(mp4, name, 32)
 
 
@@ -315,7 +341,7 @@ def hunt():
         sheet(os.path.join(FILMS, name + '.mp4'), name)
 
 
-ALL = dict(film=film, hunt=hunt, house=lambda: small('house', int(os.environ.get('SEED_HOUSE', 3))), cellar=lambda: cellar('cellar', 'cellar', 960, 540, int(os.environ.get('SEED_CELLAR', 3))), meal=lambda: cellar('cellar-fly', 'meal', 800, 540, int(os.environ.get('SEED_MEAL', 6))), typing=typing, crowd=crowd, kinds=kinds, settings=settings)
+ALL = dict(film=film, hunt=hunt, house=lambda: small('house', int(os.environ.get('SEED_HOUSE', 3))), cellar=lambda: cellar('cellar', 'cellar', int(os.environ.get('SEED_CELLAR', 3)), 2_190_000), meal=lambda: cellar('cellar-fly', 'meal', int(os.environ.get('SEED_MEAL', 6)), 2_690_000), typing=typing, crowd=crowd, kinds=kinds, settings=settings)
 
 if __name__ == '__main__':
     FF = sys.argv[1]

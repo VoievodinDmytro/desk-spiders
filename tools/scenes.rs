@@ -299,11 +299,17 @@ fn cellar(seed: u64) {
         if i % 2 == 1 {
             s.draw(&b, 4, (0, 0), None);
             let px = s.pixels();
-            if !frame(mouse, 0, &[spider(&s, &px)]) {
+            if !frame(mouse, at(&s, &b), &[spider(&s, &px)]) {
                 return;
             }
         }
     }
+}
+
+/// where the body is, for the camera of little.py: x * 10000 + y
+fn at(s: &Stage, b: &dyn Animal) -> i32 {
+    let p = s.pixel(s.world_of(b));
+    p.0 as i32 * 10000 + p.1 as i32
 }
 
 /// nothing but the spider itself: no mouse, no keys
@@ -358,14 +364,14 @@ fn meal(seed: u64) {
             s.draw(&b, 4, (0, 0), None);
             let px = s.pixels();
             bug.fill(0);
-            let at = f.draw(unit, &mut bug);
+            let corner = f.draw(unit, &mut bug);
             let fly = Layer {
-                at,
+                at: corner,
                 size: (n, n),
                 up: false,
                 px: &bug,
             };
-            if !frame(None, 0, &[spider(&s, &px), fly]) || eating > 2. {
+            if !frame(None, at(&s, &b), &[spider(&s, &px), fly]) || eating > 2. {
                 return;
             }
         }
