@@ -111,7 +111,7 @@ English and Ukrainian: it follows your system, or you choose.
 
 **Needs:** an X11 session, or Wayland with XWayland; OpenGL 3.3; libX11, libXext and libXft (there on an ordinary desktop). A compositor makes the window see-through; without one it is cut to the shape of the spider, with hard edges and no half-transparency. libXi (clicks), libXinerama (several monitors) and libpulse-simple or ALSA (sound) are used when they are there.
 
-**Run:** `cargo build --release`, then `target/release/desk-spiders`. To make a program that also starts on older systems (Ubuntu 22.04 and later), use `sh tools/linux-old-glibc.sh`.
+**Run:** take `desk-spiders-linux-x86_64` from [Releases](../../releases), then `chmod +x desk-spiders-linux-x86_64` and start it (glibc 2.35, as in Ubuntu 22.04, or newer). Or build it: `cargo build --release`, then `target/release/desk-spiders`. To make a program that also starts on older systems (Ubuntu 22.04 and later), use `sh tools/linux-old-glibc.sh`.
 
 There is no icon near the clock. A right click on the spider opens the menu, and in it the settings; a second start brings a hidden spider back and opens the settings. The settings are kept in `$XDG_CONFIG_HOME/desk-spiders`, or `~/.config/desk-spiders`.
 
@@ -158,7 +158,7 @@ The films and pictures are made by the program itself, without recording the scr
 
 **Запуск.** Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити; лівий клац по значку павука біля годинника відкриває налаштування, правий дає коротке меню. Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`; усе в меню, за клацанням по павуку в рядку меню. Покликати павука можна подвійним клацанням.
 
-**Linux (X11):** зібрати `cargo build --release` і запустити `target/release/desk-spiders` (для старіших систем: `sh tools/linux-old-glibc.sh`). Потрібні X11 або XWayland, OpenGL 3.3, libX11, libXext, libXft; з композитором вікно прозоре, без нього обрізане по формі павука. Значка біля годинника немає: правий клац по павуку відкриває меню та налаштування, другий запуск повертає схованого. Налаштування лежать у `~/.config/desk-spiders`. Немає автозапуску й значка в треї; друкування не помічає, бо клавіатуру не читає. Під Wayland бачить мишку й повноекранні вікна лише тих програм, що працюють через XWayland. Випробуваний лише у віртуальному X-сервері, на справжньому робочому столі ще ні.
+**Linux (X11):** завантажити `desk-spiders-linux-x86_64` у [Releases](../../releases), дозволити запуск (`chmod +x`) і запустити, або зібрати `cargo build --release` і запустити `target/release/desk-spiders` (для старіших систем: `sh tools/linux-old-glibc.sh`). Потрібні X11 або XWayland, OpenGL 3.3, libX11, libXext, libXft; з композитором вікно прозоре, без нього обрізане по формі павука. Значка біля годинника немає: правий клац по павуку відкриває меню та налаштування, другий запуск повертає схованого. Налаштування лежать у `~/.config/desk-spiders`. Немає автозапуску й значка в треї; друкування не помічає, бо клавіатуру не читає. Під Wayland бачить мишку й повноекранні вікна лише тих програм, що працюють через XWayland. Випробуваний лише у віртуальному X-сервері, на справжньому робочому столі ще ні.
 
 Звідки вони: перший жив у терміналі, по сусідству з [оком і безоднею](https://github.com/VoievodinDmytro/terminal-scenes). Одного разу хтось лишив вікно відчиненим. Якщо боїшся павуків, цього краще не впускай.
 
