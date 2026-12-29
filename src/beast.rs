@@ -2047,6 +2047,15 @@ impl Beast {
             want = (self.k.speed * (1. + self.hurry * (l * 0.3).min(1.8))).min(l * 1.6)
                 * turn.cos().max(0.).powi(2)
                 * (0.80 + 0.20 * (self.t * 2.3).sin());
+            /* the drawn one eases in as before, but not for ever: it crept the last stretch and its legs went on treading. The heavy one is slow, so its floor is higher in its own measure */
+            if !self.jerks && !self.k.leap && !self.k.probe {
+                let last = if self.k.gloss || crate::huntsman::flat(&self.k) {
+                    1.0
+                } else {
+                    1.5
+                };
+                want = want.max(last * self.k.speed * turn.cos().max(0.).powi(2));
+            }
         } else if let Some(f) = face {
             turn = around(f - self.h);
             if turn.abs() < 0.06 {
