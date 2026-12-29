@@ -943,6 +943,9 @@ pub struct Beast {
     sway: f32,
     reach: f32,
     dances: bool,
+    /** it has been running: when it halts it stands as it stopped; since when it has halted */
+    ran: bool,
+    halted: f32,
     shakes: bool,
     meme: i32,
     m: f32,
@@ -1489,6 +1492,8 @@ impl Beast {
             sway: 0.,
             reach: 0.,
             dances: false,
+            ran: false,
+            halted: 0.,
             shakes: false,
             meme: 0,
             m: 0.,
@@ -2532,6 +2537,9 @@ impl Beast {
                 self.t
             }; /* and now it stands */
         }
+        if stride || self.jigging != 0 || self.hop != 0. {
+            self.ran = false;
+        }
         if self.waving {
             self.wave(dt, turn);
         } else if stride {
@@ -2713,10 +2721,41 @@ impl Beast {
                 })
                 .collect();
             let sets: Vec<usize> = (0..8).map(set).collect();
+            // a run that is over, or has no more than a hair's way to go, ends as it is: only a leg left badly out of place takes one more step
+            let halt = self.ran
+                && self.plan.is_none()
+                && self.dash.is_none()
+                && (!going
+                    || want == 0.
+                        && led.is_none()
+                        && self.v.abs() / brake < 0.12 * reach
+                        && self.w.abs() < 0.3);
+            let gross = GROSS * reach;
+            if !halt {
+                self.halted = self.t;
+            }
+            // right at the halt a leg badly out of place may take a last step; later only one that is hopelessly off does
+            let fresh = self.t - self.halted < 0.15;
+            let poor: Vec<bool> = (0..8)
+                .map(|i| {
+                    free(i, self)
+                        && (fresh
+                            && (miss[i] > gross
+                                || (self.feet[i].at - self.p).flat().len()
+                                    > STRETCH * self.k.legs[i / 2].reach)
+                            || miss[i] > HOPELESS * reach
+                            || fresh && self.crossed(i))
+                })
+                .collect();
             let landed = (0..8).all(|i| !free(i, self) || self.feet[i].u >= 1.);
             let worst = (0..8).max_by(|a, b| miss[*a].total_cmp(&miss[*b])).unwrap();
             let lift = if !landed {
                 None
+            } else if halt {
+                (0..8)
+                    .filter(|i| poor[*i])
+                    .max_by(|a, b| miss[*a].total_cmp(&miss[*b]))
+                    .map(|i| sets[i])
             } else if self.plan.is_some() {
                 if self.lifted < 2 {
                     self.lifted += 1;
@@ -2754,9 +2793,13 @@ impl Beast {
             };
             if !going {
                 self.last.0 = 10.;
+            } else if !halt {
+                self.ran = true;
             }
             if let Some(n) = lift {
-                let code = if self.plan.is_some() {
+                let code = if halt {
+                    4
+                } else if self.plan.is_some() {
                     5
                 } else if !going {
                     4
@@ -2777,7 +2820,9 @@ impl Beast {
                             (self.feet[i].at - self.home(i, 0.) - (to - self.p)).len()
                                 <= 0.3 * reach
                         })
+                        || halt && !poor[i]
                         || !going
+                            && !halt
                             && miss[i]
                                 <= if self.jerks && self.driven {
                                     0.30
@@ -2788,7 +2833,7 @@ impl Beast {
                         continue;
                     }
                     if !self.may_lift(i)
-                        || code == 4 && self.t - self.ups[i][0].0 < 0.5 * self.tempo
+                        || code == 4 && !halt && self.t - self.ups[i][0].0 < 0.5 * self.tempo
                     {
                         continue;
                     }
@@ -2892,6 +2937,19 @@ impl Beast {
             }
         }
         // a foot goes up only while its neighbours and the one opposite stand: the wave runs by itself
+        let still = self.ran
+            && want == 0.
+            && led.is_none()
+            && self.dash.is_none()
+            && (rush <= 0.12
+                || self.v.abs() / brake < 0.12 * self.k.legs[0].reach && self.w.abs() < 0.3);
+        if !race && !still {
+            self.halted = self.t;
+            if rush > 0.12 {
+                self.ran = true;
+            }
+        }
+        let least = self.k.legs.iter().map(|l| l.reach).fold(9., f32::min);
         let mut order: Vec<(f32, usize)> = (if self.rear > 0.25 { 4 } else { 0 }..8)
             .filter(|i| !(self.k.probe && i / 2 == 1) && self.arms[*i].max(self.groom[*i]) < 0.25)
             .map(|i| ((self.feet[i].at - self.home(i, 0.)).len(), i))
@@ -2904,7 +2962,16 @@ impl Beast {
             let air = |j: usize| self.feet[j].u < 0.82;
             let near = (i >= 2 && air(i - 2)) || (i < 6 && air(i + 2)) || air(i ^ 1);
             if self.feet[i].u >= 1.
-                && miss > self.k.stride * if rush > 0.12 { 0.24 } else { 0.30 }
+                && (if still {
+                    self.t - self.halted < 0.15
+                        && (miss > GROSS * least
+                            || (self.feet[i].at - self.p).flat().len()
+                                > STRETCH * self.k.legs[i / 2].reach)
+                        || miss > HOPELESS * least
+                        || self.t - self.halted < 0.15 && self.crossed(i)
+                } else {
+                    miss > self.k.stride * if rush > 0.12 { 0.24 } else { 0.30 }
+                })
                 && !near
                 && self.may_lift(i)
                 && self.feet.iter().filter(|f| f.u < 1.).count() < self.k.up
@@ -2946,6 +3013,14 @@ impl Beast {
         self.pose();
     }
     /// a real one does not patter: no foot goes up a third time in 0.7 s unless the body gets on a step with each, nor twice at once when it hardly moves
+    /// does this leg's foot stand past the foot of the next one on its side
+    fn crossed(&self, i: usize) -> bool {
+        let at = |i: usize| {
+            let d = (self.feet[i].at - self.p).flat();
+            (around(d.1.atan2(d.0) - self.h) * side(i)).abs()
+        };
+        !self.k.probe /* the harvestman's legs are not in this order to begin with */ && (i < 6 && at(i) > at(i + 2) || i > 1 && at(i - 2) > at(i))
+    }
     fn may_lift(&self, i: usize) -> bool {
         let [a, b] = self.ups[i];
         let reach = self.k.legs.iter().map(|l| l.reach).fold(9., f32::min);
@@ -4652,6 +4727,11 @@ impl Skin {
 }
 
 /// how far from the middle of the body the little house spider puts a front foot on the run, in reaches of that leg
+/// how far out of its place, in reaches of the shortest leg, a foot may be left when the run is over
+const GROSS: f32 = 0.6;
+/// and how far from the body, in reaches of its own, before it reads as stretched
+const STRETCH: f32 = 1.2;
+const HOPELESS: f32 = 0.95;
 const FRONT: f32 = 0.72;
 /// where the drumming is, `t` seconds from its start: the number of the stroke and the part of it, and is it a burst or the rest after one
 fn drum(t: f32) -> (f32, bool) {
