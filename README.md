@@ -29,7 +29,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 | **Jumping spider** | All eyes. Turns to look at the mouse, creeps up, crouches and leaps. |
 | **Huntsman** | Flat and long-legged. Spots a fly from far off, freezes, rushes and grabs. Frightened, it shoots beyond the edge of the screen and peeks out later. |
 | **House spider** | Tiny, brown and always a coward. Keeps to the edges, bolts from the mouse in a fifth of a second and hides in a little funnel of silk in the corner. It does dance, but only when nobody looks. |
-| **Cellar spider** | A tiny body on legs like hairs. Hangs still for minutes. Disturb it and it whirls until it blurs into a ring of letters, with its feet staying where they are, as the real one does. |
+| **Cellar spider** | A tiny body on legs like hairs. Hangs still for minutes. A touch, a draught or a shaken web get different answers: it may whirl until it blurs into a ring of letters, with its feet staying where they are, as the real one does, run off, drop on a thread or let it be. A fly it winds in silk and carries off to eat. |
 
 ![A huntsman lies flat and still on a light desktop while a fly sits down, crouches, rushes at it and grabs it.](docs/huntsman.gif)
 
@@ -48,7 +48,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 - **Live by themselves.** Nobody has to feed or level them up. The spider decides what to do: walks, looks round, washes, sleeps, hunts, dances.
 - **Remember you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It remembers the places where it was frightened, too.
 - **Have a temper.** Every kind has its own, or choose one: evil, kind, coward, curious, clown, sleepyhead. Each has a memory of its own, and the same temper looks different in different spiders: an evil house spider raises its legs at you, and then runs away all the same.
-- **Hunt flies** (Windows, Linux). A fly comes by now and then, or you let one out. Every kind has its own way: a leap, a grab, a rush, or simply waiting until the fly comes close enough.
+- **Hunt flies** (Windows, Linux). A fly comes by now and then, or you let one out. Every kind has its own way: a leap, a grab, a rush, or winding it in silk from the length of its long legs.
 - **Spin silk** (Windows, Linux). The widows make a cobweb, the house spider a small funnel. The widows' silk is tough: the mouse has to sweep across it a few times to tear it. You choose how well it is seen, or do without it.
 - **Notice typing** (Windows). While you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
 - **Dance.** The stick bug, the crab rave, the microwave, the nodding cat, press-ups, a death as in a film and more, each of a different length every time. The two tiny ones have a few moves of their own instead.
@@ -165,7 +165,7 @@ The films and pictures are made by the program itself, without recording the scr
 - **Скакун:** самі очі. Стежить за мишкою, підкрадається, припадає й [стрибає](docs/hunt.gif).
 - **Мисливець:** плаский і довгоногий. Бачить муху здалеку, [завмирає, робить ривок і хапає](docs/huntsman.gif).
 - **Домовик:** маленький, бурий і завжди боягуз. Тікає від мишки за п'яту частку секунди й ховається у своїй павутинній лійці. [Танцює](docs/house.gif), але лише коли ніхто не дивиться.
-- **Фолькус:** крихітне тіло на лапах-волосинках. Висить нерухомо, а як потривожити, [крутиться так, що розпливається кільцем із літер](docs/cellar.gif), стопи при цьому стоять на місці.
+- **Фолькус:** крихітне тіло на лапах-волосинках. Висить нерухомо. На дотик, порух повітря й тремтіння павутини відповідає по-різному: може [крутитися так, що розпливається кільцем із літер](docs/cellar.gif) (стопи при цьому стоять на місці), відбігти, впасти на нитці або не зважати. Муху замотує шовком і несе їсти.
 
 **Що вони вміють:**
 

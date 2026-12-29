@@ -165,6 +165,10 @@ pub trait Animal {
     fn thin(&self) -> bool {
         false
     }
+    /** a prey lies there (None: it is gone); gives how much of it is wound, how fast it turns, whether it is in the fangs and being eaten */
+    fn dine(&mut self, _: Option<V>) -> Option<(f32, f32, bool, bool)> {
+        None
+    }
     /** a trail of letters round a whirling body, see Pholcus::ring */
     fn ring(&self) -> Option<[V; 5]> {
         None

@@ -226,6 +226,276 @@ fn whirl_sheet(g: &crate::gl::Gl, file: &str) {
     std::fs::write(file, all).unwrap();
 }
 
+/// a hundred troubles of each sort, one after another, and what was answered
+fn stimuli(g: &crate::gl::Gl) {
+    use crate::pholcus::{Answer, ANSWERS};
+    let whole = (1920, 1080);
+    let span = 145.;
+    for own in [0, 1, 3] {
+        for (stim, name) in ["touch", "wind", "shake"].iter().enumerate() {
+            let (mut b, mut s) = born(g, 7 + own as u64, whole, UNIT, 0.5, -FRAC_PI_2);
+            let step = |b: &mut Pholcus, s: &mut Stage, mouse: Option<(f32, f32)>| {
+                s.camera();
+                b.live(
+                    s,
+                    &crate::beast::Ways {
+                        trust: 0.,
+                        mouse,
+                        whole,
+                        click: None,
+                        typing: None,
+                        own,
+                        only: 0,
+                        dt: DT,
+                    },
+                );
+                s.step(b, DT, None);
+            };
+            step(&mut b, &mut s, None);
+            let (mut count, mut twice, mut none) = ([0; 7], 0, 0);
+            let mut last = None::<Answer>;
+            for _ in 0..100 {
+                if let Some(q) = s.world(900., 330.) {
+                    b.put_back(q);
+                }
+                for _ in 0..90 {
+                    step(&mut b, &mut s, None);
+                }
+                let at = s.pixel(b.pos);
+                b.said = None;
+                for i in 0..150 {
+                    let t = i as f32 * DT;
+                    let m = match stim {
+                        0 => (at.0 + (200. - 160. * t).max(0.2 * span), at.1 + 8.),
+                        1 => (at.0 - 420. + 1500. * t, at.1 + 0.75 * span),
+                        _ => (
+                            at.0 + 0.9 * span + 16. * (t * 31.).sin(),
+                            at.1 + 30. + 6. * (t * 23.).sin(),
+                        ),
+                    };
+                    step(
+                        &mut b,
+                        &mut s,
+                        if stim == 1 && t > 0.6 { None } else { Some(m) },
+                    );
+                    if b.said.is_some() {
+                        break;
+                    }
+                }
+                match b.said {
+                    Some(a) => {
+                        count[ANSWERS.iter().position(|x| *x == a).unwrap()] += 1;
+                        if last == Some(a) {
+                            twice += 1;
+                        }
+                        last = Some(a);
+                    }
+                    None => none += 1,
+                }
+            }
+            println!("nature {own} {name}: nothing {} whirl {} run {} drop {} back {} bob {} wrap {} | not felt {none}, same twice running {twice}", count[0], count[1], count[2], count[3], count[4], count[5], count[6]);
+        }
+    }
+}
+
+/// ten flies, one after another: how long each part of the meal takes
+fn meals(g: &crate::gl::Gl) {
+    let whole = (1920, 1080);
+    for n in 0..10u64 {
+        let (mut b, mut s) = born(g, 3 + n, whole, UNIT, 0.5, -FRAC_PI_2);
+        frame(&mut b, &mut s, None, whole);
+        let at = s.pixel(b.pos);
+        let mut f = crate::fly::Fly::new(n * 7919 + 3, whole, true);
+        let way = 0.3 + n as f32 * 0.27;
+        (f.p, f.does) = (
+            (
+                at.0 + way.cos() * (90. + 5. * n as f32),
+                at.1 + way.sin() * 110.,
+            ),
+            crate::fly::Does::Sit,
+        );
+        let (mut began, mut far, mut near) = ([-1f32; 9], 0f32, 1e9f32);
+        let (mut t, mut held) = (0., -1.);
+        while f.does != crate::fly::Does::Gone && t < 90. {
+            t += DT;
+            s.camera();
+            let body = s.pixel(s.world_of(&b));
+            f.step(whole, body, s.unit, (-999., -999.), None, DT);
+            frame(&mut b, &mut s, None, whole);
+            f.hunt(&mut b, &s, 8.5, false, DT);
+            if f.does == crate::fly::Does::Held && held < 0. {
+                held = t;
+            }
+            if let Some(m) = b.meal {
+                if began[m.phase as usize] < 0. {
+                    began[m.phase as usize] = t;
+                }
+                let d = (f.p.0 - body.0).hypot(f.p.1 - body.1);
+                if m.phase == 2 && m.t > 1.5 {
+                    far = d;
+                }
+                if m.phase == 4 {
+                    near = near.min(d);
+                }
+            }
+        }
+        let at = |i: usize| began[i];
+        println!("fly {n}: go at {:.1} s, silk at {:.1} (from {far:.0} px), winding {:.1}, bite {:.1} (to {near:.0} px), winding {:.1}, takes it {held:.1}, carries {:.1} s, eats from {:.1}, done {t:.1}, wound {:.2}, eaten {:.2}", at(1), at(2), at(3), at(4), at(5), at(8) - at(7), at(8), f.wrap, f.eaten);
+    }
+}
+
+/// sheets of what it does: rows of eight — whirl and the sway after it, the drop on a thread, the run, silk thrown, the bundle turned,
+/// the bundle carried; the left half light, the right dark. UNIT=20 for the large size
+fn acts(g: &crate::gl::Gl, file: &str) {
+    use crate::pholcus::Answer;
+    let unit: f32 = std::env::var("UNIT")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(10.);
+    let c = (unit * 19.) as usize;
+    let (w, h) = (c * 16, c * 6);
+    let whole = (1920, 1080);
+    let mut all = vec![0u8; w * h * 4];
+    for side in 0..2 {
+        let light = side == 0;
+        for row in 0..6 {
+            let (mut b, mut s) = born(g, 3, whole, unit, if light { 0.9 } else { 0.1 }, -FRAC_PI_2);
+            frame(&mut b, &mut s, None, whole);
+            b.placed = true;
+            b.put_back(s.world(900., 25. * unit).unwrap());
+            for _ in 0..120 {
+                frame(&mut b, &mut s, None, whole);
+            }
+            let at = s.pixel(b.pos);
+            let mouse = (at.0 - 120., at.1 - 20.);
+            let mut fly = None;
+            match row {
+                0 => b.answer(Answer::Whirl, &s, whole, mouse),
+                1 => b.answer(Answer::Drop, &s, whole, mouse),
+                2 => b.answer(Answer::Run, &s, whole, mouse),
+                _ => {
+                    let mut f = crate::fly::Fly::new(3, whole, true);
+                    (f.p, f.does) = ((at.0 + 10. * unit, at.1 + 5. * unit), crate::fly::Does::Sit);
+                    fly = Some(f);
+                }
+            }
+            if row == 0 {
+                b.stay_in_whirl(3.);
+            }
+            // the moments, in seconds from the beginning, or for the meal the part of it and the seconds into that part
+            let times: [f32; 8] = match row {
+                0 => [0.2, 1.0, 2.9, 3.3, 3.6, 3.9, 4.4, 5.2],
+                1 => [0.05, 0.12, 0.2, 0.3, 0.5, 0.9, 1.6, 2.4],
+                2 => [0.03, 0.1, 0.17, 0.24, 0.31, 0.45, 0.6, 0.9],
+                _ => [0.; 8],
+            };
+            let parts: [(u8, f32); 8] = match row {
+                3 => [
+                    (1, 0.2),
+                    (2, 0.2),
+                    (2, 0.55),
+                    (2, 0.9),
+                    (2, 1.3),
+                    (2, 1.8),
+                    (2, 2.4),
+                    (2, 3.0),
+                ],
+                4 => [
+                    (3, 0.9),
+                    (3, 1.05),
+                    (3, 1.2),
+                    (3, 1.35),
+                    (3, 1.5),
+                    (3, 1.65),
+                    (3, 2.5),
+                    (5, 1.2),
+                ],
+                _ => [
+                    (5, 0.8),
+                    (6, 0.3),
+                    (7, 0.2),
+                    (7, 0.6),
+                    (7, 1.0),
+                    (7, 1.5),
+                    (8, 1.0),
+                    (8, 8.0),
+                ],
+            };
+            let (mut t, mut k) = (0f32, 0);
+            while k < 8 && t < 60. {
+                t += DT;
+                frame(&mut b, &mut s, None, whole);
+                if let Some(f) = &mut fly {
+                    let body = s.pixel(s.world_of(&b));
+                    f.step(whole, body, unit, (-999., -999.), None, DT);
+                    f.hunt(&mut b, &s, 8.5, false, DT);
+                }
+                let now = if row < 3 {
+                    t >= times[k]
+                } else {
+                    b.meal.map_or(false, |m| {
+                        m.phase > parts[k].0 || m.phase == parts[k].0 && m.t >= parts[k].1
+                    })
+                };
+                if !now {
+                    continue;
+                }
+                let mut pic = wall(light, (1920, 1080));
+                put(&b, &mut s, &mut pic, (1920, 1080));
+                if let Some(f) = &fly {
+                    let n = crate::fly::SIZE;
+                    let mut px = vec![0u8; n * n * 4];
+                    let from = f.draw(unit, &mut px);
+                    for y in 0..n {
+                        for x in 0..n {
+                            let (sx, sy) = (from.0 + x as i32, from.1 + y as i32);
+                            if sx < 0 || sy < 0 || sx >= 1920 || sy >= 1080 {
+                                continue;
+                            }
+                            let (o, z) = ((y * n + x) * 4, (sy as usize * 1920 + sx as usize) * 4);
+                            for q in 0..3 {
+                                pic[z + q] = (px[o + q] as u32
+                                    + pic[z + q] as u32 * (255 - px[o + 3] as u32) / 255)
+                                    .min(255) as u8;
+                            }
+                        }
+                    }
+                }
+                // the run and the drop are seen from where they began
+                let mid = if row == 2 {
+                    (at.0 + 5. * unit * k as f32 / 2., at.1)
+                } else if row == 1 {
+                    (at.0, at.1 + 8. * unit)
+                } else {
+                    at
+                };
+                let mid = if row == 1 || row == 2 {
+                    let p = s.pixel(b.place());
+                    (p.0, p.1)
+                } else if let (true, Some(f)) = (row > 2, &fly) {
+                    let p = s.pixel(b.place());
+                    let _ = mid;
+                    ((p.0 + f.p.0) / 2., (p.1 + f.p.1) / 2.)
+                } else {
+                    let _ = mid;
+                    at
+                };
+                let (x0, y0) = (
+                    (mid.0.max(0.) as usize).saturating_sub(c / 2).min(1920 - c),
+                    (mid.1.max(0.) as usize).saturating_sub(c / 2).min(1080 - c),
+                );
+                for y in 0..c {
+                    let z = ((row * c + y) * w + (side * 8 + k) * c) * 4;
+                    all[z..z + c * 4].copy_from_slice(&pic[((y0 + y) * 1920 + x0) * 4..][..c * 4]);
+                    all[z..z + 4].copy_from_slice(&[128, 128, 128, 255]);
+                }
+                k += 1;
+            }
+        }
+    }
+    std::fs::write(file, all).unwrap();
+}
+
 /// do the two pieces cross, seen from above
 fn cross(a: V, b: V, c: V, d: V) -> bool {
     let side = |p: V, q: V, r: V| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
@@ -501,6 +771,9 @@ pub fn check(mode: &str, file: &str) {
         "trust" => trusts(&g),
         "first" => first(&g, file),
         "sheet" => whirl_sheet(&g, file),
+        "stim" => stimuli(&g),
+        "meals" => meals(&g),
+        "acts" => acts(&g, file),
         _ => numbers(&g),
     }
 }

@@ -42,6 +42,10 @@ pub struct Fly {
     lost: f32,
     /** the widow winds it in silk */
     pub silk: bool,
+    /** how much of it is wound before it is eaten */
+    pub wrap: f32,
+    /** drawn this much larger: beside the long thin legs it would be a speck */
+    large: f32,
     /** the spider sits in a corner: the fly may come down nearer the edges than otherwise */
     edge: bool,
     pub misses: i32,
@@ -168,6 +172,8 @@ impl Fly {
             take,
             lost: dice_lost,
             silk: false,
+            wrap: 0.,
+            large: 1.,
             edge: false,
             misses: 0,
             hunted: false,
@@ -196,7 +202,9 @@ impl Fly {
         self.age
     }
     pub fn moves(&self) -> bool {
-        !(matches!(self.does, Does::Sit | Does::Gone) || self.does == Does::Dead && self.fade == 0.)
+        self.wrap > 0. && self.wrap < 1.
+            || !(matches!(self.does, Does::Sit | Does::Gone)
+                || self.does == Does::Dead && self.fade == 0.)
     }
     fn up(&mut self, from: P) {
         self.does = Does::Air;
@@ -365,7 +373,7 @@ impl Fly {
                         self.left = self.dice.from(0.2, 0.7);
                     }
                 }
-                if self.sits <= 0. || far(mouse, self.p) < 42. {
+                if self.wrap == 0. && (self.sits <= 0. || far(mouse, self.p) < 42.) {
                     let from = if far(mouse, self.p) < 42. {
                         mouse
                     } else {
@@ -428,39 +436,45 @@ impl Fly {
         }
         let _ = dt;
     }
-    /// the cellar spider does not chase: a fly that sits within a span of it is reached for with the long legs and drawn in to the mouth
+    /// the cellar spider waits, goes up to a fly that shakes its web, winds it from far off with its hind legs, bites, and carries
+    /// it home to eat at length: what it does is its own affair (see Pholcus::feed), here the fly only goes along
     fn reel(&mut self, b: &mut dyn Animal, s: &Stage, dt: f32) -> bool {
-        (self.keep, self.edge) = (7.5, true);
-        let at = s.world_of(b);
+        // the bundle grows with the spider, or at the larger sizes its legs would be working at a speck
+        (self.keep, self.edge, self.large) = (7.5, true, 1.6 * (s.unit / 10.).clamp(1., 2.));
         let Some(q) = s.world(self.p.0, self.p.1) else {
             return false;
         };
-        let d = (q - V(at.0, at.1, 0.)).len();
-        match self.does {
-            Does::Held => {
-                let m = self.mouth(b, s);
-                self.hold(b, s, 1.8, dt);
-                if far(self.p, m) < s.unit * 0.8 {
-                    self.fed = true;
-                }
-                b.prey(q);
-                true
-            }
-            Does::Sit | Does::Walk | Does::Rub | Does::Dead if d < 14.5 => {
-                self.hunted = true;
-                if self.does == Does::Walk {
-                    self.does = Does::Sit;
-                    self.left = 0.6;
-                }
-                b.prey(q);
-                if b.lunging() && d < 9.7 {
-                    self.does = Does::Held;
-                    self.lone = 0.;
-                }
-                true
-            }
-            _ => false,
+        if !matches!(
+            self.does,
+            Does::Sit | Does::Walk | Does::Rub | Does::Held | Does::Dead
+        ) {
+            b.dine(None);
+            return false;
         }
+        let Some((wrap, spin, grip, eat)) = b.dine(Some(q)) else {
+            return false;
+        };
+        (self.hunted, self.sits) = (true, 99.);
+        if self.does == Does::Walk || self.does == Does::Rub {
+            self.does = Does::Sit;
+            self.left = 0.6;
+        }
+        self.wrap = self.wrap.max(wrap);
+        self.silk |= self.wrap > 0.;
+        self.h += spin * dt;
+        if grip {
+            self.does = Does::Held;
+            self.lone = 0.;
+            self.hold(b, s, 8., dt);
+        }
+        if eat {
+            self.eaten += dt / 30.;
+            self.lone = 0.;
+            if self.eaten >= 1. {
+                self.does = Does::Gone;
+            }
+        }
+        true
     }
     /// towards a fly that waits: led straight there, or sent as with a call where it cannot be led
     fn back(&mut self, b: &mut dyn Animal, s: &Stage, stand: V, q: V) -> (bool, Option<P>) {
@@ -896,11 +910,11 @@ impl Fly {
             ((self.p.1 - self.z - n * 0.40) / 8.).floor() * 8.,
         );
         let c = (self.p.0 - corner.0, self.p.1 - self.z - corner.1);
-        let k = 1.35 * (unit / 62.).clamp(0.4, 1.5);
+        let k = 1.35 * (unit / 62.).clamp(0.4, 1.5) * self.large;
         let (sn, cs) = self.h.sin_cos();
         let air = self.does == Does::Air || self.does == Does::Stuck && (self.t * 1.7).sin() > 0.2;
         let wound = if self.silk {
-            (self.eaten * 3.).min(1.)
+            (self.eaten * 3.).max(self.wrap).min(1.)
         } else {
             0.
         };
@@ -1030,7 +1044,25 @@ impl Fly {
                             let along = u * cs + v * sn;
                             let over = v * cs - u * sn;
                             let e = oval(along, over, (1., 0.), (13.5, 7.), flat);
-                            if wound > 0. && e < 1. && along < -13. + 28. * wound {
+                            if wound > 0. && self.large > 1. && e < 1. {
+                                // the cellar spider's bundle goes white before one's eyes; the turns of thread go round with it, and a grey rim holds it on a light wall
+                                let turn = if (along * 0.75 + over * 0.45).sin() > 0.55 {
+                                    0.6
+                                } else {
+                                    1.
+                                };
+                                let (c, a) = point(px, py);
+                                let white = ((wound - 0.35) * 1.6).clamp(0.05, 0.97) * turn;
+                                let to = if e > 0.78 {
+                                    [128., 134., 156.]
+                                } else {
+                                    [236., 240., 252.]
+                                };
+                                (
+                                    [0, 1, 2].map(|i| c[i] + (to[i] - c[i]) * white),
+                                    a.max(white * 0.95),
+                                )
+                            } else if wound > 0. && e < 1. && along < -13. + 28. * wound {
                                 let band = ((along * 0.9 + over * 0.5).sin() * 0.5 + 0.5) * 70.;
                                 ([170. + band, 172. + band, 186. + band * 0.9], 0.95)
                             } else if wound >= 1. {
@@ -1082,13 +1114,21 @@ impl Fly {
                             best = (e, g);
                         }
                     }
+                    // between the characters a fly is nearly black; the cellar spider's bundle pales there too, or it would never look white
+                    let pale = if self.large > 1. {
+                        ((wound - 0.35) * 1.6).clamp(0., 0.95)
+                    } else {
+                        0.
+                    };
                     for i in 0..32 {
                         let g = sign(best.1, i) as f32 / 255.;
-                        let under = (mask[i] * 0.72).max(dark[i]);
+                        let under = (mask[i] * (0.72 + 0.24 * pale)).max(dark[i]);
                         let a = g + under * (1. - g);
                         let o = (cy * 8 + i / 4) * SIZE * 4 + (cx * 4 + i % 4) * 4;
                         for q in 0..3 {
-                            let base = 12. * mask[i] * 0.72;
+                            let base = mask[i]
+                                * (0.72 + 0.24 * pale)
+                                * (12. + (col[2 - q] * 0.82 - 12.) * pale);
                             out[o + q] =
                                 (col[2 - q] * 1.12 * g + base * (1. - g)).min(255. * a) as u8;
                         }
