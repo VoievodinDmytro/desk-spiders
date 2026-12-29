@@ -440,7 +440,7 @@ impl Pholcus {
             }
             Act::Whirl if self.left <= 0. => {
                 // once it has swayed, the same hand is let be for a while
-                self.cool = if w.own == 3 { 3. } else { 8. };
+                self.cool = if w.own == 3 { 1.5 } else { 3. };
                 // frightened on the way, it goes on to where it was going
                 if self.moving_off {
                     self.go(Act::Turn, 1.6);
