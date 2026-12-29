@@ -11,7 +11,7 @@ pub fn is(k: &Kind) -> bool {
     k.jaw == JAW
 }
 /// the width of its letters in pixels: finer than on the others, or nothing is left of the shape
-pub const CELL: i32 = 2;
+pub const CELL: i32 = 3;
 /// pixels in one unit at which it is some 80 pixels across
 pub const UNIT: f32 = 13.;
 /// its place among the kinds

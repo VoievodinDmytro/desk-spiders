@@ -218,6 +218,24 @@ impl Stage {
     }
     /// w, h: the whole place in pixels. unit > 0: over the desktop, so many pixels in one unit, and only a small canvas round the animal is drawn
     /// the canvas goes to the animal at once: it has been set down elsewhere
+    /// the picture is centred on the animal: a scene that only shows one and does not make it live
+    /// must ask for this itself, or it shows an empty corner of the screen
+    pub fn follow(&mut self, bp: V) {
+        if self.unit > 0. {
+            let s = self.sub();
+            let q = self.k / 34.5;
+            let (x, y) = (s.0 / 2. + bp.dot(self.x) * q, s.1 / 2. - bp.dot(self.y) * q);
+            self.here = (bp, x, y);
+            self.cell0 = (
+                (x / 3.).round() as i32 - self.cols / 2,
+                if self.hangs {
+                    0
+                } else {
+                    (y / 6.).round() as i32 - self.rows / 2
+                },
+            );
+        }
+    }
     pub fn jump(&mut self, b: &dyn Animal) {
         self.pos = b.place();
     }
@@ -421,20 +439,7 @@ impl Stage {
         self.torn = (self.torn - dt * 1.7).max(0.);
         self.speed += ((bp - from).len() / dt.max(1e-3) - self.speed) * ez(dt, 9.);
         self.pos = self.pos + (bp - self.pos) * ez(dt, 1.1);
-        if self.unit > 0. {
-            let s = self.sub();
-            let q = self.k / 34.5;
-            let (x, y) = (s.0 / 2. + bp.dot(self.x) * q, s.1 / 2. - bp.dot(self.y) * q);
-            self.here = (bp, x, y);
-            self.cell0 = (
-                (x / 3.).round() as i32 - self.cols / 2,
-                if self.hangs {
-                    0
-                } else {
-                    (y / 6.).round() as i32 - self.rows / 2
-                },
-            );
-        }
+        self.follow(bp);
     }
     unsafe fn eye(&self, p: &Prog, shade: i32) {
         let g = &self.g;
@@ -505,8 +510,7 @@ impl Stage {
         window: Option<(i32, i32)>,
     ) {
         unsafe {
-            let back = if self.solid && back == 4 { 3 } else { back };
-            let back = if b.thin() && self.unit > 0. && !self.plain {
+                let back = if b.thin() && self.unit > 0. && !self.plain {
                 5
             } else {
                 back

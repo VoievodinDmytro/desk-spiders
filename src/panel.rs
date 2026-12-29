@@ -320,6 +320,37 @@ impl<'a> Sheet<'a> {
     fn head(&mut self, x: f32, y: f32, s: &str) {
         self.text(x, y, 0, DIM, s);
     }
+    /// an arrow running back round: smooth at any scale, so it is counted from its true shape and not put together of squares
+    fn back(&mut self, cx: f32, cy: f32, c: [u8; 3]) {
+        const R: f32 = 5.6;
+        let k = self.k;
+        let side = (20. * k).ceil() as usize;
+        let (x0, y0) = (self.s(cx - 10.), self.s(cy - 10.));
+        let from = (cx * k - x0 as f32, cy * k - y0 as f32);
+        let (sin, cos) = 80f32.to_radians().sin_cos();
+        let neck = (R * cos, R * sin);
+        let (dy, dx) = 192f32.to_radians().sin_cos();
+        let ink = |u: f32, v: f32| {
+            let turn = v.atan2(u).to_degrees().rem_euclid(360.);
+            let ring = (u.hypot(v) - R).abs() < 0.95 && !(82. ..172.).contains(&turn);
+            let (p, q) = (u - neck.0, v - neck.1);
+            let (along, off) = (p * dx + q * dy, (p * dy - q * dx).abs());
+            ring || (along >= -0.3 && along < 6. && off < 4.1 * (1. - along / 6.))
+        };
+        let at = |x: usize, y: usize| {
+            let mut n = 0;
+            for j in 0..4 {
+                for i in 0..4 {
+                    let u = (x as f32 + (i as f32 + 0.5) / 4. - from.0) / k;
+                    let v = (from.1 - y as f32 - (j as f32 + 0.5) / 4.) / k;
+                    n += ink(u, v) as u32;
+                }
+            }
+            let a = n as f32 / 16.;
+            [c[2] as f32 * a, c[1] as f32 * a, c[0] as f32 * a, 255. * a]
+        };
+        self.lay(x0, y0, side, side, at, 1.);
+    }
     /// a line to drag with its name and number; when the number is not that of a first start, a small arrow back stands before it
     fn slider(&mut self, i: usize, y: f32, name: &str) {
         let v = SLIDE[i].load(Relaxed);
@@ -336,28 +367,10 @@ impl<'a> Sheet<'a> {
         let w = self.long(0, &t);
         self.text(952. - w, y, 0, PLAIN, &t);
         if v != crate::keep::fresh(i) {
-            let hot = self.spot(907., y - 5., 20., 27., Does::Back(i));
-            let c = if hot { [255; 3] } else { DIM };
-            let (cx, cy) = (917., y + 8.);
-            /* three quarters of a ring and the head of an arrow at its open end */
-            for n in 0..=40 {
-                let t = -1.4 + n as f32 / 40. * 4.6;
-                self.fill(
-                    cx + 5. * t.cos() - 0.75,
-                    cy + 5. * t.sin() - 0.75,
-                    1.5,
-                    1.5,
-                    c,
-                );
-            }
-            for n in 0..=8 {
-                let d = n as f32 * 0.55;
-                let (px, py) = (cx + 5. * (-1.4f32).cos(), cy + 5. * (-1.4f32).sin());
-                self.fill(px - d - 0.5, py - 0.75, 1.5, 1.5, c);
-                self.fill(px - 0.75, py - d - 0.5, 1.5, 1.5, c);
-            }
+            let hot = self.spot(905., y - 5., 21., 27., Does::Back(i));
+            self.back(915., y + 9., if hot { [255; 3] } else { FIRE });
             if hot {
-                self.fill(909., y + 21., 16., 1., DIM);
+                self.fill(907., y + 21., 16., 1., FIRE);
             }
         }
     }

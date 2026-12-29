@@ -382,6 +382,7 @@ fn close_up(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
     });
     s.skin = skin;
     s.camera();
+    s.follow(b.place());
     s.draw(b, 4, (0, 0), None);
     let (w, h) = s.sheet();
     let (w, h) = (w as usize, h as usize);
@@ -399,10 +400,26 @@ fn close_thin(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
     });
     s.skin = skin;
     s.camera();
+    s.follow(b.place());
     s.draw(b, 4, (0, 0), None);
     let (w, h) = s.sheet();
     let (w, h) = (w as usize, h as usize);
     crate::panel::mirror(crate::pholcus::KIND as usize, &s.pixels(), w, h, None, h);
+}
+/// how many times an animal's own world has to grow for it to stay at its point of the screen.
+/// Asked of the size this kind itself was last shown in: by the size of the one before it,
+/// it was thrown off the screen
+fn rescale(last: &mut f32, now: f32) -> Option<f32> {
+    let was = std::mem::replace(last, now);
+    (was > 0. && now > 0. && was != now).then(|| was / now)
+}
+#[test]
+fn another_kind_does_not_move_it() {
+    let mut units = [0f32; 2];
+    assert_eq!(rescale(&mut units[0], 10.), None);
+    assert_eq!(rescale(&mut units[1], 30.), None);
+    assert_eq!(rescale(&mut units[0], 10.), None);
+    assert_eq!(rescale(&mut units[0], 20.), Some(0.5));
 }
 /// one stage for whoever is on the screen: the programs and the letters stay, the fur is that of the new kind
 pub fn stage_for<'a>(
@@ -484,6 +501,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let mut zoo: [Option<Box<dyn Animal>>; 8] = Default::default();
     // only the one on the screen has a place on the video card
     let mut stage: Option<(i32, Stage)> = None;
+    // the size every kind was last shown in
+    let mut units = [0f32; 8];
     let (mut now_kind, mut mind) = (-1, crate::mode::Mode::default());
     let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
     let (mut near, mut thin_near): (Option<Stage>, Option<Stage>) = (None, None);
@@ -598,8 +617,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         if SIZE.load(Relaxed) != size || want != whole || cell(kind, size as f32) != s.cw {
             size = SIZE.load(Relaxed);
             // it stays where it is seen, it does not drift to or from the middle
-            if s.unit > 0. && size > 0 && whole == want && s.unit != size as f32 {
-                b.resized(s.unit / size as f32);
+            if let Some(k) = rescale(&mut units[kind as usize], size as f32) {
+                b.resized(k);
             }
             whole = want;
             s.size(whole.0, whole.1, cell(kind, size as f32), size as f32);
