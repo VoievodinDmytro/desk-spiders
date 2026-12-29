@@ -91,7 +91,7 @@ Every slider has its own way back to the first value, all the settings can be re
 
 **macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`. Everything is in the menu: any click on the spider in the menu bar.
 
-**Linux:** build it yourself, see [Linux](#linux). A right click on the spider opens the menu.
+**Linux:** take `desk-spiders-linux-x86_64` from [Releases](../../releases) or build it yourself, see [Linux](#linux). A right click on the spider opens the menu.
 
 English and Ukrainian: it follows your system, or you choose.
 
