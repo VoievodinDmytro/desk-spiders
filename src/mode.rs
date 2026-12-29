@@ -299,11 +299,12 @@ impl Mode {
 /// a living animal: nobody tells it what to do. It has a fright, a joy, a tiredness, and by them it chooses for a while one of the tempers above
 pub const MAY: [&str; 4] = ["Stalks the mouse", "Gets frightened", "Dances", "Sleeps"];
 /// bold, shy, merry, lazy: tarantula, widow, widow on her thread, harvestman
-pub const BORN: [[f32; 4]; 6] = [
+pub const BORN: [[f32; 4]; 7] = [
     [0.70, 0.25, 0.25, 0.35],
     [0.25, 0.90, 0.30, 0.30],
     [0.0, 0.30, 0.35, 0.40],
     [0.05, 0.50, 0.90, 0.20],
     [0.95, 0.20, 0.60, 0.20],
     [0.45, 0.65, 0.20, 0.35],
+    [0.0, 1.0, 0.0, 0.2],
 ];

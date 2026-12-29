@@ -80,6 +80,14 @@ pub trait Animal {
     fn strung(&mut self, _silk: [[(V, V); 2]; 2]) {}
     /// a place well inside the web, among its threads
     fn harp_seat(&mut self, _at: V) {}
+    /// small and thin: solid under its letters, or it looks like smoke
+    fn solid(&self) -> bool {
+        false
+    }
+    /// draws the feet in towards the body by this part of their reach
+    fn tuck(&mut self, _: f32) {}
+    /// in place: 1 drumming, 2 swaying, 3 treading round, 4 asleep with the legs drawn in, 0 none
+    fn jig(&mut self, _: u8) {}
     fn step(&mut self, dt: f32, touch: Option<V>);
     fn place(&self) -> V;
     fn limbs(&self) -> &[Limb];
@@ -823,6 +831,13 @@ pub struct Beast {
     waving: bool,
     aim: f32,
     more: bool,
+    /** see Animal::jig: which, is it still wanted, how far in (0..1), seconds of it, the step of the treading and its set of four */
+    jigging: u8,
+    jig_on: bool,
+    jig_k: f32,
+    jig_t: f32,
+    tread_u: f32,
+    tread_set: usize,
     pub quirk: Habit,
     /** the thing it looks at, how long it still minds it, till the next turn, where the retinas point, the head aside */
     seen: Option<V>,
@@ -922,6 +937,7 @@ pub struct Beast {
     aloft: f32,
     limbs: Vec<Limb>,
     balls: Vec<Ball>,
+    tucked: f32,
     /** of a slow led one: the way still to go of its burst, the stand after it and how long that will be */
     lope: V,
     hush: f32,
@@ -957,6 +973,30 @@ pub struct Beast {
 impl Animal for Beast {
     fn tempo(&mut self, k: f32) {
         self.tempo = k;
+    }
+    fn solid(&self) -> bool {
+        crate::house::is(&self.k)
+    }
+    fn jig(&mut self, which: u8) {
+        self.jig_on = which != 0;
+        if which != 0 && which != self.jigging {
+            self.jigging = which;
+            self.jig_t = 0.;
+            self.jig_k = 0.;
+            self.tread_u = 1.;
+            if which == 3 {
+                for f in &mut self.feet {
+                    f.u = 1.;
+                    f.z0 = 0.;
+                }
+            }
+        }
+    }
+    fn tuck(&mut self, k: f32) {
+        self.tucked += (k - self.tucked) * 0.3;
+        if self.tucked < 0.005 {
+            self.tucked = 0.;
+        }
     }
     fn why(&self) -> (bool, bool, [u8; 8]) {
         let mut c = self.cause;
@@ -1043,7 +1083,9 @@ impl Animal for Beast {
         !self.k.leap && !self.k.probe && !self.k.gloss && !crate::huntsman::flat(&self.k)
     }
     fn strike(&self) -> f32 {
-        if self.grabs() {
+        if crate::house::is(&self.k) {
+            4.5
+        } else if self.grabs() {
             3.3 /* from ambush, short and straight: the body goes less than its length */
         } else if self.k.probe {
             5.6 /* a harvestman only pounces */
@@ -1077,7 +1119,11 @@ impl Animal for Beast {
     fn tiny(&self) -> u8 {
         if self.k.leap {
             2
-        } else if self.k.probe || self.k.gloss || crate::huntsman::flat(&self.k) {
+        } else if crate::house::is(&self.k)
+            || self.k.probe
+            || self.k.gloss
+            || crate::huntsman::flat(&self.k)
+        {
             0
         } else {
             1
@@ -1288,6 +1334,13 @@ impl Beast {
             soft: 1.,
         };
         let mut s = Beast {
+            jigging: 0,
+            jig_on: false,
+            jig_k: 0.,
+            jig_t: 0.,
+            tread_u: 1.,
+            tread_set: 1,
+            tucked: 0.,
             snatch: -1.,
             quarry: V(0., 0., 0.),
             hidden: false,
@@ -1417,13 +1470,21 @@ impl Beast {
         self.p
             + V(self.v * later, 0., 0.).turn(self.h + self.w * later / 2.)
             + V(a.cos() * l.reach, a.sin() * l.reach, 0.).turn(self.h + self.w * later)
+                * (1. - self.tucked)
+                * if i < 2 && crate::house::is(&self.k) {
+                    /* on the run its first feet come down nearer: the knee has to bend */
+                    1. - 0.18 * (self.v.abs() / self.k.quick[0]).min(1.)
+                } else {
+                    1.
+                }
     }
     fn go(&mut self, m: Mood) {
         self.mood = m;
         self.clock = 0.;
     }
     fn still(&self) -> bool {
-        self.quirk.still()
+        self.jigging == 0
+            && self.quirk.still()
             && self.rock == [0.; 2]
             && self.gaze == [0.; 2]
             && self.act < 0
@@ -2188,10 +2249,7 @@ impl Beast {
         }
         let were = self.w;
         let stride = self.stepping.is_some()
-            || (snap || quick || self.k.leap)
-                && self.hop == 0.
-                && self.dash.is_none()
-                && turn.abs() > if self.v.abs() >= 1.5 { 0.5 } else { 0.14 };
+            || !crate::house::is(&self.k) /* it comes round on the run */ && (snap || quick || self.k.leap) && self.hop == 0. && self.dash.is_none() && turn.abs() > if self.v.abs() >= 1.5 { 0.5 } else { 0.14 };
         if !stride {
             self.w += ({
                 let most = if snap {
@@ -2345,6 +2403,36 @@ impl Beast {
         } else {
             self.k.pace
         });
+        if self.jigging != 0 {
+            self.jig_t += dt;
+            self.jig_k += (self.jig_on as i32 as f32 - self.jig_k)
+                * ez(
+                    dt,
+                    if self.jigging == 4 && self.jig_on {
+                        2.2
+                    } else {
+                        8.
+                    },
+                );
+            if !self.jig_on && (self.jigging == 3 || self.jig_k < 0.02) {
+                self.jigging = 0;
+                self.jig_k = 0.;
+            }
+        }
+        if self.jigging == 3 {
+            self.tread(dt);
+        }
+        if self.jigging == 4 {
+            for i in 0..8 {
+                let to = self.p + (self.home(i, 0.) - self.p) * (1. - 0.30 * self.jig_k);
+                let f = &mut self.feet[i];
+                let z = f.at.2;
+                f.at = f.at + (V(to.0, to.1, z) - f.at) * ez(dt, 6.);
+                f.u = 1.;
+                f.z0 = 0.;
+            }
+        }
+        let held_still = self.jigging == 3 || self.jigging == 4;
         // the real gait, one for every speed and for turning: four legs stand like nails while the other four fly, then they change. The clock is the ground that passes under the feet
         self.bolts = !self.k.leap && self.v.abs() > if self.bolts { 3.3 } else { 3.95 }; /* the cartoon walks in its own way, but in a dash the slow wave cannot keep up and the hind legs would drag */
         let race = self.stepping.is_none()
@@ -2357,7 +2445,8 @@ impl Beast {
             && self.hop == 0.
             && self.dance < 0.02
             && self.m < 0.02
-            && self.over < 0.01;
+            && self.over < 0.01
+            && !held_still;
         if race {
             let reach = self.k.legs.iter().map(|l| l.reach).fold(9., f32::min);
             let ground = self.v.abs()
@@ -2563,7 +2652,7 @@ impl Beast {
         if !race && self.k.probe {
             self.gait += dt * self.v.abs() / 3.6;
         }
-        if !race && self.stepping.is_none() {
+        if !race && !held_still && self.stepping.is_none() {
             for f in &mut self.feet {
                 if f.u < 1. {
                     f.fly(dt);
@@ -2577,7 +2666,7 @@ impl Beast {
             .collect();
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (miss, i) in order {
-            if self.hop >= 1. || race || self.waving || self.stepping.is_some() {
+            if self.hop >= 1. || race || held_still || self.waving || self.stepping.is_some() {
                 break;
             }
             let air = |j: usize| self.feet[j].u < 0.82;
@@ -2647,6 +2736,50 @@ impl Beast {
     }
     fn went_up(&mut self, i: usize) {
         self.ups[i] = [(self.t, self.gone), self.ups[i][0]];
+    }
+    /// treading round on the spot: two fours by turns; the body turns a little at each step and every foot is put down again in its own sector,
+    /// half a step ahead, so no leg comes within some 25 degrees of its neighbour
+    fn tread(&mut self, dt: f32) {
+        const LONG: f32 = 0.20;
+        const BY: f32 = 0.24;
+        let set = |i: usize| (i / 2 + i % 2) % 2;
+        if self.tread_u >= 1. {
+            self.tread_set ^= 1;
+            self.tread_u = 0.;
+            for i in 0..8 {
+                if set(i) == self.tread_set {
+                    let l = &self.k.legs[i / 2];
+                    let a = l.angle.to_radians() * side(i) + self.h + BY * 1.5;
+                    let new = self.p + V(a.cos(), a.sin(), 0.) * l.reach;
+                    let f = &mut self.feet[i];
+                    f.old = f.at;
+                    f.new = V(new.0, new.1, f.at.2);
+                    f.z0 = 0.;
+                    f.pace = LONG;
+                    f.soft = 1.;
+                }
+            }
+        }
+        let u = (self.tread_u + dt.min(1. / 30.) / LONG).min(1.);
+        let dh = BY * (u - self.tread_u);
+        self.tread_u = u;
+        self.h += dh;
+        self.face = self.h;
+        self.w = 0.;
+        for i in 0..8 {
+            if set(i) != self.tread_set {
+                self.feet[i].u = 1.;
+                continue;
+            }
+            let p = self.p;
+            let f = &mut self.feet[i];
+            let (a, b, e) = ((f.old - p).flat(), (f.new - p).flat(), smooth(u));
+            let from = a.1.atan2(a.0);
+            let at = from + around(b.1.atan2(b.0) - from) * e;
+            let r = a.len() + (b.len() - a.len()) * e;
+            f.at = V(p.0 + at.cos() * r, p.1 + at.sin() * r, f.at.2);
+            f.u = u;
+        }
     }
     /// turning where it stands, as real ones do: two sets of legs by turns. The standing set holds its points on the floor while the body swings round over it,
     /// the other goes by an arc a little ahead of the turn. The body turns only as far as the step goes, so no foot has to leap after it.
@@ -3570,8 +3703,28 @@ impl Beast {
         } // the front legs are drawn in under it
         if self.upright > 0. && k == 0 && self.grab < 0.5 {
             let u = self.upright;
-            tip = tip + V(0.18 * u, 0., 0.62 * u).turn(self.h);
+            tip = tip
+                + if crate::house::is(&self.k) {
+                    /* thrown up and apart, or it is not seen from above */
+                    V(0.9, 0.9 * sd, 1.3) * u
+                } else {
+                    V(0.18 * u, 0., 0.62 * u)
+                }
+                .turn(self.h);
         } // the front pair is raised: ready
+          // drumming: the first pair held up, striking by turns in bursts of three to five, then a rest
+        if self.jigging == 1 && k == 0 {
+            let (hit, on) = drum(self.jig_t);
+            let down = if on && (hit.floor() as i32 + (sd < 0.) as i32) % 2 == 0 {
+                (PI * hit.fract()).sin()
+            } else {
+                0.
+            }; /* up is also forward and apart: from above height alone is not seen */
+            tip = tip
+                + (V(0.35, 1.1 * sd, 1.45) * (1. - down) + V(-0.1, -0.2 * sd, 0.05) * down)
+                    .turn(self.h)
+                    * self.jig_k;
+        }
         if self.grab > 0. && k == 0 {
             let q = self.at_prey + V(0.16, 0.30 * sd, 0.04).turn(self.h);
             let g = smooth(self.grab);
@@ -3603,6 +3756,15 @@ impl Beast {
         let n = (V(0., 0., 1.) - g * g.2 + V(1e-6, 1e-6, 1e-6)).unit();
         let n = if crate::huntsman::flat(&self.k) {
             crate::huntsman::knee(g, k, sd)
+        } else if crate::house::is(&self.k) && k == 0 {
+            /* a little outwards too, or from above an upright bend reads as a straight stick; more and the legs cross */
+            let aside = V(-g.1, g.0, 0.).unit();
+            let aside = if aside.dot(out(m, V(0., sd, 0.))) < 0. {
+                aside * -1.
+            } else {
+                aside
+            };
+            (n + aside * 0.22).unit()
         } else {
             n
         };
@@ -3836,11 +3998,16 @@ impl Beast {
                     - 0.17 * go / (1. + 0.10 * self.v.abs()) * (self.gait * 4. * PI).cos(),
             );
         } // on such legs the body rocks as if on springs
+        if self.jigging == 2 {
+            let w = self.jig_t * 3.1;
+            o = o + V(0., 0.82 * w.sin(), -0.10 * w.cos().abs()).turn(self.h) * self.jig_k;
+        }
         let mut l = std::mem::take(&mut self.limbs);
         let mut bs = std::mem::take(&mut self.balls);
         l.clear();
         bs.clear();
         let own = self.jerks
+            && self.jigging == 0
             && self.go.iter().all(|x| *x == 0.)
             && self.meme == 0
             && self.dance < 0.02
@@ -3967,6 +4134,13 @@ impl Beast {
             } else {
                 out(&m, tap)
             };
+            let tap = if self.jigging == 1 {
+                tap + V(0.45, 0.25 * q, 0.9).turn(self.h)
+                    * (self.t * 20. + q * 1.57).sin().max(0.)
+                    * self.jig_k
+            } else {
+                tap
+            };
             let mut p = [p[0], p[1] + tap * 0.25, p[2] + tap * 0.7, p[3] + tap];
             {
                 /* in the frame of the body itself, or every dip of it would drag them */
@@ -3980,9 +4154,13 @@ impl Beast {
                 let now = self.palps[(q < 0.) as usize].run(
                     was,
                     2,
-                    if own { self.dt } else { 0. },
+                    if own && self.jigging != 1 {
+                        self.dt
+                    } else {
+                        0.
+                    },
                     0.07,
-                    own,
+                    own && self.jigging != 1,
                 );
                 if let Some(now) = now {
                     for n in 0..3 {
@@ -4023,7 +4201,13 @@ impl Beast {
         for u in &self.k.body {
             let f = if u.tail { &t } else { &m };
             bs.push(Ball {
-                at: o + out(f, u.at),
+                at: o
+                    + out(f, u.at)
+                    + if self.jigging == 1 && u.tail {
+                        V(0., 0.20 * (self.t * 30.).sin(), 0.).turn(self.h) * self.jig_k
+                    } else {
+                        V(0., 0., 0.)
+                    },
                 half: u.half * if u.tail { br } else { 1. },
                 m: *f,
                 col: u.col,
@@ -4211,5 +4395,24 @@ impl Skin {
             self.base
         })
         .map(|v| (v * k).min(1.))
+    }
+}
+
+/// where the drumming is, `t` seconds from its start: the number of the stroke and the part of it, and is it a burst or the rest after one
+fn drum(t: f32) -> (f32, bool) {
+    const STROKE: f32 = 0.30;
+    let mut left = t;
+    let mut n = 0u32;
+    loop {
+        let strokes = 3 + (n * 7 + 1) % 3;
+        let burst = strokes as f32 * STROKE;
+        if left < burst {
+            return (left / STROKE, true);
+        }
+        left -= burst + 0.75;
+        if left < 0. {
+            return (0., false);
+        }
+        n += 1;
     }
 }

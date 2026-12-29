@@ -16,6 +16,8 @@ struct Thread {
     numb: f32,
 }
 pub struct Web {
+    /** the little one's: a dense patch with a funnel, nobody spins or tears it */
+    pub patch: bool,
     pub w: usize,
     pub h: usize,
     pub right: bool,
@@ -172,6 +174,7 @@ impl Web {
             }
         }
         Web {
+            patch: false,
             w,
             h,
             right,
@@ -199,6 +202,138 @@ impl Web {
             next: 90.,
             stroll: 6.,
         }
+    }
+    /// the little house spider's: a sheet in the very corner, thickening into the mouth of a funnel; `span` is its width over the legs
+    pub fn funnel(
+        seed: u64,
+        whole: (i32, i32),
+        corner: (bool, bool),
+        floor: f32,
+        span: f32,
+    ) -> Web {
+        let mut q = Web::new(seed, whole, corner, floor, true);
+        let mut d = Dice(seed.wrapping_mul(7919) | 1);
+        let side = |k: f32, step: usize| (span * k) as usize / step * step;
+        let (w, h) = (side(2.4, 4), side(2.1, 8));
+        let (fw, fh) = (w as f32 - 6., h as f32 - 6.);
+        let m = 0.55 * span;
+        let thread = |line: Vec<P>| Thread {
+            straight: (line[0], line[line.len() - 1]),
+            line,
+            laid: 9.,
+            cut: -1.,
+            hold: 1.,
+            numb: 0.,
+        };
+        let mut threads = vec![];
+        // a few threads out of the mouth, to the two walls and into the open
+        let n = 11;
+        for i in 0..n {
+            let u = i as f32 / (n - 1) as f32;
+            let a = -2.6 + 5.2 * u;
+            let out = (0.62 + a * 0.62 + d.from(-0.08, 0.08)).clamp(-0.9, 2.5);
+            let end = if i < 2 {
+                (fw * d.from(0.6, 1.), 0.)
+            } else if i >= n - 2 {
+                (0., fh * d.from(0.6, 1.))
+            } else {
+                let r = span * d.from(0.9, 1.55);
+                (m + out.cos() * r, m + out.sin() * r)
+            };
+            let end = (end.0.clamp(0., fw), end.1.clamp(0., fh));
+            let from = (m + (end.0 - m) * 0.18, m + (end.1 - m) * 0.18);
+            let sag = d.from(0., 7.);
+            threads.push(thread(
+                (0..=12)
+                    .map(|k| {
+                        let z = k as f32 / 12.;
+                        let bow = sag * (z * std::f32::consts::PI).sin();
+                        (
+                            from.0 + (end.0 - from.0) * z + bow * 0.7,
+                            from.1 + (end.1 - from.1) * z + bow * 0.7,
+                        )
+                    })
+                    .collect(),
+            ));
+        }
+        // a few across, only near the mouth: the edges stay sparse
+        for r in 1..=3 {
+            let q = [0.08, 0.22, 0.45][r - 1];
+            let line: Vec<P> = (0..n)
+                .map(|i| {
+                    let l = &threads[i].line;
+                    let at = ((q + d.from(-0.04, 0.04)).clamp(0., 1.) * 12.).round() as usize;
+                    l[at.min(12)]
+                })
+                .collect();
+            threads.push(thread(line));
+        }
+        // the funnel: rings that draw together towards the corner
+        for r in 0..7 {
+            let k = r as f32 / 6.;
+            let (c, rad) = (m - span * 0.24 * (1. - k), span * (0.05 + 0.23 * k));
+            threads.push(thread(
+                (0..=14)
+                    .map(|i| {
+                        let a = i as f32 / 14. * std::f32::consts::TAU;
+                        let z = rad * d.from(0.9, 1.1);
+                        (c + a.cos() * z, c + a.sin() * z)
+                    })
+                    .collect(),
+            ));
+        }
+        q.patch = true;
+        q.threads = threads;
+        (q.w, q.h, q.old) = (w, h, vec![0.; w * h]);
+        q
+    }
+    /// the small web is too fine for letters: they would fall apart into blots on a dark wall. Hair lines, fainter away from the corner, and the dark of the funnel's throat
+    fn draw_patch(&self, out: &mut [u8]) -> (usize, usize, usize, usize) {
+        let (w, h) = (self.w, self.h);
+        let m = w as f32 * 0.55 / 2.4;
+        let mut mask = vec![0f32; w * h];
+        for t in &self.threads {
+            for s in t.line.windows(2) {
+                let (a, b) = (s[0], s[1]);
+                let (x0, x1) = (
+                    (a.0.min(b.0) - 1.).max(0.) as usize,
+                    ((a.0.max(b.0) + 2.).max(0.) as usize).min(w),
+                );
+                let (y0, y1) = (
+                    (a.1.min(b.1) - 1.).max(0.) as usize,
+                    ((a.1.max(b.1) + 2.).max(0.) as usize).min(h),
+                );
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let v = (1.1 - off((x as f32 + 0.5, y as f32 + 0.5), a, b)).clamp(0., 1.);
+                        mask[y * w + x] = mask[y * w + x].max(v);
+                    }
+                }
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let p = (x as f32 + 0.5, y as f32 + 0.5);
+                let fade = (1.15 - far(p, (m, m)) / (w as f32 * 0.8)).clamp(0.25, 1.);
+                let silk = mask[y * w + x] * fade * 0.8;
+                // the throat: a soft dark spot between the mouth and the corner
+                let dark = (1. - far(p, (m * 0.62, m * 0.62)) / (m * 0.62)).clamp(0., 1.) * 0.65;
+                let alpha = silk + dark * (1. - silk);
+                let o = ((if self.low { h - 1 - y } else { y }) * w
+                    + if self.right { w - 1 - x } else { x })
+                    * 4;
+                for (q, col) in [178f32, 158., 146.].into_iter().enumerate() {
+                    out[o + q] = (col * silk) as u8;
+                }
+                out[o + 3] = (alpha * 255.) as u8;
+            }
+        }
+        (0, 0, w, h)
+    }
+    /// where the little one sits: at the mouth of its funnel
+    pub fn mouth(&self) -> P {
+        let m = self.w as f32 * 0.55 / 2.4;
+        self.flat((m, m))
     }
     fn flat(&self, p: P) -> P {
         (
@@ -570,7 +705,12 @@ impl Web {
         let had = self.threads.iter().filter(|t| t.laid >= 0.).count();
         let mut news = std::mem::take(&mut self.again);
         let swift = far(a, b) / dt.max(1e-3);
-        if !first && swift > 1500. && b.0.min(a.0) < self.w as f32 && b.1.min(a.1) < self.h as f32 {
+        if !first
+            && !self.patch
+            && swift > 1500.
+            && b.0.min(a.0) < self.w as f32
+            && b.1.min(a.1) < self.h as f32
+        {
             for t in &mut self.threads {
                 if t.laid < 0. {
                     continue;
@@ -645,6 +785,9 @@ impl Web {
     }
     /// gives the rectangle of the picture that has changed: left, top, right, bottom
     pub fn draw(&mut self, out: &mut [u8]) -> (usize, usize, usize, usize) {
+        if self.patch {
+            return self.draw_patch(out);
+        }
         thread_local! { static SPARE: std::cell::Cell<Vec<f32>> = Default::default(); }
         let (w, h) = (self.w, self.h);
         let mut mask = SPARE.take();
@@ -752,7 +895,7 @@ impl Web {
                 }
             }
             // glue: small drops on the outer threads; a drawn string carries its own along
-            if t.laid > 0.8 && i < 9 && i > 3 {
+            if t.laid > 0.8 && i < 9 && i > 3 && !self.patch {
                 let mut gone = 0f32;
                 let total: f32 = plain.windows(2).map(|s| far(s[0], s[1])).sum();
                 for s in plain.windows(2) {
@@ -860,6 +1003,94 @@ impl Web {
         SPARE.set(std::mem::replace(&mut self.old, mask));
         new
     }
+}
+/// which web the chosen kind has: none, `Some(true)` the little one's patch, `Some(false)` a widow's cobweb. `living`: in the real program, not a check;
+/// `harp`: the one on a thread plays it; `off`: switched off in the settings
+pub fn wanted(kind: i32, living: bool, harp: bool, off: bool) -> Option<bool> {
+    let little = kind == crate::house::KIND;
+    if off {
+        None
+    } else if little {
+        Some(true)
+    } else if (living || kind == 2 && harp) && (kind == 1 || kind == 2) {
+        Some(false)
+    } else {
+        None
+    }
+}
+/// takes away a web that is of the wrong sort, or a patch spun for another size; `span`: the little one's width over the legs
+pub fn drop_wrong(web: &mut Option<Web>, patch: bool, span: f32) {
+    if web.as_ref().map_or(false, |q| {
+        q.patch != patch || patch && q.w != (span * 2.4) as usize / 4 * 4
+    }) {
+        *web = None;
+    }
+}
+/// where the little one's home is, if the web at hand is its own
+pub fn den(web: &Option<Web>) -> Option<P> {
+    web.as_ref().filter(|q| q.patch).map(|q| q.mouth())
+}
+#[test]
+fn every_kind_gets_its_own_web() {
+    let (whole, span) = ((1920, 1080), 79.);
+    let mut web: Option<Web> = None;
+    // one pass of the program's loop: the kind chosen now, is the web switched off, the corner drawn by lot
+    let frame = |web: &mut Option<Web>, kind: i32, off: bool, c: i32, span: f32| match wanted(
+        kind, true, false, off,
+    ) {
+        Some(patch) => {
+            drop_wrong(web, patch, span);
+            let corner = (c & 1 == 1, c & 2 == 2);
+            if web.is_none() {
+                *web = Some(if patch {
+                    Web::funnel(7, whole, corner, 1040., span)
+                } else {
+                    Web::new(7, whole, corner, 1040., false)
+                });
+            }
+        }
+        None => *web = None,
+    };
+    for (kind, patch) in [
+        (1, Some(false)),
+        (6, Some(true)),
+        (2, Some(false)),
+        (6, Some(true)),
+        (0, None),
+        (6, Some(true)),
+        (1, Some(false)),
+        (3, None),
+        (4, None),
+        (5, None),
+        (6, Some(true)),
+    ] {
+        frame(&mut web, kind, false, 1, span);
+        assert_eq!(web.as_ref().map(|q| q.patch), patch, "kind {kind}");
+        assert_eq!(den(&web).is_some(), patch == Some(true), "kind {kind}");
+    }
+    // switched off and on again
+    frame(&mut web, 6, true, 1, span);
+    assert!(web.is_none() && den(&web).is_none());
+    frame(&mut web, 6, false, 1, span);
+    assert!(den(&web).is_some());
+    // every corner: the mouth is where the little one can sit, near its own corner
+    for c in 0..4 {
+        web = None;
+        frame(&mut web, 6, false, c, span);
+        let (x, y) = den(&web).unwrap();
+        let corner = ((c & 1) as f32 * 1920., if c & 2 == 2 { 1040. } else { 0. });
+        assert!(
+            (x - corner.0).abs() >= 0.45 * span
+                && (x - corner.0).abs() < 0.7 * span
+                && (y - corner.1).abs() >= 0.45 * span
+                && (y - corner.1).abs() < 0.7 * span,
+            "corner {c}: {x} {y}"
+        );
+    }
+    // another size of the slider: spun again
+    let was = web.as_ref().unwrap().w;
+    frame(&mut web, 6, false, 0, 130.);
+    assert!(web.as_ref().unwrap().w > was);
 }
 /// how much the mouse moves near every corner (left, right, lower left, lower right): a widow lives where nobody disturbs her
 #[derive(Default)]

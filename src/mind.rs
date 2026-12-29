@@ -38,7 +38,7 @@ struct Sense {
 pub fn sight(kind: usize) -> f32 {
     SENSE[kind].sight * 3.
 }
-const SENSE: [Sense; 6] = [
+const SENSE: [Sense; 7] = [
     Sense {
         sight: 3.2,
         wide: 1.7,
@@ -86,6 +86,14 @@ const SENSE: [Sense; 6] = [
         sit: 0.20,
         roam: 0.9,
         dark: 0.8,
+    },
+    Sense {
+        sight: 3.0,
+        wide: 2.0,
+        feel: 1.0,
+        sit: 0.5,
+        roam: 0.6,
+        dark: 0.3,
     },
 ];
 /// what it was born like. The wants are pushed, nothing is ordered; the memory goes on working, so even an evil one can be tamed
@@ -294,7 +302,13 @@ pub fn status() -> String {
     )
 }
 pub struct Mind {
+    /** the mouth of the little one's funnel */
+    pub den: Option<(f32, f32)>,
+    /** the one thing it has been told to do, see house::Life */
+    pub only: i32,
     lurk: Option<crate::huntsman::Lurk>,
+    /** the house spider lives by its own rules */
+    house: Option<crate::house::Life>,
     /// what stays: fear and comfort of places, trust from -1 to 1, how used it is to a mouse that rushes about
     pub fear: [f32; N],
     pub cosy: [f32; N],
@@ -527,7 +541,10 @@ impl Mind {
 impl Mind {
     pub fn new(seed: u64) -> Mind {
         Mind {
+            den: None,
+            only: 0,
             lurk: None,
+            house: None,
             fear: [0.; N],
             cosy: [0.; N],
             trust: 0.,
@@ -677,6 +694,65 @@ impl Mind {
         self.again = 0.;
         self.reached = 0.;
     }
+    /// the little one: afraid of the mouse whatever its nature and however used to you; only trust and age are remembered
+    fn at_home(
+        &mut self,
+        own: usize,
+        b: &mut dyn Animal,
+        s: &Stage,
+        mouse: (f32, f32),
+        whole: (i32, i32),
+        click: Option<(f32, f32)>,
+        dt: f32,
+    ) {
+        let seed = (self.dice.one() * 1e9) as u64;
+        let l = self
+            .house
+            .get_or_insert_with(|| crate::house::Life::new(seed));
+        l.nature(own);
+        l.only = self.only;
+        l.typing = self.typing;
+        l.home = self.den;
+        if self.fresh {
+            self.fresh = false;
+            self.trust = OWN[own].base;
+        }
+        let me = s.pixel(s.world_of(b));
+        if let Some(c) = click {
+            if (c.0 - me.0).hypot(c.1 - me.1) < 2.5 * s.unit {
+                l.scare();
+            } else if self.only == 4 {
+                l.call(c, whole);
+            }
+        }
+        let hunting = self.busy;
+        if !hunting {
+            b.fear(None);
+            b.sleep(false);
+            b.dance(false);
+            b.shake(false);
+            b.meme(0);
+            b.stay(true);
+        }
+        // while it cleans itself nothing but the mouse moves it
+        let busy_washing = b.washes() && (mouse.0 - me.0).hypot(mouse.1 - me.1) > 20. * s.unit;
+        l.step(b, s, Some(mouse), whole, hunting || busy_washing, dt);
+        use crate::house::Act;
+        self.want = match l.act {
+            Act::Flinch | Act::Flee | Act::Rear | Act::Still | Act::Back => 2,
+            _ if hunting => 1,
+            Act::Stalk => 1,
+            Act::Dance => 6,
+            Act::Sleep => 3,
+            Act::Run | Act::Turn | Act::Peek | Act::Circle => 4,
+            _ => 0,
+        };
+        self.hunger = (self.hunger + dt / 600.).min(1.);
+        self.age += dt / 60.;
+        AGE.store(self.age as i32, Relaxed);
+        TRUST.store((self.trust * 100.) as i32, Relaxed);
+        WANT.store(self.want as i32, Relaxed);
+    }
     pub fn step(
         &mut self,
         kind: usize,
@@ -690,6 +766,10 @@ impl Mind {
         dt: f32,
     ) -> Option<(f32, f32)> {
         s.camera();
+        if kind == crate::house::KIND as usize {
+            self.at_home(own.clamp(0, 6) as usize, b, s, mouse, whole, click, dt);
+            return None;
+        }
         let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
         let body = s.world_of(b);
         let gap =

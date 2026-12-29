@@ -213,6 +213,7 @@ fn named(kind: usize) -> &'static str {
         pick("косарик", "harvestman"),
         pick("скакун", "jumping spider"),
         pick("мисливець", "huntsman"),
+        pick("домовик", "house spider"),
     ][kind]
 }
 /// what is asked before it forgets: whom, and then the farewell

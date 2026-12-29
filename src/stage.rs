@@ -67,6 +67,9 @@ pub struct Stage {
     reach: f32,
     left: [i32; 2],
     cut: i32,
+    pub lean: Option<f32>,
+    /** its body is filled with its own colour under the letters */
+    pub solid: bool,
     /** how wide the canvas is, in units: all the legs must fit */
     span: f32,
     /// Animal::tiny
@@ -175,6 +178,8 @@ impl Stage {
                 lit: 0.,
                 mid: 0.,
                 day: -1.,
+                lean: None,
+                solid: kind.solid(),
                 hangs: kind.hangs(),
                 gloss: kind.glossy(),
                 post: [0; 2],
@@ -301,6 +306,7 @@ impl Stage {
         self.worn = 0;
         (self.hangs, self.gloss, self.span) = (kind.hangs(), kind.glossy(), kind.span());
         self.tiny = kind.tiny();
+        self.solid = kind.solid();
         let z = V(0., 0., 0.);
         (self.pos, self.tap) = (z, V(0., 0., -99.));
         (self.t, self.aged, self.speed, self.torn) = (0., 0., 0., 0.);
@@ -320,6 +326,12 @@ impl Stage {
         if self.unit > 0. {
             /* 18 degrees off straight down: the legs stand apart, the body keeps its depth */
             self.o = V(0., -10.655, 32.792);
+            if let Some(d) = self.lean {
+                let d = d
+                    .max(0.5 /* straight down the camera has no up */)
+                    .to_radians();
+                self.o = V(0., -34.48 * d.sin(), 34.48 * d.cos());
+            }
             self.f = (self.o * -1.).unit();
             self.k = self.unit / self.cw as f32 * 3. * 34.5;
         } else {
@@ -481,6 +493,7 @@ impl Stage {
         window: Option<(i32, i32)>,
     ) {
         unsafe {
+            let back = if self.solid && back == 4 { 3 } else { back };
             let skin = &SKINS[self.skin];
             if self.worn != self.skin {
                 self.worn = self.skin;
@@ -677,7 +690,17 @@ impl Stage {
                         _ => 1.,
                     }
                 };
-                (g.Uniform1f)(g.at(p, "bright"), self.bright * even);
+                (g.Uniform1f)(
+                    g.at(p, "bright"),
+                    self.bright
+                        * even
+                        * if self.solid {
+                            1. + (0.5 - 0.35 * ((self.unit - 13.) / 17.).clamp(0., 1.)/* a big one needs less help on the dark */)
+                                * (1. - self.day.clamp(0., 1.))
+                        } else {
+                            1.
+                        },
+                );
                 (g.Uniform1f)(g.at(p, "clear"), self.clear);
                 (g.Uniform1i)(g.at(p, "back"), back);
                 (g.Uniform2f)(g.at(p, "open"), edge * m, lift * m);

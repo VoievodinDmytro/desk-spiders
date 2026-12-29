@@ -9,6 +9,8 @@ mod debut;
 mod desk;
 mod fly;
 mod gl;
+mod house;
+mod housecheck;
 mod huntsman;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod keep;
@@ -44,7 +46,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as sys;
 fn kind(s: &str) -> i32 {
-    if s.contains("hunts") {
+    if s.contains("house") {
+        6
+    } else if s.contains("hunts") {
         5
     } else if s.contains("jump") {
         4
@@ -63,6 +67,7 @@ fn main() {
     let w = |i: usize| a.get(i).map(|s| s.as_str()).unwrap_or("");
     std::panic::set_hook(Box::new(|e| sys::say(&format!("{e}"))));
     match w(0) {
+        "--house" => housecheck::check(w(1), w(2)),
         "--shot"
             if ![
                 "tarantula",
@@ -71,13 +76,14 @@ fn main() {
                 "harvest",
                 "jump",
                 "hunts",
+                "house",
                 "window",
             ]
             .iter()
             .any(|n| w(2).contains(n)) =>
         {
             sys::say(&format!(
-                "--shot: unknown kind '{}': tarantula, widow, thread, harvest, jump, hunts or window",
+                "--shot: unknown kind '{}': tarantula, widow, thread, harvest, jump, hunts, house or window",
                 w(2)
             ));
             std::process::exit(2)

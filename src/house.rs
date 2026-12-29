@@ -1,0 +1,744 @@
+// The little house spider (Tegenaria / Eratigena): a long brown body with a herringbone of pale spots, long thin banded legs,
+// two spinnerets. It sits for long, crosses in a quick even run, and is afraid of the mouse.
+use crate::beast::{Animal, Beast, Kind, Leg, Lump, C};
+use crate::math::*;
+use crate::stage::Stage;
+use std::f32::consts::PI;
+
+/// no other animal has this mouth: that is how the shared code knows it, no field in Kind for it
+const JAW: f32 = 0.40;
+pub fn is(k: &Kind) -> bool {
+    k.jaw == JAW
+}
+/// the width of its letters in pixels: finer than on the others, or nothing is left of the shape
+pub const CELL: i32 = 2;
+/// pixels in one unit at which it is some 80 pixels across
+pub const UNIT: f32 = 13.;
+/// its place among the kinds
+pub const KIND: i32 = 6;
+/// ends of the size slider
+pub const SIZES: (i32, i32) = (10, 30);
+
+pub fn house() -> Kind {
+    // a negative blue asks the limb shader for dark bands
+    const BAND: C = [0.86, 0.64, -0.38];
+    const SHIN: C = [0.78, 0.56, -0.32];
+    const TIP: C = [0.62, 0.43, 0.24];
+    const SHIELD: C = [0.74, 0.52, 0.30];
+    const BELLY: C = [0.62, 0.43, 0.25];
+    const SILK: C = [0.80, 0.64, 0.44];
+    let leg = |x, y, angle, reach, bones| Leg {
+        root: V(x, y, -0.08),
+        angle,
+        reach,
+        bones,
+    };
+    let lump = |tail, at, half, col, kind| Lump {
+        tail,
+        at,
+        half,
+        col,
+        kind,
+    };
+    Kind {
+        high: 0.50,
+        speed: 2.0,
+        turn: 14.0,
+        lift: 0.18,
+        pace: 0.10,
+        up: 4,
+        legs: [
+            leg(0.26, 0.20, 27., 3.50, [1.44, 0.34, 1.22, 1.24, 0.43]),
+            leg(0.10, 0.26, 66., 2.62, [1.07, 0.27, 0.92, 0.89, 0.32]),
+            leg(-0.08, 0.26, 112., 2.40, [0.98, 0.25, 0.84, 0.80, 0.29]),
+            leg(-0.22, 0.20, 151., 3.42, [1.40, 0.33, 1.19, 1.19, 0.42]),
+        ],
+        thick: [0.070, 0.060, 0.046, 0.036, 0.028, 0.022],
+        paint: [
+            (SHIELD, SHIELD),
+            (BAND, BAND),
+            (SHIN, SHIN),
+            (BAND, BAND),
+            (TIP, TIP),
+        ],
+        fuzz: (3, 0.05),
+        body: vec![
+            lump(false, V(0.08, 0., 0.08), V(0.58, 0.44, 0.25), SHIELD, 1.),
+            lump(true, V(-1.22, 0., 0.14), V(0.94, 0.64, 0.44), BELLY, 14.),
+            lump(false, V(-0.42, 0., 0.02), V(0.14, 0.11, 0.09), SHIELD, 1.),
+            lump(true, V(-2.22, 0.15, 0.04), V(0.24, 0.075, 0.075), SILK, 1.),
+            lump(true, V(-2.22, -0.15, 0.04), V(0.24, 0.075, 0.075), SILK, 1.),
+        ],
+        beads: vec![],
+        coats: vec![],
+        feeler: 0.070,
+        palps: [SHIELD, SHIELD, TIP, TIP],
+        gloss: false,
+        stride: 1.0,
+        jaw: JAW,
+        probe: false,
+        leap: false,
+        quick: [10., 20.],
+    }
+}
+
+/// speeds in its own spans a second: an ordinary crossing and a flight (a real one reaches half a metre, some nine spans)
+const RUN: f32 = 3.9;
+const BOLT: f32 = 8.6;
+/// its width over the legs, in units
+pub const WIDE: f32 = 6.07;
+/// a mouse faster than this, pixels a second, is a sudden one
+const SUDDEN: f32 = 600.;
+/// natures, as in mind::SELVES; the others differ in nothing here
+const EVIL: usize = 1;
+const COWARD: usize = 3;
+const CURIOUS: usize = 4;
+const CLOWN: usize = 5;
+const SLEEPY: usize = 6;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    Sit,
+    Feel,
+    Turn,
+    Run,
+    Pause,
+    Flinch,
+    Rear,
+    Flee,
+    Peek,
+    Still,
+    Back,
+    Circle,
+    Stalk,
+    Dance,
+    Sleep,
+}
+
+pub struct Life {
+    pub act: Act,
+    left: f32,
+    to: (f32, f32),
+    dashes: u32,
+    /// how many of the next crossings are careful ones, after a fright
+    careful: u32,
+    was: Option<(f32, f32)>,
+    speed: f32,
+    nature: usize,
+    /// where the fright came from, while a curious one still means to look
+    peek: Option<(f32, f32)>,
+    span: f32,
+    /// "does one thing only": 1 stalks, 2 runs away, 3 sleeps, 4 walks about; 0 lives
+    pub only: i32,
+    /// where somebody is typing
+    pub typing: Option<(f32, f32)>,
+    /// the middle of the circle a clown runs
+    ring: (f32, f32),
+    /// the mouth of its funnel on the screen, when it has one
+    pub home: Option<(f32, f32)>,
+    /// which of its dances: 1 drumming, 2 treading round, 3 swaying
+    pub dance: u8,
+    /// seconds the mouse has not moved
+    still: f32,
+    /// caught at a dance: no threats, only away
+    shamed: bool,
+    pub dice: Dice,
+}
+
+impl Life {
+    pub fn new(seed: u64) -> Life {
+        let mut dice = Dice(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
+        let left = dice.from(2., 8.);
+        Life {
+            act: Act::Sit,
+            left,
+            to: (0., 0.),
+            dashes: 0,
+            careful: 0,
+            was: None,
+            speed: 0.,
+            nature: 0,
+            peek: None,
+            span: 85.,
+            only: 0,
+            typing: None,
+            ring: (0., 0.),
+            home: None,
+            dance: 0,
+            still: 0.,
+            shamed: false,
+            dice,
+        }
+    }
+    pub fn nature(&mut self, n: usize) {
+        self.nature = n;
+    }
+    fn go(&mut self, act: Act, left: f32) {
+        self.act = act;
+        self.left = left;
+    }
+    fn sit(&mut self, a: f32, b: f32) {
+        let k = if self.only == 4 {
+            0.1
+        } else if self.nature == SLEEPY {
+            2.5
+        } else if self.nature == CURIOUS {
+            0.6
+        } else {
+            1.
+        };
+        let wait = self.dice.from(a, b) * k;
+        self.go(Act::Sit, wait);
+    }
+    /// something sudden: a start, then away
+    pub fn scare(&mut self) {
+        if !matches!(self.act, Act::Flinch | Act::Rear | Act::Flee) {
+            let wait = self.dice.from(0.08, 0.20);
+            self.go(Act::Flinch, wait);
+        }
+    }
+
+    /// for the checks: the sit is over
+    pub fn hurry(&mut self) {
+        self.left = 0.;
+    }
+    /// a double click far from it while it walks about
+    pub fn call(&mut self, to: (f32, f32), whole: (i32, i32)) {
+        self.to = inside(to, whole, self.span);
+        self.dashes = 1;
+        self.go(Act::Turn, 0.5);
+    }
+
+    /// one frame: decides and leads the body; `mouse` is where the pointer is on the screen; while it hunts only the mouse comes first
+    pub fn step(
+        &mut self,
+        b: &mut dyn Animal,
+        s: &Stage,
+        mouse: Option<(f32, f32)>,
+        whole: (i32, i32),
+        hunting: bool,
+        dt: f32,
+    ) {
+        let at = s.pixel(s.world_of(b));
+        let span = WIDE * s.unit;
+        self.span = span;
+        let (dist, fast) = match mouse {
+            Some(m) => {
+                let v = self
+                    .was
+                    .map_or(0., |w| (m.0 - w.0).hypot(m.1 - w.1) / dt.max(1e-3));
+                self.speed += (v - self.speed) * ez(dt, 30.);
+                ((m.0 - at.0).hypot(m.1 - at.1), self.speed)
+            }
+            None => (f32::MAX, 0.),
+        };
+        self.was = mouse;
+        self.still = if fast > 5. { 0. } else { self.still + dt };
+        self.left -= dt;
+        // it dances only unseen: the mouse far off, or long motionless and not close, and nobody typing
+        let asked = self.only >= 24;
+        let unseen = self.typing.is_none()
+            && (mouse.is_none()
+                || dist > 8. * span
+                || self.still > if asked { 2. } else { 20. } && dist > 3. * span);
+        // caught at it: it stops in the middle of a step, holds, and is gone
+        if self.act == Act::Dance && fast > 5. && dist < 8. * span {
+            self.shamed = true;
+            let wait = self.dice.from(0.1, 0.3);
+            self.go(Act::Flinch, wait);
+        }
+        let calm = matches!(
+            self.act,
+            Act::Sit
+                | Act::Feel
+                | Act::Turn
+                | Act::Run
+                | Act::Pause
+                | Act::Circle
+                | Act::Stalk
+                | Act::Dance
+        );
+        if fast > SUDDEN && dist < 3. * span {
+            self.scare();
+        } else if self.only == 2 && dist < 4. * span && calm {
+            self.scare();
+        } else if calm && self.only != 1 && self.only != 3 && dist < 1.5 * span && fast > 5. {
+            let wait = self.dice.from(0.4, 1.0);
+            self.go(Act::Still, wait);
+        }
+        let m = mouse.unwrap_or((at.0 + 1., at.1));
+        // typing near by is not something to look at: it holds still, or gets away from the line
+        if let Some(c) = self.typing.filter(|_| {
+            self.only != 3 && !matches!(self.act, Act::Flinch | Act::Rear | Act::Flee | Act::Back)
+        }) {
+            let d = (at.0 - c.0).hypot(at.1 - c.1);
+            if d < 2. * span {
+                let k = 2.2 * span / d.max(1.);
+                self.to = inside(
+                    (at.0 + (at.0 - c.0) * k, at.1 + (at.1 - c.1) * k),
+                    whole,
+                    span,
+                );
+                self.go(Act::Back, 2.);
+            } else if d < 3.5 * span {
+                self.go(Act::Still, 1.);
+            }
+        }
+        if self.left <= 0. {
+            match self.act {
+                Act::Flinch if self.nature == EVIL && !self.shamed => {
+                    let wait = self.dice.from(0.5, 1.0);
+                    self.go(Act::Rear, wait);
+                }
+                // already in its funnel: it only draws still, unless the mouse is upon it
+                Act::Flinch
+                    if self
+                        .home
+                        .map_or(false, |h| (h.0 - at.0).hypot(h.1 - at.1) < 0.5 * span)
+                        && dist > 1.2 * span =>
+                {
+                    self.shamed = false;
+                    self.go(Act::Still, 2.);
+                }
+                Act::Flinch | Act::Rear => {
+                    self.shamed = false;
+                    self.to = self.escape(at, m, whole, span);
+                    // its funnel is the place to hide, if the way there does not lead past the mouse
+                    if let Some(h) = self.home.filter(|h| {
+                        (h.0 - at.0).hypot(h.1 - at.1) > 0.5 * span && clear_way(at, *h, m)
+                    }) {
+                        self.to = h;
+                    }
+                    self.peek = if self.nature == CURIOUS {
+                        Some(m)
+                    } else {
+                        None
+                    };
+                    self.go(Act::Flee, 3.);
+                }
+                Act::Still if dist < 1.5 * span => {
+                    let u = ((at.0 - m.0) / dist.max(1.), (at.1 - m.1) / dist.max(1.));
+                    let far = self.dice.from(0.6, 1.1) * span;
+                    self.to = inside((at.0 + u.0 * far, at.1 + u.1 * far), whole, span);
+                    self.go(Act::Back, 2.);
+                }
+                _ => {}
+            }
+        }
+        let afraid = matches!(
+            self.act,
+            Act::Flinch | Act::Rear | Act::Flee | Act::Still | Act::Back
+        );
+        if hunting && !afraid {
+            self.go(Act::Sit, 2.);
+            b.tuck(0.);
+            return;
+        }
+        let left_to_go = (self.to.0 - at.0).hypot(self.to.1 - at.1);
+        match self.act {
+            // asleep: nothing but a sudden mouse gets it up
+            Act::Sit if self.left <= 0. && self.only == 3 => self.go(Act::Sleep, 30.),
+            Act::Sleep if self.left <= 0. => {
+                if self.only == 3 {
+                    self.go(Act::Sleep, 30.)
+                } else {
+                    self.sit(3., 10.)
+                }
+            }
+            // told to dance one dance: it waits for its chance, two seconds and more between
+            Act::Sit | Act::Pause | Act::Feel | Act::Turn | Act::Run | Act::Circle
+                if asked && self.left <= 0. =>
+            {
+                if unseen {
+                    self.dance = (self.only - 23) as u8;
+                    let long = self.dice.from(2.5, 9.);
+                    self.go(Act::Dance, long);
+                } else {
+                    self.go(Act::Sit, 1.);
+                }
+            }
+            Act::Dance if self.left <= 0. => {
+                if asked {
+                    self.go(Act::Sit, 2.)
+                } else {
+                    self.sit(3., 12.)
+                }
+            }
+            // stalking: short creeps towards the mouse, never right up to it
+            Act::Sit | Act::Pause | Act::Feel | Act::Turn | Act::Run | Act::Circle
+                if self.only == 1 && self.left <= 0. =>
+            {
+                let far = (dist - 2.2 * span).min(1.2 * span);
+                if mouse.is_some() && far > 0.2 * span {
+                    self.to = inside(
+                        (
+                            at.0 + (m.0 - at.0) / dist * far,
+                            at.1 + (m.1 - at.1) / dist * far,
+                        ),
+                        whole,
+                        span,
+                    );
+                    self.go(Act::Stalk, 1.5);
+                } else {
+                    self.go(Act::Sit, 1.);
+                }
+            }
+            Act::Stalk if self.left <= 0. || left_to_go < 6. => {
+                let wait = self.dice.from(0.4, 1.2);
+                self.go(Act::Pause, wait);
+            }
+            Act::Circle if self.left <= 0. => self.sit(4., 15.),
+            Act::Sit if self.left <= 0. => {
+                if let Some(from) = self.peek.take() {
+                    let d = (from.0 - at.0).hypot(from.1 - at.1).max(1.);
+                    let far = (0.9 * span).min(0.4 * d);
+                    self.to = inside(
+                        (
+                            at.0 + (from.0 - at.0) / d * far,
+                            at.1 + (from.1 - at.1) / d * far,
+                        ),
+                        whole,
+                        span,
+                    );
+                    self.go(Act::Peek, 1.6);
+                } else if self.only == 0
+                    && unseen
+                    && self.dice.one()
+                        < match self.nature {
+                            CLOWN => 0.5,
+                            COWARD => 0.02,
+                            SLEEPY => 0.08,
+                            _ => 0.2,
+                        }
+                {
+                    self.dance = 1 + (self.dice.one() * 3.).min(2.) as u8;
+                    let long = self.dice.from(2.5, 9.);
+                    self.go(Act::Dance, long);
+                } else if self.only == 0 && self.nature == SLEEPY && self.dice.one() < 0.5 {
+                    let long = self.dice.from(30., 80.);
+                    self.go(Act::Sleep, long);
+                } else if let Some(h) = self.home.filter(|h| {
+                    (h.0 - at.0).hypot(h.1 - at.1) > 0.5 * span && self.dice.one() < 0.6
+                }) {
+                    // back to the mouth of the funnel
+                    self.to = h;
+                    self.dashes = 1;
+                    self.go(Act::Turn, 0.5);
+                } else if self.home.is_some() && self.dice.one() < 0.6 {
+                    self.sit(5., 40.);
+                } else if self.nature == CLOWN && dist > 5. * span && self.dice.one() < 0.5 {
+                    // nobody looks: a turn or two round nothing
+                    let side = if at.0 < whole.0 as f32 / 2. {
+                        0.7
+                    } else {
+                        -0.7
+                    };
+                    self.ring = (at.0 + side * span, at.1);
+                    self.go(Act::Circle, 2.8);
+                } else if self.dice.one() < 0.2 {
+                    let wait = self.dice.from(1.0, 2.5);
+                    self.go(Act::Feel, wait);
+                } else {
+                    self.dashes = if self.careful > 0 {
+                        1
+                    } else {
+                        1 + (self.dice.one() * 3.) as u32
+                    };
+                    self.plan(at, whole);
+                }
+            }
+            Act::Feel if self.left <= 0. => {
+                // having felt about, it goes on or thinks better of it
+                if self.dice.one() < 0.5 {
+                    self.dashes = 1;
+                    self.plan(at, whole);
+                } else {
+                    self.sit(3., 15.);
+                }
+            }
+            Act::Turn if self.left <= 0. || off(b, s, self.to) < 0.25 => self.go(Act::Run, 3.),
+            // it thinks better of it on the way
+            Act::Run if left_to_go > span && self.careful == 0 && self.dice.one() < 0.2 * dt => {
+                let wait = self.dice.from(0.3, 1.0);
+                self.dashes = self.dashes.max(2);
+                self.go(Act::Pause, wait);
+            }
+            Act::Run if left_to_go < 8. || self.left <= 0. => {
+                self.dashes = self.dashes.saturating_sub(1);
+                if self.dashes > 0 {
+                    let wait = self.dice.from(0.2, 1.4);
+                    self.go(Act::Pause, wait);
+                } else {
+                    self.careful = self.careful.saturating_sub(1);
+                    self.sit(5., 40.);
+                }
+            }
+            Act::Pause if self.left <= 0. => self.plan(at, whole),
+            Act::Flee if left_to_go < 8. || self.left <= 0. => {
+                self.careful = 2;
+                match self.nature {
+                    CURIOUS => self.sit(2., 5.),
+                    COWARD => self.sit(40., 80.),
+                    EVIL => self.sit(10., 25.),
+                    _ => self.sit(15., 40.),
+                }
+            }
+            Act::Peek if self.left <= 0. || left_to_go < 6. => self.sit(2., 6.),
+            Act::Still | Act::Back
+                if self.left <= 0. || self.act == Act::Back && left_to_go < 6. =>
+            {
+                self.sit(2., 8.)
+            }
+            _ => {}
+        }
+        // the stage quickens the time of the small ones, so the speed asked of the body is that much less
+        let pace = span / s.unit / s.brisk();
+        let body = s.world_of(b);
+        let f = b.face();
+        let ahead = body + V(f.cos(), f.sin(), 0.) * 3.;
+        let to = s.world(self.to.0, self.to.1).unwrap_or(body);
+        b.tuck(match self.act {
+            Act::Flee => 0.20,
+            Act::Flinch => 0.10,
+            _ => 0.,
+        });
+        b.jig(match (self.act, self.dance) {
+            (Act::Dance, 1) => 1,
+            (Act::Dance, 3) => 2,
+            (Act::Dance, 2) => 3,
+            (Act::Sleep, _) => 4,
+            _ => 0,
+        });
+        match self.act {
+            Act::Sit | Act::Pause | Act::Still => b.drive(body, 0., ahead, 0.04),
+            Act::Sleep => b.drive(body, 0., ahead, 0.20),
+            Act::Dance => b.drive(body, 0., ahead, 0.10),
+            Act::Feel => {
+                b.alert(0.45 * (self.left * 7.).sin().abs());
+                b.drive(body, 0., ahead, 0.02)
+            }
+            Act::Turn => b.drive(body, 0., to, 0.04),
+            Act::Circle => {
+                let (dx, dy) = (at.0 - self.ring.0, at.1 - self.ring.1);
+                let a = dy.atan2(dx) + 0.6;
+                let next = s
+                    .world(
+                        self.ring.0 + a.cos() * 0.7 * span,
+                        self.ring.1 + a.sin() * 0.7 * span,
+                    )
+                    .unwrap_or(body);
+                b.drive(next, 0.8 * RUN * pace, next, 0.04)
+            }
+            Act::Stalk => b.drive(to, 0.3 * RUN * pace, to, 0.16),
+            Act::Run => b.drive(
+                to,
+                if self.careful > 0 { 0.4 } else { 1. } * RUN * pace,
+                to,
+                0.04,
+            ),
+            Act::Flinch => b.drive(body, 0., ahead, 0.16),
+            Act::Rear => {
+                b.alert(1.);
+                let at_it = s.world(m.0, m.1).unwrap_or(ahead);
+                b.drive(body, 0., at_it, 0.)
+            }
+            // off at once, the first push sideways or backwards if need be; it comes round on the run
+            Act::Flee => b.drive(to, BOLT * pace, to, 0.14),
+            Act::Peek => b.drive(to, 0.4 * RUN * pace, to, 0.08),
+            // backing away it keeps its face where it was
+            Act::Back => b.drive(to, (0.3 * RUN * pace).max(2.1), ahead, 0.08),
+        };
+    }
+
+    /// the next crossing: mostly to the nearest edge of the screen and along it, now and then into a corner
+    fn plan(&mut self, at: (f32, f32), whole: (i32, i32)) {
+        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        let span = self.span;
+        let long = self
+            .dice
+            .from(0.5, if self.careful > 0 { 0.9 } else { 2.0 })
+            * RUN
+            * span
+            * if self.careful > 0 { 0.4 } else { 1. };
+        let corner = self.dice.one() < 0.15;
+        let mut to = at;
+        for _ in 0..12 {
+            let side = if self.dice.one() < 0.5 { 1. } else { -1. };
+            to = if corner {
+                (
+                    if at.0 < w / 2. { 0. } else { w },
+                    if at.1 < h / 2. { 0. } else { h },
+                )
+            } else if self.dice.one() < 0.65 {
+                let gaps = [at.0, w - at.0, at.1, h - at.1];
+                let n = (0..4).min_by(|a, b| gaps[*a].total_cmp(&gaps[*b])).unwrap();
+                let lane = self.dice.from(0.45, 0.9) * span;
+                if gaps[n] > 1.6 * span {
+                    let aslant = side * self.dice.from(0., 0.7) * gaps[n];
+                    [
+                        (lane, at.1 + aslant),
+                        (w - lane, at.1 + aslant),
+                        (at.0 + aslant, lane),
+                        (at.0 + aslant, h - lane),
+                    ][n]
+                } else {
+                    [
+                        (lane, at.1 + side * long),
+                        (w - lane, at.1 + side * long),
+                        (at.0 + side * long, lane),
+                        (at.0 + side * long, h - lane),
+                    ][n]
+                }
+            } else {
+                let a = self.dice.from(-PI, PI);
+                (at.0 + a.cos() * long, at.1 + a.sin() * long)
+            };
+            let far = (to.0 - at.0).hypot(to.1 - at.1);
+            if far > long {
+                to = (
+                    at.0 + (to.0 - at.0) * long / far,
+                    at.1 + (to.1 - at.1) * long / far,
+                );
+            }
+            to = inside(to, whole, span);
+            if (to.0 - at.0).hypot(to.1 - at.1) > span {
+                break;
+            }
+        }
+        self.to = to;
+        self.go(Act::Turn, 0.5);
+    }
+
+    /// away from the mouse, within 25 degrees of straight away, 3 to 6 spans and never less; at an edge or in a corner it looks for another way out
+    fn escape(
+        &mut self,
+        at: (f32, f32),
+        mouse: (f32, f32),
+        whole: (i32, i32),
+        span: f32,
+    ) -> (f32, f32) {
+        let away = (at.1 - mouse.1).atan2(at.0 - mouse.0);
+        let lean = self.dice.from(-25., 25.).to_radians();
+        let far = self.dice.from(3.4, 6.) * span;
+        let side = if self.dice.one() < 0.5 { 1. } else { -1. };
+        let gone = |p: (f32, f32)| (p.0 - mouse.0).hypot(p.1 - mouse.1);
+        let long = |p: (f32, f32)| (p.0 - at.0).hypot(p.1 - at.1) >= 3.05 * span;
+        let clear = |p: (f32, f32)| gone(p) > gone(at) + 1.5 * span;
+        let found = [0f32, 45., -45., 80., -80., 110., -110., 150., -150.]
+            .into_iter()
+            .find_map(|turn| {
+                let a = away + lean + side * turn.to_radians();
+                let to = (at.0 + a.cos() * far, at.1 + a.sin() * far);
+                (inside(to, whole, span) == to && clear(to)).then_some(to)
+            });
+        // none of these: the point of the rings round it, pressed to the edges, that is farthest from the mouse
+        let to = found.unwrap_or_else(|| {
+            (0..72)
+                .map(|i| {
+                    let a = (i % 24) as f32 * PI / 12.;
+                    let r = [3.2, 4.5, 6.][i / 24] * span;
+                    inside((at.0 + a.cos() * r, at.1 + a.sin() * r), whole, span)
+                })
+                .filter(|p| long(*p))
+                .max_by(|a, b| gone(*a).total_cmp(&gone(*b)))
+                .unwrap_or((whole.0 as f32 / 2., whole.1 as f32 / 2.))
+        });
+        if self.nature != COWARD {
+            return to;
+        }
+        // the coward goes to the very edge
+        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        let lane = 0.45 * span;
+        [
+            (lane, to.1),
+            (w - lane, to.1),
+            (to.0, lane),
+            (to.0, h - lane),
+        ]
+        .into_iter()
+        .filter(|p| long(*p) && clear(*p))
+        .min_by(|a, b| {
+            (a.0 - to.0)
+                .hypot(a.1 - to.1)
+                .total_cmp(&(b.0 - to.0).hypot(b.1 - to.1))
+        })
+        .unwrap_or(to)
+    }
+}
+
+/// does the way there lead away from the mouse, within some 75 degrees
+fn clear_way(from: (f32, f32), to: (f32, f32), mouse: (f32, f32)) -> bool {
+    let (d, a) = (
+        (to.0 - from.0, to.1 - from.1),
+        (from.0 - mouse.0, from.1 - mouse.1),
+    );
+    d.0 * a.0 + d.1 * a.1 > 0.25 * d.0.hypot(d.1) * a.0.hypot(a.1)
+}
+
+/// half a span from the edges of the screen: nearer the shared code does not let a foot be
+fn inside(p: (f32, f32), whole: (i32, i32), span: f32) -> (f32, f32) {
+    let m = 0.45 * span;
+    (
+        p.0.clamp(m, whole.0 as f32 - m),
+        p.1.clamp(m, whole.1 as f32 - m),
+    )
+}
+
+/// how far the face is turned from that place
+fn off(b: &dyn Animal, s: &Stage, to: (f32, f32)) -> f32 {
+    let (Some(to), from) = (s.world(to.0, to.1), s.world_of(b)) else {
+        return 0.;
+    };
+    let d = to - from;
+    around(d.1.atan2(d.0) - b.face()).abs()
+}
+
+/// a new one on a stage of its own, as the program would show it
+pub fn born(
+    g: &crate::gl::Gl,
+    seed: u64,
+    whole: (i32, i32),
+    unit: f32,
+    light: f32,
+    heading: f32,
+) -> (Beast, Stage) {
+    let mut b = Beast::new(house(), V(0., 0., 0.), heading, seed);
+    b.jerky(true);
+    let mut s = Stage::new(g.clone(), &b, 2);
+    let cell = std::env::var("CW")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(CELL);
+    s.size(whole.0, whole.1, cell, unit);
+    s.behind(light);
+    s.noisy = false; // a trail of letters would hide so small a one
+    (b, s)
+}
+
+#[test]
+fn flees_from_a_corner_without_leaving_the_screen() {
+    let whole = (1920, 1080);
+    const SPAN: f32 = 85.;
+    for seed in 0..400 {
+        let mut life = Life::new(seed);
+        life.nature((seed % 7) as usize);
+        for (at, mouse) in [
+            ((50., 50.), (120., 120.)),
+            ((1870., 1030.), (1800., 960.)),
+            ((960., 40.), (960., 140.)),
+            ((900., 500.), (800., 500.)),
+        ] {
+            let to = life.escape(at, mouse, whole, SPAN);
+            assert_eq!(inside(to, whole, SPAN), to);
+            let (was, now) = (
+                (at.0 - mouse.0).hypot(at.1 - mouse.1),
+                (to.0 - mouse.0).hypot(to.1 - mouse.1),
+            );
+            assert!(now > was + SPAN, "seed {seed}: from {at:?} to {to:?}");
+            assert!(
+                (to.0 - at.0).hypot(to.1 - at.1) >= 3. * SPAN,
+                "seed {seed}: a short flight from {at:?} to {to:?}"
+            );
+        }
+    }
+}
