@@ -352,6 +352,7 @@ pub struct Mind {
     stare: f32,
     bored: f32,
     gaze: crate::fly::Gaze,
+    hard: f32,
     alarm: f32,
     curious: f32,
     tired: f32,
@@ -568,6 +569,7 @@ impl Mind {
 impl Mind {
     pub fn new(seed: u64) -> Mind {
         Mind {
+            hard: 0.,
             picked: false,
             show: false,
             shown: false,
@@ -974,6 +976,7 @@ impl Mind {
                 * kind_hand
                 * ((self.speed - 600.) / 1500.).clamp(0., 1.);
             self.used += dt * 0.10 * (1. - self.used);
+            self.hard = self.hard.max(((self.speed - 900.) / 2000.).clamp(0., 1.));
         }
         if d < 3.2 && self.speed < 220. && self.alarm < 0.4 {
             self.trust = self.trust + dt * 0.0008 * own.good * (1. - self.trust);
@@ -1015,6 +1018,7 @@ impl Mind {
                 self.used *= 0.9;
                 if shy > 0. {
                     self.alarm += 1.1 - 0.9 * self.trust.max(0.);
+                    self.hard = 1. - 0.6 * self.trust.max(0.);
                 }
                 self.seen = c;
                 self.sure = 1.;
@@ -1039,6 +1043,9 @@ impl Mind {
                 self.sure = self.sure.max(0.5);
                 self.curious = (self.curious + 0.05).min(1.);
             }
+        }
+        if self.alarm < 0.3 {
+            self.hard = 0.;
         }
         /* one fright is one flight: without a ceiling two seconds of swinging the mouse kept it running for most of a minute, and each new run cost trust again */
         self.alarm = self.alarm.min(if me_ == 3 { 2.3 } else { 1.6 });
@@ -1076,6 +1083,8 @@ impl Mind {
             let l = self.lurk.get_or_insert_with(|| {
                 crate::huntsman::Lurk::new(s.pixel(s.world_of(b)), whole, self.dice.from(3., 8.))
             });
+            l.hard = l.hard.max(self.hard);
+            self.hard = 0.;
             if first || !l.done(b, s, stirred, &mut self.dice, dt) {
                 l.act(b, s);
                 WANT.store(2, Relaxed);

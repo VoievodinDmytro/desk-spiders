@@ -672,6 +672,7 @@ impl Fly {
                 self.proud = 1.6;
                 self.h = -f;
                 self.leap = 0.;
+                b.halt();
                 return (true, None);
             }
             if self.wary && ground && d < jaws + 1.1 {
@@ -756,7 +757,7 @@ impl Fly {
                 return (true, None);
             }
             if self.take < -1.5 {
-                if d > jaws + 3. {
+                if d > jaws + 3. && !real {
                     b.drive(stand, 21., q, 0.20);
                 } else {
                     self.take = -1.;

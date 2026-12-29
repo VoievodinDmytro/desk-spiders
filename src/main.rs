@@ -152,6 +152,8 @@ fn main() {
         "--meal" => trial::meal(),
         "--hunt" => trial::hunt(w(1) == "stats"),
         "--hunter" => trial::hunter(w(1)),
+        "--sprint" => trial::sprint_bench(),
+        "--sprintshot" => trial::sprint_sheet(w(1)),
         "--run" => trial::runs(w(1)),
         "--promo" => trial::promo(w(1), w(2)),
         "--stop" => trial::stops(w(1)),

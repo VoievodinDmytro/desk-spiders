@@ -223,6 +223,10 @@ pub trait Animal {
     }
     /// the strike: all at once to this place
     fn lunge(&mut self, _: V) {}
+    /// the prey is reached in the middle of a run: stop here
+    fn halt(&mut self) {}
+    /// running from somebody, this badly (0..1): the huntsman goes in bursts
+    fn bolt(&mut self, _: f32) {}
     fn lunging(&self) -> bool {
         false
     }
@@ -880,9 +884,15 @@ pub struct Ball {
     pub col: C,
     pub kind: f32,
 }
+#[path = "sprint.rs"]
+mod sprint;
 /// how long the legs take from the mouth back to their places
 const SNATCH_BACK: f32 = 0.22;
 pub struct Beast {
+    /** the huntsman's burst, the freeze after it, how badly it wants to run from something (0..1) */
+    sprint: Option<sprint::Sprint>,
+    breath: f32,
+    bolting: f32,
     /** seconds since a snatch began, negative: none */
     snatch: f32,
     /** where the snatched prey is */
@@ -1080,12 +1090,43 @@ impl Animal for Beast {
         self.go_on(dt, touch)
     }
     fn drive(&mut self, to: V, speed: f32, look: V, low: f32) -> bool {
+        if speed > 30.
+            && self.jerks
+            && crate::huntsman::flat(&self.k)
+            && self.hop == 0.
+            && self.dash.is_none()
+        {
+            if self.sprint.is_some() {
+                return true;
+            }
+            let goal = if self.hidden { to } else { self.inside(to) };
+            if (goal - self.p).flat().len() > 1.5 {
+                if self.breath <= 0. {
+                    self.burst_to(goal, speed, look);
+                } else {
+                    self.led = Some((self.p, 0., look, low));
+                }
+                return true;
+            }
+            self.led = Some((to, 28., look, low));
+            return true;
+        }
         self.led = Some((to, speed, look, low));
         true
     }
+    fn halt(&mut self) {
+        self.pull_up();
+    }
+    fn bolt(&mut self, k: f32) {
+        self.bolting = k;
+    }
     fn lunge(&mut self, to: V) {
         let to = V(to.0, to.1, self.p.2);
-        if self.k.leap {
+        let away = (to - self.p).flat().len();
+        if self.jerks && crate::huntsman::flat(&self.k) && away > 3. {
+            let top = (away / 0.14).clamp(30., 58.) + self.dice.from(0., 7.);
+            self.bolt_off(to, top, away, to + (to - self.p), true);
+        } else if self.k.leap {
             self.from = self.p;
             self.to = to;
             self.hop = 1.;
@@ -1117,7 +1158,8 @@ impl Animal for Beast {
         }
     }
     fn lunging(&self) -> bool {
-        self.dash.is_some()
+        self.sprint.map_or(false, |s| s.pounce)
+            || self.dash.is_some()
             || self.hop >= 1.
             || self.snatch >= 0. && self.snatch < self.snatch_long()
     }
@@ -1458,6 +1500,9 @@ impl Beast {
             soft: 1.,
         };
         let mut s = Beast {
+            sprint: None,
+            breath: 0.,
+            bolting: 0.,
             jigging: 0,
             jig_on: false,
             jig_k: 0.,
@@ -1672,6 +1717,38 @@ impl Beast {
             }
         }
         // a goal beyond that edge is never reached: it would march on the spot, pushed there and pulled back, so it walks up to the edge and stops
+        self.breath -= dt;
+        if !matches!(self.mood, Mood::Walk | Mood::Notice) {
+            self.bolting = 0.;
+        }
+        if self.bolting > 0.25
+            && self.mood == Mood::Walk
+            && self.jerks
+            && crate::huntsman::flat(&self.k)
+            && self.sprint.is_none()
+            && self.breath <= 0.
+            && self.hop == 0.
+        {
+            let goal = self.inside(self.goal);
+            if (goal - self.p).flat().len() > 2.5 {
+                self.burst_to(goal, 20. + 46. * self.bolting, goal);
+            }
+        }
+        if self.sprint.is_some() {
+            if touch.is_some() || self.mood == Mood::Threat {
+                self.pull_up();
+            } else {
+                self.led = None;
+                self.held = None;
+                self.quickly = 0.;
+                self.called_up = 0.;
+                self.wound = 0.;
+                self.patient = false;
+                self.sprinting(dt);
+                self.pose();
+                return;
+            }
+        }
         let led = self
             .led
             .take()
@@ -2211,6 +2288,11 @@ impl Beast {
             }
             if !self.run && !self.k.leap {
                 turn = 0.;
+            }
+            if self.bolting > 0.25 && self.breath > 0. && crate::huntsman::flat(&self.k) {
+                want = 0.;
+                turn = 0.;
+                brake = 40.;
             }
         } else if !self.k.leap {
             self.run = false;
@@ -4325,7 +4407,8 @@ impl Beast {
         let mut bs = std::mem::take(&mut self.balls);
         l.clear();
         bs.clear();
-        let own = self.jerks
+        let own = self.sprint.is_none()
+            && self.jerks
             && self.jigging == 0
             && self.go.iter().all(|x| *x == 0.)
             && self.meme == 0

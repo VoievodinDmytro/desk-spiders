@@ -3501,6 +3501,324 @@ impl std::fmt::Display for Glass {
     }
 }
 
+/// bursts of the huntsman at its real pace in numbers: clicks, sweeps of the mouse, the flight of the mode, the hunt
+pub fn sprint_bench() {
+    {
+        let g = sys::card();
+        let whole = (1920, 1080);
+        let dt = 1. / 60.;
+        let k = crate::huntsman::huntsman();
+        let want = std::env::var("SEC").unwrap_or_default();
+        let sec = |n: &str| want.is_empty() || want == n;
+        #[derive(Default)]
+        struct Tally {
+            bursts: Vec<(f32, f32, f32, f32)>,
+            slid: f32,
+            far: f32,
+            late: i32,
+            stops: i32,
+            cur: Option<(f32, f32, f32, i32)>,
+            was: Vec<(V, f32)>,
+            old: V,
+            since: i32,
+            first: bool,
+        }
+        let feed = |t: &mut Tally, b: &dyn Animal, k: &crate::beast::Kind| {
+            let p = b.probe();
+            let body = p.p.flat();
+            let v = if t.first {
+                (body - t.old).len() * 60.
+            } else {
+                0.
+            };
+            t.old = body;
+            t.first = true;
+            let feet: Vec<(V, f32)> = p.feet.iter().map(|f| (f.0.flat(), f.1)).collect();
+            let mut landed = 0;
+            if t.was.len() == 8 {
+                for i in 0..8 {
+                    let up = feet[i].1 < 1.;
+                    if !up && t.was[i].1 >= 1. {
+                        let d = (feet[i].0 - t.was[i].0).len();
+                        t.slid = t.slid.max(d);
+                    }
+                    if !up && t.was[i].1 < 1. {
+                        landed += 1;
+                    }
+                    let l = &k.legs[i / 2];
+                    let hip =
+                        body + V(l.root.0, l.root.1 * (1. - 2. * (i % 2) as f32), 0.).turn(p.h);
+                    if v > 5. {
+                        t.far = t.far.max((feet[i].0 - hip).len() / l.reach);
+                    }
+                }
+            }
+            t.since += 1;
+            if v > 6. {
+                let c = t.cur.get_or_insert((0., 0., 0., 0));
+                c.0 = f32::max(c.0, v);
+                c.1 += dt;
+                c.2 += v * dt;
+                c.3 += landed;
+            } else if let Some(c) = t.cur.take() {
+                if c.1 > 0.04 {
+                    t.bursts.push((c.0, c.1, c.2, (c.3 + landed) as f32 / 8.));
+                    t.stops += 1;
+                    t.since = 0;
+                }
+            }
+            if t.cur.is_none() && t.since > 1 && t.since < 16 && v < 1. && t.was.len() == 8 {
+                for i in 0..8 {
+                    if feet[i].1 < 1. && t.was[i].1 >= 1. {
+                        t.late += 1;
+                    }
+                }
+            }
+            t.was = feet;
+        };
+        let say = |name: &str, t: &Tally, extra: String| {
+            let n = t.bursts.len().max(1) as f32;
+            let m = |f: &dyn Fn(&(f32, f32, f32, f32)) -> f32| {
+                let v: Vec<f32> = t.bursts.iter().map(f).collect();
+                let lo = v.iter().cloned().fold(f32::MAX, f32::min);
+                let hi = v.iter().cloned().fold(0., f32::max);
+                format!(
+                    "{:.2}/{:.2}/{:.2}",
+                    if v.is_empty() { 0. } else { lo },
+                    v.iter().sum::<f32>() / n,
+                    hi
+                )
+            };
+            println!("{name}: bursts {}; strides/s {}; lasting {} s; steps a leg {}; a standing foot slid {:.2}; a foot up to {:.2} of its reach from the hip; legs lifted after a halt {:.2} a halt; {extra}", t.bursts.len(), m(&|x| x.0 / 11.), m(&|x| x.1), m(&|x| x.3), t.slid, t.far, t.late as f32 / t.stops.max(1) as f32);
+        };
+        let fresh = |seed: u64| {
+            let mut b = beast(5, seed);
+            b.jerky(true);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(1920, 1080, 4, 62.);
+            for _ in 0..60 {
+                b.stay(true);
+                s.step(&mut *b, dt, None);
+            }
+            (b, s)
+        };
+        // the living one: a click on it, and the mouse sweeping beside it at so many points a second
+        for (name, sweep) in [
+            ("click", 0f32),
+            ("sweep 1000", 1000.),
+            ("sweep 1800", 1800.),
+            ("sweep 3500", 3500.),
+        ] {
+            if !sec("live") {
+                continue;
+            }
+            let mut t = Tally::default();
+            let mut fled = 0;
+            for n in 0..6u64 {
+                let (mut b, mut s) = fresh(5 + n);
+                t.was.clear();
+                t.first = false;
+                t.cur = None;
+                let mut m = crate::mind::Mind::new(9 + n);
+                m.real = true;
+                let c = s.pixel(s.world_of(&*b));
+                let mut ran = false;
+                for i in 0..60 * 5 {
+                    s.camera();
+                    let body = s.pixel(s.world_of(&*b));
+                    let q = i as f32 * dt * sweep / 150.;
+                    let mouse = if sweep > 0. && i < 150 && !ran {
+                        (body.0 + 150. * (q % 4. - 2.).abs() - 150., body.1 + 90.)
+                    } else {
+                        (-999., -999.)
+                    };
+                    let go = m.step(
+                        5,
+                        15,
+                        0,
+                        &mut *b,
+                        &mut s,
+                        mouse,
+                        whole,
+                        if sweep == 0. && i == 20 {
+                            Some(c)
+                        } else {
+                            None
+                        },
+                        dt,
+                    );
+                    ran |= crate::mind::WANT.load(Relaxed) == 2;
+                    s.step(&mut *b, dt, go);
+                    feed(&mut t, &*b, &k);
+                }
+                fled += ran as i32;
+            }
+            say(name, &t, format!("fled {fled}/6"));
+        }
+        // the mode in which it runs from the mouse: the mouse stands at this distance
+        for near in [6.0f32, 4.6, 3.8, 2.8] {
+            if !sec("mode") {
+                continue;
+            }
+            let mut t = Tally::default();
+            for n in 0..4u64 {
+                let (mut b, mut s) = fresh(5 + n);
+                t.was.clear();
+                t.first = false;
+                t.cur = None;
+                let mut m = crate::mode::Mode::default();
+                for i in 0..60 * 3 {
+                    s.camera();
+                    let at = s.world_of(&*b);
+                    let mouse = s.pixel(at + V(near * if n % 2 == 0 { 1. } else { -1. }, 0., 0.));
+                    let go = m.step(2, &mut *b, &mut s, mouse, whole, None, dt);
+                    s.step(&mut *b, dt, if i < 100 { go } else { None });
+                    feed(&mut t, &*b, &k);
+                }
+            }
+            say(
+                &format!("running-away mode, mouse at {near}"),
+                &t,
+                String::new(),
+            );
+        }
+        // the hunt
+        let mut t = Tally::default();
+        let (mut won, mut long, mut through) = (0, 0f32, f32::MAX);
+        for n in 0..24u64 {
+            if !sec("fly") {
+                break;
+            }
+            let (mut b, mut s) = fresh(5 + n);
+            t.was.clear();
+            t.first = false;
+            t.cur = None;
+            let mut f = crate::fly::Fly::new(n * 7919 + 3, whole, true);
+            let mut age = 0.;
+            while f.does != crate::fly::Does::Gone && age < 120. {
+                age += dt;
+                s.camera();
+                let near = s.pixel(s.world_of(&*b));
+                f.step(whole, near, s.unit, (-999., -999.), None, dt);
+                let was = f.does;
+                let (_, go) = f.hunt(&mut *b, &s, crate::mind::sight(5), false, dt);
+                s.step(&mut *b, dt, go);
+                feed(&mut t, &*b, &k);
+                if !matches!(f.does, crate::fly::Does::Air | crate::fly::Does::Gone) {
+                    if let Some(q) = s.world(f.p.0, f.p.1) {
+                        if was != crate::fly::Does::Held {
+                            through = through.min((q - s.world_of(&*b)).flat().len());
+                        }
+                    }
+                }
+                if was != crate::fly::Does::Held && f.does == crate::fly::Does::Held {
+                    won += 1;
+                    long += age;
+                    break;
+                }
+            }
+        }
+        if sec("fly") {
+            say("fly", &t, format!("caught {won}/24, {:.1} s from its coming to the catch, body nearest to the fly {through:.2}", long / won.max(1) as f32));
+        }
+    }
+}
+
+/// sixteen frames in a row (60 a second) of a fright by a click: the camera goes with the body, the dots stand still on the screen
+pub fn sprint_sheet(file: &str) {
+    {
+        let g = sys::card();
+        let dt = 1. / 60.;
+        let n = 430usize;
+        let (cols, rows) = (4usize, 4usize);
+        let (w, h) = (n * cols, n * rows);
+        let mut all = vec![128u8; w * h * 3];
+        let mut b = beast(5, 7);
+        b.jerky(true);
+        let mut s = Stage::new(g.clone(), &*b, 2);
+        s.size(1920, 1080, 4, 62.);
+        for _ in 0..60 {
+            b.stay(true);
+            s.step(&mut *b, dt, None);
+        }
+        let mut m = crate::mind::Mind::new(11);
+        m.real = true;
+        let c = s.pixel(s.world_of(&*b));
+        let mut old = s.world_of(&*b);
+        let mut k = 0;
+        let mut on = false;
+        for i in 0..600 {
+            s.camera();
+            let go = m.step(
+                5,
+                15,
+                0,
+                &mut *b,
+                &mut s,
+                (-999., -999.),
+                (1920, 1080),
+                if i == 5 { Some(c) } else { None },
+                dt,
+            );
+            s.step(&mut *b, dt, go);
+            let p = s.world_of(&*b);
+            let v = (p - old).flat().len() / dt;
+            old = p;
+            if v > 6. {
+                on = true;
+            }
+            if !on && i < 4 {
+                continue;
+            }
+            let at = s.pixel(p);
+            s.behind(0.9);
+            s.draw(&*b, 4, (0, 0), None);
+            let (a, tl) = s.sheet();
+            let px = s.pixels();
+            let (col, row) = (k % cols, k / cols);
+            for y in 0..n {
+                for x in 0..n {
+                    let (scx, scy) = (
+                        at.0 as i32 + (x as i32 - n as i32 / 2) * 2,
+                        at.1 as i32 + (y as i32 - n as i32 / 2) * 2,
+                    );
+                    let (sx, sy) = (scx - s.cell0.0 * s.cw, scy - s.cell0.1 * s.cw * 2);
+                    let mut c = [240f32; 3];
+                    if sx >= 0 && sy >= 0 && sx < a && sy < tl {
+                        let o = (((tl - 1 - sy) * a + sx) * 4) as usize;
+                        for j in 0..3 {
+                            c[j] = px[o + j] as f32 + 240. * (1. - px[o + 3] as f32 / 255.);
+                        }
+                    }
+                    if scx.rem_euclid(120) < 8 && scy.rem_euclid(120) < 8 {
+                        c = [60., 60., 200.];
+                    }
+                    if x < 2 || y < 2 {
+                        c = [128.; 3];
+                    }
+                    let z = ((h - 1 - (y + row * n)) * w + x + col * n) * 3;
+                    for j in 0..3 {
+                        all[z + j] = c[j].min(255.) as u8;
+                    }
+                }
+            }
+            let pr = b.probe();
+            println!(
+                "frame {k}: {v:.0} units/s, on the floor {}",
+                pr.feet
+                    .iter()
+                    .map(|f| if f.1 >= 1. { '#' } else { '.' })
+                    .collect::<String>()
+            );
+            k += 1;
+            if k == cols * rows {
+                break;
+            }
+        }
+        crate::fly::bmp(file, w, h, &all);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -189,6 +189,8 @@ pub struct Lurk {
     phase: u8,
     t: f32,
     wait: f32,
+    /** how bad the fright was, 0..1 */
+    pub hard: f32,
 }
 /// how far beyond the edge the middle of the body lies, in units: hidden, peeking, and out again
 const DEPTH: [f32; 4] = [2.7, 2.7, 0.5, -4.5];
@@ -213,6 +215,7 @@ impl Lurk {
             phase: 0,
             t: 0.,
             wait,
+            hard: 0.,
         }
     }
     fn spot(&self, s: &Stage, depth: f32) -> Option<V> {
@@ -283,7 +286,12 @@ impl Lurk {
         else {
             return;
         };
-        let speed = [28., 0., 1.6, 3.][self.phase as usize];
+        let dash = if b.jerks() && self.hard > 0.15 {
+            30. + 38. * self.hard.min(1.)
+        } else {
+            28.
+        }; /* a light alarm is run from as before */
+        let speed = [dash, 0., 1.6, 3.][self.phase as usize];
         if self.phase == 0 {
             b.rush(2.4);
         }

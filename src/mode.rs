@@ -266,6 +266,9 @@ impl Mode {
                     return None;
                 }
                 b.rush(3.);
+                if near < 5. {
+                    b.bolt(((5. - near) / 2.4).min(1.));
+                }
                 let m = s.world(mouse.0, mouse.1)?;
                 let past = |p: V| {
                     let way = (p - here).flat();
