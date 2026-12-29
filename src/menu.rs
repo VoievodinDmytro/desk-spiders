@@ -36,7 +36,14 @@ pub fn tree() -> Vec<Item> {
         ]);
     }
     how.extend([Line, More("Temper", row(110, &SELVES))]);
+    // the two small ones have none of these dances: see sized() in keep.rs
+    let kind = KIND.load(Relaxed);
+    let house = kind == crate::house::KIND;
+    let thin = kind == crate::pholcus::KIND;
     how.extend(row(80, &CAN));
+    if house || thin {
+        how.retain(|i| !matches!(i, Set(82, _)));
+    }
     how.extend([Line, Head("One thing only:")]);
     how.extend(
         NAMES
@@ -44,6 +51,8 @@ pub fn tree() -> Vec<Item> {
             .zip(30..)
             .skip(1)
             .filter(|x| x.1 != 37)
+            .filter(|x| !house || x.1 <= 34)
+            .filter(|x| !thin || matches!(x.1, 32..=34))
             .map(|(n, i)| Set(i, n)),
     );
     let mut dances = row(100, &DANCES);
@@ -70,6 +79,9 @@ pub fn tree() -> Vec<Item> {
                 },
             ));
         }
+    }
+    if house || thin {
+        dances = vec![];
     }
     if !dances.is_empty() {
         how.push(More("One dance or pose", dances));
@@ -312,6 +324,36 @@ mod tests {
         all.sort();
         all.dedup();
         assert_eq!(all.len(), n);
+    }
+    #[test]
+    fn no_dances_for_those_who_have_none() {
+        let _alone = crate::keep::tests::SETTINGS.lock().unwrap();
+        let was = KIND.load(Relaxed);
+        for (kind, one) in [
+            (0, vec![31, 32, 33, 34, 35, 36, 38]),
+            (crate::house::KIND, vec![31, 32, 33, 34]),
+            (crate::pholcus::KIND, vec![32, 33, 34]),
+        ] {
+            KIND.store(kind, Relaxed);
+            let ids: Vec<u32> = flat(tree())
+                .into_iter()
+                .filter_map(|i| match i {
+                    Set(id, _) => Some(id),
+                    _ => None,
+                })
+                .collect();
+            let modes: Vec<u32> = ids
+                .iter()
+                .copied()
+                .filter(|id| (31..=38).contains(id))
+                .collect();
+            assert_eq!(modes, one, "{kind}");
+            let dances = ids
+                .iter()
+                .any(|id| matches!(id, 82 | 100..=108 | 160..=165));
+            assert_eq!(dances, kind == 0, "{kind}");
+        }
+        KIND.store(was, Relaxed);
     }
     #[test]
     fn it_forgets_only_when_you_are_sure() {

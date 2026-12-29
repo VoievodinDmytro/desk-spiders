@@ -9,7 +9,7 @@ from film import LOW_PRIORITY
 EXE, FF, OUT = sys.argv[1:4]
 KIND = int(os.environ.get('KIND', '4'))
 # name, seed of the take, pixels in one unit: all of the spider and of its leap fits the picture
-NAME, TAKE, UNIT, SKIP = {0: ('grab', '34', '70', 190), 4: ('hunt', '40', '48', 0), 5: ('huntsman', '39', '50', 0)}[KIND]
+NAME, TAKE, UNIT, SKIP = {0: ('grab', '34', '48', 190), 4: ('hunt', '40', '70', 0), 5: ('huntsman', '39', '32', 0)}[KIND]
 SEED = sys.argv[4] if len(sys.argv) > 4 else TAKE
 SKIP = int(os.environ.get('SKIP', SKIP))  # frames at the start left out: the fly only flies about
 W, H, FPS = 1280, 720, 60

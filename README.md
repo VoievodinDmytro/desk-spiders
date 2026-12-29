@@ -1,67 +1,107 @@
 # desk-spiders
 
-Spiders made of plain characters that live on your desktop, over your windows. For Windows, macOS and Linux (X11). They walk, hunt the mouse, get frightened, sleep and dance.
+Eight spiders made of plain characters that live on your desktop, over your windows. Each kind moves, hunts, sulks and dances in its own way. For Windows, macOS and Linux (X11).
 
 ![A jumping spider drawn with characters steals up to a fly on a light desktop, crouches, leaps in an arc and catches it.](docs/hunt.gif)
 
 *A jumping spider steals up and leaps.*
 
-![Eleven spiders made of characters on a drawn desktop: tarantulas, black widows, harvestmen and jumping spiders, bright letters on the dark side and dark bodies on a white window, with a cobweb and flies.](docs/crowd.png)
+![All eight kinds, made of characters, on a drawn desktop, half of it dark and half light, with a cobweb and flies.](docs/crowd.png)
 
-*Five of the kinds together, drawn by the program and put on a made-up desktop. One copy shows one spider. The cobweb and the flies are new in 0.2.1 and are on Windows only so far.*
+*All the kinds together, drawn by the program and put on a made-up desktop. One copy of the program shows one spider.*
 
 ![A tarantula drawn with characters walks over a night desktop onto a white window; a black widow comes down on her thread.](docs/walk.gif)
 
-![The real one: a tarantula waits, dashes and rocks as it stops; a jumping spider runs in short bursts and leaps.](docs/real.gif)
-
-![Four dances: a harvestman sways like a stick insect, a blue tarantula does the crab rave, a pale harvestman spins, a turquoise tarantula nods.](docs/dances.gif)
-
-[The whole film, 28 seconds](docs/spiders.mp4)
+[The whole film](docs/spiders.mp4)
 
 Where they came from: the first one lived in a terminal, next door to [an eye and an abyss](https://github.com/VoievodinDmytro/terminal-scenes). One day somebody left the window open. If spiders frighten you, better not let this one in.
 
-## New in 0.2.1
+## The eight
 
-- **It hunts flies** (Windows). A fly comes by now and then, or you let one out yourself. The spider watches it, stalks it, catches it, eats and washes. A tarantula takes it with its four front legs ([the grab, once more four times slower](docs/grab.gif)).
-- **A cobweb** (Windows). The black widows spin it in a corner of the screen. The silk is tough: the mouse has to sweep across it a few times to break it. You can choose how well it is seen, tear it, or do without it.
-- **The widow on a thread** has dances of her own: a yo-yo, a swing and, on Windows, a harp on her cobweb.
-- **A settings window** (Windows), with the spider itself shown alive in it. From it you can also reset the settings to those of a first start, or have the spider forget you.
-- **It notices typing** (Windows): while you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
-- **Small sizes** (Windows): any size from 14 to 90 on a slider, and every kind keeps its own.
-- **Running and turning** are redone.
-- **Legs in quick strokes.** The real one does not move a leg slowly: it stands, moves it in one quick stroke and stands again.
-- **Sound** (Windows), off by default: digital or natural. All of it is made by the program itself, with no recordings of anyone else.
-- **macOS:** there is a port now, built from source. Flies, the cobweb and the settings window are not on macOS yet.
+![The eight kinds in a row with their names, each at its usual size.](docs/kinds.png)
+
+| | What it is like |
+|---|---|
+| **Tarantula** | Big, furry and in no hurry. Walks evenly, dashes only when it hunts or is frightened. Takes a fly with its four front legs ([the grab, once more four times slower](docs/grab.gif)). |
+| **Black widow** | Runs about in short bursts and spins a cobweb in a corner of the screen. |
+| **Widow on a thread** | Comes down from the top of the screen and climbs back. Has tricks of her own: a yo-yo, a swing, a harp played on her cobweb. |
+| **Harvestman** | A bead on eight stilts. The clown of the family; you can spin it with the mouse. |
+| **Jumping spider** | All eyes. Turns to look at the mouse, creeps up, crouches and leaps. |
+| **Huntsman** | Flat and long-legged. Spots a fly from far off, freezes, rushes and grabs. Frightened, it shoots beyond the edge of the screen and peeks out later. |
+| **House spider** | Tiny, brown and always a coward. Keeps to the edges, bolts from the mouse in a fifth of a second and hides in a little funnel of silk in the corner. It does dance, but only when nobody looks. |
+| **Cellar spider** | A tiny body on legs like hairs. Hangs still for minutes. Disturb it and it whirls until it blurs, with its feet staying where they are, as the real one does. |
+
+![A huntsman lies flat and still on a light desktop while a fly sits down, crouches, rushes at it and grabs it.](docs/huntsman.gif)
+
+*The huntsman freezes, crouches, rushes and grabs.*
+
+![A small brown house spider dances by itself, sees the mouse, freezes and runs into its funnel in the corner.](docs/house.gif)
+
+*The house spider, sure that nobody is looking.*
+
+![A cellar spider hangs still; the mouse comes near and it whirls into a blur, then calms down.](docs/cellar.gif)
+
+*The cellar spider, disturbed.*
+
+## What they do
+
+- **Live by themselves.** Nobody has to feed or level them up. The spider decides what to do: walks, looks round, washes, sleeps, hunts, dances.
+- **Remember you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It remembers the places where it was frightened, too.
+- **Have a temper.** Every kind has its own, or choose one: evil, kind, coward, curious, clown, sleepyhead. Each has a memory of its own, and the same temper looks different in different spiders: an evil house spider raises its legs at you, and then runs away all the same.
+- **Hunt flies** (Windows, Linux). A fly comes by now and then, or you let one out. Every kind has its own way: a leap, a grab, a rush, or simply waiting until the fly comes close enough.
+- **Spin silk** (Windows, Linux). The widows make a cobweb, the house spider a small funnel. The widows' silk is tough: the mouse has to sweep across it a few times to tear it. You choose how well it is seen, or do without it.
+- **Notice typing** (Windows). While you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
+- **Dance.** The stick bug, the crab rave, the microwave, the nodding cat, press-ups, a death as in a film and more, each of a different length every time. The two tiny ones have a few moves of their own instead.
+- **Come when called.** Double click anywhere.
+- **Keep out of the way.** Clicks go through the spider to your windows, and it hides when a game or a video takes the whole screen.
+
+![Four dances of spiders made of characters.](docs/dances.gif)
+
+![A spider notices a line being typed, turns to it and steps aside.](docs/typing.gif)
+
+## Like a real one, or like a cartoon
+
+![The real one: a tarantula waits, dashes and rocks as it stops; a jumping spider runs in short bursts and leaps.](docs/real.gif)
+
+By default they move like real spiders. A real one does not move a leg slowly: it stands, moves it in one quick stroke and stands again. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one is softer and plays the fool. The two tiny ones know only the real way.
+
+## Make it yours
+
+![The settings window with a live spider in it.](docs/settings.png)
+
+On Windows and Linux there is a settings window with the spider itself alive in it:
+
+- the kind, its size (every kind keeps its own), brightness and transparency, nine colours;
+- the size of the letters: by itself it follows the size of the spider, or choose fine, medium or large;
+- what is behind the letters: nothing, an outline, a dark or a coloured body. By itself it gets a body on light places and is only letters on dark ones;
+- effects: it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs;
+- what it may do: sleep, stalk the mouse, be frightened, dance;
+- or one thing only, for ever: a hunter, a shy one, asleep, or one dance you like;
+- sound, off at first: digital or natural, all of it made by the program itself, with no recordings of anyone else.
+
+Every slider has its own way back to the first value, all the settings can be reset at once, and the spider can be asked to forget you.
 
 ## Run
 
-**Windows:** take `desk-spiders.exe` from [Releases](../../releases) and start it. There is nothing to install. The program is not signed, so Windows may ask whether you trust it.
+**Windows:** take `desk-spiders.exe` from [Releases](../../releases) and start it. There is nothing to install. The program is not signed, so Windows may ask whether you trust it. Click the spider near the clock to open the settings; a right click there gives a short menu.
 
-**macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`.
+**macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`. Everything is in the menu: any click on the spider in the menu bar.
 
-**Linux:** build it yourself, see [Linux](#linux).
+**Linux:** build it yourself, see [Linux](#linux). A right click on the spider opens the menu.
 
-Clicks go through the spider, so it does not get in the way of your work. On Windows, click the spider near the clock to open the settings window; a right click gives a short menu. On a Mac everything is in the menu: any click on the spider in the menu bar. Both are in English and Ukrainian: they follow your system, or you choose the language there.
+English and Ukrainian: it follows your system, or you choose.
 
-- **Six animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman, a jumping spider and a huntsman.
-- **The huntsman** is flat and long-legged. It spots a fly from far off, freezes, gets closer in quick dashes and grabs it at the end of a run; frightened, it shoots beyond the edge of the screen and peeks out later.
+| | Windows | Linux (X11) | macOS |
+|---|---|---|---|
+| Eight spiders, tempers, memory | yes | yes | yes |
+| Flies, silk, sound, settings window | yes | yes | not yet |
+| Notices typing | yes | no | no |
+| Sizes | a slider | a slider | three |
+| Tried on a real desktop | yes | not yet, only on a virtual screen | the earlier kinds only |
 
-  ![A huntsman drawn with characters lies flat and still on a light desktop while a fly sits down, crouches, rushes at it and grabs it.](docs/huntsman.gif)
+**What it looks at.** It never goes online. To know how light the place under the spider is, on Windows and Linux it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and goes by the light or dark theme.
 
-  *It freezes, crouches, rushes and grabs.*
-
-- **A real one or a cartoon.** The real ones keep still for long: the tarantula walks evenly and dashes only when frightened or hunting, the others go in short runs. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
-- **It remembers you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It also remembers the places where it was frightened.
-- **Alive by default.** It decides for itself what to do, and every species has its own temper. Double click anywhere and it comes to you. Seven characters, from evil to sleepyhead, each with a memory of its own. You can forbid it to sleep, to stalk the mouse, to be frightened or to dance.
-- **Or one thing only:** hunter, shy, asleep, always dancing, meme dances one after another.
-- **Nine colours**, from cobalt blue to bone, sizes from 14 to 90 (three of them on a Mac), brightness and transparency.
-- On light places the spider gets a dark body, on dark ones it is only letters; on a Mac it goes by the light or dark theme of the system.
-- **Effects:** it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs.
-- It hides when a game or a video takes the whole screen.
-
-The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`. It never goes online.
-
-To know how light the place under the spider is, on Windows and Linux it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and needs no leave for that.
+**What it keeps.** The settings are in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`, on Linux in `~/.config/desk-spiders`.
 
 ## Linux
 
@@ -75,16 +115,18 @@ There is no icon near the clock. A right click on the spider opens the menu, and
 
 **Under Wayland** it sees the mouse and full-screen windows only of the programs that run through XWayland, and staying over everything is up to the compositor.
 
-It has been tried in a virtual X server with Openbox, not yet on a real desktop.
+It has been tried only in a virtual X server with Openbox, not yet on a real desktop.
 
 ## What it costs
 
-Measured on Windows on a laptop with an Intel i3-1115G4, a tarantula of size 62-70:
+Measured on Windows on a laptop with an Intel i3-1115G4:
 
 | | Processor, of one core |
 |---|---|
-| 74 minutes of ordinary life with sound, on average, while the laptop was also compiling | 1.6 % |
-| With a fly and running | 3.5-6.6 % |
+| Tarantula, 74 minutes of ordinary life with sound, on average, while the laptop was also compiling | 1.6 % |
+| Tarantula, running or with a fly | 3.5-6.6 % |
+| House spider | 0.7-5 % |
+| Cellar spider, hanging | 0.3-0.6 % |
 
 Memory: 49 MB of its own, after those 74 minutes.
 
@@ -102,29 +144,45 @@ What the system has to do is in `src/win.rs`, `src/mac.rs` and `src/linux.rs`, e
 
 The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best.
 
-The film is made by the program itself, without recording the screen: `tools/film.py`, the hunts (the jumper's at the top, the tarantula's grab, the huntsman's) by `tools/hunt.py` (both need numpy, Pillow and ffmpeg).
+The films and pictures are made by the program itself, without recording the screen, by the scripts in `tools` (they need numpy, Pillow and ffmpeg).
 
 ## Українською
 
-Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. На Windows лівий клац по значку павука біля годинника відкриває вікно налаштувань, правий дає коротке меню; на Mac усе в меню, за будь-яким клацанням по павуку в рядку меню. Покликати павука можна подвійним клацанням.
+Вісім павуків із символів, які живуть поверх робочого столу. Кожен вид по-своєму ходить, полює, лякається й танцює. Для Windows, macOS і Linux (X11).
+
+**Запуск.** Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити; лівий клац по значку павука біля годинника відкриває налаштування, правий дає коротке меню. Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`; усе в меню, за клацанням по павуку в рядку меню. Покликати павука можна подвійним клацанням.
 
 **Linux (X11):** зібрати `cargo build --release` і запустити `target/release/desk-spiders` (для старіших систем: `sh tools/linux-old-glibc.sh`). Потрібні X11 або XWayland, OpenGL 3.3, libX11, libXext, libXft; з композитором вікно прозоре, без нього обрізане по формі павука. Значка біля годинника немає: правий клац по павуку відкриває меню та налаштування, другий запуск повертає схованого. Налаштування лежать у `~/.config/desk-spiders`. Немає автозапуску й значка в треї; друкування не помічає, бо клавіатуру не читає. Під Wayland бачить мишку й повноекранні вікна лише тих програм, що працюють через XWayland. Випробуваний лише у віртуальному X-сервері, на справжньому робочому столі ще ні.
 
 Звідки вони: перший жив у терміналі, по сусідству з [оком і безоднею](https://github.com/VoievodinDmytro/terminal-scenes). Одного разу хтось лишив вікно відчиненим. Якщо боїшся павуків, цього краще не впускай.
 
-**Нове в 0.2.1:**
+**Хто є хто:**
 
-- **Полює на мух** (Windows): муха прилітає час від часу, або випусти її сам. Павук стежить, підкрадається, ловить, їсть і вмивається. Тарантул хапає її чотирма передніми лапами.
-- **Павутина** (Windows): чорні вдови плетуть її в кутку екрана. Можна вибрати, наскільки її видно, порвати або обійтися без неї.
-- **Вдова на нитці** має власні танці: йо-йо, гойдалку та, на Windows, арфу на павутині.
-- **Вікно налаштувань** (Windows), у ньому видно самого павука, живого.
-- **Помічає, що ви друкуєте** (Windows): поки ви пишете, він може спинитися, повернутися й дивитися здалеку, а з рядка відходить. Клавіатуру не читає: лише питає, де стоїть текстовий курсор, а в програмах, що малюють курсор самі (більшість браузерів), нічого не помічає.
-- **Малі розміри** (Windows): повзунком від 14 до 90, у кожного виду свій.
-- **Біг і повороти** перероблені.
-- **Лапи рухаються ривками:** справжній не веде лапу повільно, а стоїть, переставляє її одним швидким рухом і знову стоїть.
-- **Звук** (Windows), за замовчуванням вимкнений: цифровий або натуральний. Увесь синтезований самою програмою, чужих записів немає.
-- **macOS:** тепер є порт, збирається з коду. Мух, павутини та вікна налаштувань на macOS поки немає.
+- **Тарантул:** великий, волохатий і неквапливий. Муху [хапає чотирма передніми лапами](docs/grab.gif).
+- **Чорна вдова:** бігає короткими перебіжками й плете павутину в кутку екрана.
+- **Вдова на нитці:** спускається згори й має власні трюки: йо-йо, гойдалку, арфу на павутині.
+- **Косарик:** намистина на восьми ходулях, клоун родини. Його можна закрутити мишкою.
+- **Скакун:** самі очі. Стежить за мишкою, підкрадається, припадає й [стрибає](docs/hunt.gif).
+- **Мисливець:** плаский і довгоногий. Бачить муху здалеку, [завмирає, робить ривок і хапає](docs/huntsman.gif).
+- **Домовик:** маленький, бурий і завжди боягуз. Тікає від мишки за п'яту частку секунди й ховається у своїй павутинній лійці. [Танцює](docs/house.gif), але лише коли ніхто не дивиться.
+- **Фолькус:** крихітне тіло на лапах-волосинках. Висить нерухомо, а як потривожити, [крутиться так, що розпливається](docs/cellar.gif), стопи при цьому стоять на місці.
 
-**Полювання на відео:** [стрибун підкрадається й стрибає](docs/hunt.gif), [тарантул хапає, хватка ще раз учетверо повільніше](docs/grab.gif), [мисливець завмирає, припадає, робить ривок і хапає](docs/huntsman.gif).
+**Що вони вміють:**
+
+- **Живуть самі:** годувати й прокачувати не треба.
+- **Пам'ятають тебе:** з лагідним звикають і приходять, від грубого дичавіють.
+- **Мають вдачу:** свою в кожного виду, або вибери: злий, добрий, боягуз, цікавий, клоун, сонько.
+- **Полюють на мух і плетуть павутину** (Windows, Linux).
+- **Помічають, що ти друкуєш** (Windows): можуть спинитися, повернутися й дивитися здалеку, а з рядка відходять. Клавіатуру не читають: лише питають, де стоїть текстовий курсор, тож у програмах, що малюють курсор самі (більшість браузерів), нічого не помічають.
+- **Танцюють:** від паличника й краб-рейву до мікрохвильовки, щоразу різної довжини.
+- **Не заважають:** клацання проходять крізь павука, а коли гра чи відео на весь екран, він ховається.
+
+![Вікно налаштувань із живим павуком.](docs/settings-uk.png)
+
+**Налаштування** (Windows, Linux): вид, розмір (у кожного свій), розмір літер, яскравість, прозорість, дев'ять кольорів, ефекти, звук (спочатку вимкнений). Кожен повзунок можна повернути окремо, усе разом скинути, а павука попросити забути тебе.
+
+У мережу програма не виходить. Під павуком дивиться лише на яскравість екрана, знімків не зберігає; на Mac на екран не дивиться зовсім.
+
+**macOS:** мух, павутини, звуку й вікна налаштувань поки немає.
 
 MIT

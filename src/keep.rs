@@ -328,7 +328,7 @@ fn restore(s: &str) {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::menu::{flat, tree, Item};
     #[test]
@@ -495,7 +495,7 @@ mod tests {
         }
     }
     /// held by the tests that change the settings themselves
-    static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     #[test]
     fn reset_to_factory() {
         let _alone = SETTINGS.lock().unwrap();

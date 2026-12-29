@@ -1,5 +1,7 @@
 # Makes the preview: the program gives frames (--film), this puts them on a drawn desktop. Nothing is taken from the screen.
 # film.py <the program> <ffmpeg> <folder>      film.py <the program> - <folder> <scene>   four stills of one scene
+# Writes walk, real and dances (.mp4 and .gif) and spiders.mp4 with all of them. Run it through little.py: it makes a
+# program whose --film has the letters and the size of a first start.
 import os, struct, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -9,8 +11,10 @@ EXE, FF, OUT = sys.argv[1:4]; W, H = 1920, 1080; VW, VH = 1280, 720; FPS = 30
 SCENES = [
     ('walk', 'desk', 0, 7, 9.0, (330, 190), ['c0.1,.30,.62', 'c1.2,.42,.45', 'c3.4,.69,.52', 'l4.2,.9']),
     ('thread', 'thread', 0, 4, 6.5, (300, 0), ['c0.1,.40,.45', 'd2.6']),
+    ('wait', 'desk', 0, 5, 7.0, (330, 190), ['l0,.9', 'c0.1,.30,.55', 'c0.3,.64,.50', 'c3.5,.36,.60']),
+    ('leap', 'jump', 0, 3, 6.0, (330, 190), ['l0,.9', 'c0.1,.62,.50', 'c2.0,.32,.48', 'c4.0,.62,.62']),
     ('stick', 'harvest', 0, 9, 4.0, (625, 335), ['c0.0,.45,.55', 'm0.8,1']),
-    ('crab', 'desk', 1, 9, 4.0, (625, 335), ['c0.0,.45,.55', 'm0.8,2']),
+    ('crab', 'hunts', 1, 9, 4.0, (625, 335), ['c0.0,.45,.55', 'm0.8,2']),
     ('rat', 'harvest', 5, 9, 4.0, (625, 335), ['c0.0,.45,.55', 'm0.8,3']),
     ('cat', 'desk', 2, 9, 4.0, (625, 335), ['c0.0,.45,.55', 'm0.8,4']),
 ]
@@ -35,22 +39,39 @@ def cursor(im, t, clicks):
         if 0 <= t - c[0] < .45: r = 6 + (t - c[0]) * 60; q.ellipse([c[1] - r, c[2] - r, c[1] + r, c[2] + r], outline=(255, 170, 90, int(230 * (1 - (t - c[0]) / .45))), width=3)
     p = [(x + u, y + v) for u, v in ARROW]; q.polygon(p, (250, 250, 250, 255), (20, 20, 20, 255))
 def frames(s, base):
-    name, kind, skin, seed, secs, (vx, vy), ev = s; p = subprocess.Popen([EXE, '--film', kind, str(secs), str(skin), str(seed), *ev], stdout=subprocess.PIPE, creationflags=LOW_PRIORITY); clicks = [(float(a), float(b) * W, float(c) * H) for a, b, c in (e[1:].split(',') for e in ev if e[0] == 'c')] if name in ('walk', 'thread', 'widow') else []; i = 0
+    name, kind, skin, seed, secs, (vx, vy), ev = s; p = subprocess.Popen([EXE, '--film', kind, str(secs), str(skin), str(seed), *ev], stdout=subprocess.PIPE, creationflags=LOW_PRIORITY, env=dict(os.environ, JERKS='1') if name in ('wait', 'leap') else None); clicks = [(float(a), float(b) * W, float(c) * H) for a, b, c in (e[1:].split(',') for e in ev if e[0] == 'c')] if name in ('walk', 'thread', 'wait', 'leap') else []; i = 0
     while len(h := p.stdout.read(16)) == 16:
         x, y, a, b = struct.unpack('<4i', h); px = np.frombuffer(p.stdout.read(a * b * 4), 'u1').reshape(b, a, 4)[::-1]; t = i / FPS; i += 1
         if t < SKIP.get(name, 0): continue
         im = base.copy(); near = name in SKIP; x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + a, W), min(y + b, H); q = px[y0 - y:y1 - y, x0 - x:x1 - x].astype('f4'); im[y0:y1, x0:x1] = np.clip(im[y0:y1, x0:x1] * (1 - q[..., 3:] / 255) + q[..., 2::-1], 0, 255).astype('u1'); im = Image.fromarray(im); cursor(im, t, clicks); yield im.crop((vx, vy, vx + VW // 2, vy + VH // 2)) if near else im.crop((vx, vy, vx + VW, vy + VH))
     p.wait()
+# the films: what each is made of
+FILMS = dict(walk=('walk', 'thread'), real=('wait', 'leap'), dances=('stick', 'crab', 'rat', 'cat'))
+def encoder(name, w, h):
+    return subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', os.path.join(OUT, name + '.mp4')], stdin=subprocess.PIPE, creationflags=LOW_PRIORITY)
+def gif(name, flags):
+    for fps, w, colours in ((20, 640, 128), (15, 640, 96), (12, 640, 64), (10, 480, 64)):
+        subprocess.run([FF, '-y', '-loglevel', 'error', '-i', os.path.join(OUT, name + '.mp4'), '-filter_complex', f'fps={fps},scale={w}:-1:flags={flags},split[a][b];[a]palettegen=max_colors={colours}:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', os.path.join(OUT, name + '.gif')], check=True, creationflags=LOW_PRIORITY)
+        if os.path.getsize(os.path.join(OUT, name + '.gif')) < 3_000_000:
+            break
 if __name__ == '__main__':
     base = desktop()
     if FF == '-':
         for s in SCENES:
             if s[0] == sys.argv[4]: f = list(frames(s, base)); n = len(f); print(s[0], n); im = Image.new('RGB', (VW, VH)); [im.paste(f[min(n - 1, int(n * k))].resize((VW // 2, VH // 2), 3), (j % 2 * VW // 2, j // 2 * VH // 2)) for j, k in enumerate((.12, .4, .65, .97))]; im.save(os.path.join(OUT, s[0] + '.png'))
     else:
-        v = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{VW}x{VH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', os.path.join(OUT, 'spiders.mp4')], stdin=subprocess.PIPE, creationflags=LOW_PRIORITY)
-        small = []
-        for s in SCENES:
-            for i, f in enumerate(frames(s, base)):
-                if s[0] in SKIP and i % 2 == 0: small.append(f)  # the dances, letter for letter
-                v.stdin.write((f.resize((VW, VH), 0) if s[0] in SKIP else f).tobytes())
-        v.stdin.close(); v.wait(); g = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{VW // 2}x{VH // 2}', '-r', '15', '-i', '-', '-filter_complex', 'split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', os.path.join(OUT, 'dances.gif')], stdin=subprocess.PIPE, creationflags=LOW_PRIORITY); [g.stdin.write(f.tobytes()) for f in small]; g.stdin.close(); g.wait()
+        whole = encoder('spiders', VW, VH)
+        for name, parts in FILMS.items():
+            v = encoder(name, VW, VH)
+            for s in SCENES:
+                if s[0] not in parts:
+                    continue
+                for f in frames(s, base):
+                    data = (f.resize((VW, VH), 0) if s[0] in SKIP else f).tobytes()  # the dances, letter for letter
+                    v.stdin.write(data)
+                    whole.stdin.write(data)
+            v.stdin.close()
+            v.wait()
+            gif(name, 'neighbor' if name == 'dances' else 'lanczos')
+        whole.stdin.close()
+        whole.wait()
