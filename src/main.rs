@@ -23,6 +23,8 @@ mod mind;
 mod mode;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod panel;
+mod pholcheck;
+mod pholcus;
 #[cfg(windows)]
 mod settings;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -46,7 +48,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as sys;
 fn kind(s: &str) -> i32 {
-    if s.contains("house") {
+    if s.contains("pholcus") {
+        7
+    } else if s.contains("house") {
         6
     } else if s.contains("hunts") {
         5
@@ -68,6 +72,7 @@ fn main() {
     std::panic::set_hook(Box::new(|e| sys::say(&format!("{e}"))));
     match w(0) {
         "--house" => housecheck::check(w(1), w(2)),
+        "--phol" => pholcheck::check(w(1), w(2)),
         "--shot"
             if ![
                 "tarantula",
@@ -77,13 +82,14 @@ fn main() {
                 "jump",
                 "hunts",
                 "house",
+                "pholcus",
                 "window",
             ]
             .iter()
             .any(|n| w(2).contains(n)) =>
         {
             sys::say(&format!(
-                "--shot: unknown kind '{}': tarantula, widow, thread, harvest, jump, hunts, house or window",
+                "--shot: unknown kind '{}': tarantula, widow, thread, harvest, jump, hunts, house, pholcus or window",
                 w(2)
             ));
             std::process::exit(2)

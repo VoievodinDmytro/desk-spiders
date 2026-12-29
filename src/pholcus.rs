@@ -1,0 +1,963 @@
+// The cellar spider (Pholcus phalangioides): a small round front with a dark patch, a long pale cylinder behind it, thread-thin
+// legs that go out in one long bow, with a dark knee and a pale ring. It hangs head down in a corner for long, walks slowly on long steps, and when troubled
+// whirls on its standing feet until it is a blur; only if the trouble goes on does it walk away. It never goes at the mouse.
+use crate::beast::{Animal, Ball, Limb, Ways, C};
+use crate::math::*;
+use crate::stage::Stage;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+/// its place among the kinds
+pub const KIND: i32 = 7;
+/// the width of its letters in pixels
+pub const CELL: i32 = 3;
+/// ends of the size slider, pixels in a unit
+pub const SIZES: (i32, i32) = (7, 20);
+/// the settings show it apart and close: pixels in a unit there
+pub const CLOSE: f32 = 28.;
+/// pixels in a unit over the legs, one span
+const ACROSS: f32 = 14.5;
+/// pixels in one unit: some 140 pixels over the legs, a body of 20
+pub const UNIT: f32 = 10.;
+/// how wide the canvas is, in units: legs and whirl fit
+const SPAN: f32 = 22.;
+/// the middle of the body keeps this far from the edges of the screen, in units
+const LANE: f32 = 9.;
+/// walking and leaving, units a second
+const WALK: f32 = 1.9;
+const FLEE: f32 = 4.8;
+/// whirls a second and the radius of the circle the body goes round, units
+pub const WHIRL: f32 = 4.2;
+pub const SWING: f32 = 1.7;
+/// a mouse faster than this, pixels a second, is a sudden one
+const SUDDEN: f32 = 500.;
+
+// the body is told from the legs by the kind of its balls, not by colour: any skin may repaint it
+const LEG: C = [0.46, 0.38, 0.29];
+const KNEE: C = [0.17, 0.11, 0.07];
+const RING: C = [0.58, 0.52, 0.42];
+const SHIELD: C = [0.72, 0.60, 0.45];
+const PATCH: C = [0.34, 0.23, 0.14];
+const BELLY: C = [0.76, 0.68, 0.55];
+const BLOT: C = [0.55, 0.46, 0.35];
+const TRACE: C = [0.70, 0.63, 0.51];
+/// ball kinds the shader knows: the body, and a trace of where it has just been
+const BODY: f32 = 15.;
+const GONE: f32 = 16.;
+/// pixels of thickness at UNIT: thigh, shin, shin, foot bone, toe
+const THICK: [f32; 5] = [1.7, 1.5, 1.3, 1.1, 1.0];
+/// the one bow of a leg: how far along the straight line from hip to foot, how far off it, how high
+const BOW: [(f32, f32, f32); 6] = [
+    (0., 0., 0.),
+    (0.36, 1., 1.3),
+    (0.55, 0.88, 1.05),
+    (0.72, 0.62, 0.75),
+    (0.87, 0.32, 0.35),
+    (1., 0., 0.),
+];
+/// how much of the height shows as a shift up the screen: the camera leans
+const LEAN: f32 = 0.325;
+
+/// front to back: where the foot rests walking and hanging (angle off the nose, degrees; distance), hip, and the bow of the leg
+/// (part of its length, to which side)
+struct Plan {
+    walk: (f32, f32),
+    hang: (f32, f32),
+    hip: (f32, f32),
+    bow: f32,
+}
+const PLAN: [Plan; 4] = [
+    Plan {
+        walk: (21., 7.8),
+        hang: (19., 7.9),
+        hip: (0.34, 0.14),
+        bow: 0.10,
+    },
+    Plan {
+        walk: (61., 6.2),
+        hang: (62., 6.4),
+        hip: (0.20, 0.20),
+        bow: 0.10,
+    },
+    Plan {
+        walk: (117., 4.6),
+        hang: (111., 4.6),
+        hip: (0.02, 0.20),
+        bow: -0.055,
+    },
+    Plan {
+        walk: (154., 6.4),
+        hang: (155., 6.6),
+        hip: (-0.12, 0.14),
+        bow: -0.11,
+    },
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    Hang,
+    Fiddle,
+    Turn,
+    Walk,
+    Settle,
+    Whirl,
+    Flee,
+    Reach,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Foot {
+    at: V,
+    from: V,
+    to: V,
+    u: f32,
+    long: f32,
+    up: bool,
+}
+
+pub struct Pholcus {
+    pub act: Act,
+    left: f32,
+    /// the middle of the body on the ground and where the nose points
+    pub pos: V,
+    pub head: f32,
+    goal: V,
+    rest_head: f32,
+    speed: f32,
+    /// hanging pose: 0 walking, 1 spread in the web
+    pub web: f32,
+    feet: [Foot; 8],
+    /// whirl: phase, strength 0..1, seconds it still lasts, seconds since it began
+    phase: f32,
+    pub whirl: f32,
+    since: f32,
+    /// how long the trouble has gone on
+    pub trouble: f32,
+    cool: f32,
+    stepping: f32,
+    fiddle: usize,
+    t: f32,
+    tempo: f32,
+    was: Option<(f32, f32)>,
+    fast: f32,
+    /// the corners of the screen in the world
+    bounds: (V, V),
+    body: V,
+    limbs: Vec<Limb>,
+    balls: Vec<Ball>,
+    pub dice: Dice,
+    /// its nature (see mind::SELVES) and the one thing it has been told to do, 0 when it lives by itself
+    own: usize,
+    only: i32,
+    pub placed: bool,
+    /// seconds till it moves to another corner by itself
+    stay: f32,
+    /// how tired each of the places has grown, and which it is in
+    wear: [f32; 5],
+    spot: usize,
+    /// a sleepy one answers late: how long the mouse has been at it
+    lasted: f32,
+    /// the fly it reaches for, whether it was named this frame, and how far the front legs have got there 0..1
+    prey: V,
+    named: bool,
+    reach: f32,
+    /// a curious one holds one leg out towards the mouse
+    point: V,
+    pub pointing: f32,
+    asked: bool,
+}
+
+impl Pholcus {
+    pub fn new(at: V, head: f32, seed: u64) -> Pholcus {
+        let mut dice = Dice(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
+        let left = dice.from(6., 20.);
+        let mut p = Pholcus {
+            act: Act::Hang,
+            left,
+            pos: at,
+            head,
+            goal: at,
+            rest_head: head,
+            speed: 0.,
+            web: 1.,
+            feet: [Foot::default(); 8],
+            phase: 0.,
+            whirl: 0.,
+            since: 0.,
+            trouble: 0.,
+            cool: 0.,
+            stepping: 0.,
+            fiddle: 0,
+            t: 0.,
+            tempo: 1.,
+            was: None,
+            fast: 0.,
+            bounds: (V(-96., -56., 0.), V(96., 56., 0.)),
+            body: at,
+            limbs: vec![],
+            balls: vec![],
+            dice,
+            own: 0,
+            only: 0,
+            placed: false,
+            stay: 240.,
+            wear: [0.; 5],
+            spot: 2,
+            lasted: 0.,
+            prey: at,
+            named: false,
+            reach: 0.,
+            point: at,
+            pointing: 0.,
+            asked: false,
+        };
+        p.stand();
+        p
+    }
+
+    /// all eight feet put where they belong under the body
+    fn stand(&mut self) {
+        for i in 0..8 {
+            let h = self.home(i, self.pos, self.head);
+            self.feet[i] = Foot {
+                at: h,
+                from: h,
+                to: h,
+                u: 1.,
+                long: 0.2,
+                up: false,
+            };
+        }
+        self.pose();
+    }
+
+    fn go(&mut self, act: Act, left: f32) {
+        self.act = act;
+        self.left = left;
+    }
+
+    /// where foot i wants to be with the body there
+    fn home(&self, i: usize, pos: V, head: f32) -> V {
+        let (k, side) = (i / 2, if i % 2 == 0 { 1. } else { -1. });
+        let p = &PLAN[k];
+        let a = p.walk.0 + (p.hang.0 - p.walk.0) * self.web;
+        let r = p.walk.1 + (p.hang.1 - p.walk.1) * self.web;
+        // no two legs quite alike, or it looks like a stamp
+        let own = (((i * 37 + 11) % 17) as f32 / 17. - 0.5) * 0.8;
+        let a = head + side * (a + own * 13.).to_radians();
+        V(
+            pos.0 + a.cos() * (r + own * 0.5),
+            pos.1 + a.sin() * (r + own * 0.5),
+            0.,
+        )
+    }
+
+    /// something frightening: begin to whirl, or go on
+    pub fn scare(&mut self) {
+        match self.act {
+            Act::Whirl => self.left = self.left.max(1.2),
+            Act::Flee => {}
+            // it has already made up its mind to go
+            Act::Turn if self.trouble > 3. => {}
+            _ if self.cool > 0. => {}
+            _ => {
+                // an evil one sways longer
+                let long = self.dice.from(2.5, 4.5) * if self.own == 1 { 1.6 } else { 1. };
+                self.wear[self.spot] += 0.5;
+                self.since = 0.;
+                self.go(Act::Whirl, long);
+            }
+        }
+    }
+
+    /// one frame of deciding: `mouse` and `typing` are places on the screen. The body itself moves in step()
+    pub fn live(&mut self, s: &Stage, w: &Ways) {
+        let (dt, mouse, whole) = (w.dt, w.mouse, w.whole);
+        if let (Some(a), Some(b)) = (s.world(0., whole.1 as f32), s.world(whole.0 as f32, 0.)) {
+            self.bounds = (a, b);
+        }
+        (self.own, self.only) = (w.own, w.only);
+        if !self.placed {
+            // it is found where such a spider is found: in an upper corner or under the edge
+            self.placed = true;
+            let i = (self.dice.one() * 2.99) as usize;
+            if let Some((g, head)) = self.spot_at(s, whole, i) {
+                (self.pos, self.goal, self.head, self.rest_head, self.spot) = (g, g, head, head, i);
+                self.stand();
+            }
+            self.stay = self.dice.from(150., 420.);
+        }
+        let at = s.pixel(self.pos);
+        let span = ACROSS * s.unit;
+        let (mut near, mut sudden, mut d) = (false, false, 1e9f32);
+        if let Some(m) = mouse {
+            let v = self
+                .was
+                .map_or(0., |w| (m.0 - w.0).hypot(m.1 - w.1) / dt.max(1e-3));
+            self.fast += (v - self.fast) * ez(dt, 20.);
+            d = (m.0 - at.0).hypot(m.1 - at.1);
+            // asleep it feels only a near touch; told to run away it sees the mouse from far off
+            near = d < span
+                * match (w.only, w.own) {
+                    (3, _) => 0.35,
+                    (2, _) => 2.2,
+                    (_, 1) => 1.25,
+                    _ => 1.,
+                };
+            sudden = w.only != 3 && self.fast > SUDDEN && d < 2.2 * span;
+        }
+        self.was = mouse;
+        self.cool -= dt;
+        self.left -= dt;
+        let mut alarm = near || sudden;
+        if w.own == 6 {
+            self.lasted = if alarm { self.lasted + dt } else { 0. };
+            alarm = self.lasted > 0.6;
+        }
+        let click = w
+            .click
+            .map_or(false, |c| (c.0 - at.0).hypot(c.1 - at.1) < 0.35 * span);
+        self.trouble = if alarm {
+            self.trouble + dt
+        } else {
+            (self.trouble - 1.5 * dt).max(0.)
+        };
+        if alarm || click {
+            self.scare();
+        }
+        // somebody types beside it: not a leg is moved
+        let hush = w
+            .typing
+            .map_or(false, |t| (t.0 - at.0).hypot(t.1 - at.1) < 1.6 * span);
+        for x in &mut self.wear {
+            *x = (*x - dt / 900.).max(0.);
+        }
+        self.asked = false;
+        // how long it bears it before it goes: a coward leaves early, an evil one holds its ground
+        let bears = match (w.only, w.own) {
+            (2, _) => 0.2,
+            (_, 3) => 1.1,
+            (_, 1) => 6.,
+            _ => 3.2,
+        };
+        if w.only == 7 {
+            if matches!(self.act, Act::Hang | Act::Fiddle | Act::Settle) {
+                self.since = 0.;
+                self.go(Act::Whirl, 2.);
+            }
+            if self.act == Act::Whirl {
+                self.left = self.left.max(1.);
+            }
+        }
+        match self.act {
+            Act::Hang if !hush && w.only != 3 => {
+                self.stay -= dt;
+                if w.only == 4 {
+                    self.stay = self.stay.min(3.);
+                }
+                if self.wear[self.spot] > 1.4 {
+                    self.stay = self.stay.min(4.);
+                }
+                self.wear[self.spot] += dt / 900.;
+                if self.stay <= 0. {
+                    self.plan(s, whole, None);
+                } else if w.own == 5 && self.dice.one() < dt / 60. {
+                    // a clown twirls for no reason
+                    self.since = 0.;
+                    let long = self.dice.from(0.8, 1.6);
+                    self.go(Act::Whirl, long);
+                } else if self.left <= 0. {
+                    self.fiddle = (self.dice.one() * 7.99) as usize;
+                    let long = self.dice.from(0.8, 2.2);
+                    self.go(Act::Fiddle, long);
+                }
+            }
+            Act::Fiddle if self.left <= 0. || hush => {
+                let long = self.dice.from(10., 40.);
+                self.go(Act::Hang, long);
+            }
+            // the trouble has gone on through a long whirl: only now it walks away
+            Act::Whirl if self.trouble > bears && w.only != 7 && mouse.is_some() => {
+                self.plan(s, whole, mouse)
+            }
+            Act::Whirl if self.left <= 0. => {
+                self.cool = 0.6;
+                let long = self.dice.from(8., 30.);
+                self.go(Act::Hang, long);
+            }
+            Act::Turn if self.left <= 0. || around(self.bearing() - self.head).abs() < 0.3 => {
+                let act = if self.trouble > 0. {
+                    Act::Flee
+                } else {
+                    Act::Walk
+                };
+                self.go(act, 90.);
+            }
+            Act::Walk | Act::Flee if (self.goal - self.pos).len() < 0.25 || self.left <= 0. => {
+                self.go(Act::Settle, 4.)
+            }
+            Act::Walk if near && w.only != 3 => self.plan(s, whole, mouse),
+            Act::Settle if self.left <= 0. => {
+                self.trouble = 0.;
+                let long = self.dice.from(8., 30.);
+                self.stay = self.dice.from(150., 420.);
+                self.go(Act::Hang, long);
+            }
+            _ => {}
+        }
+        // a curious one puts a leg out towards a quiet mouse that is not too near
+        if w.own == 4
+            && !hush
+            && self.act == Act::Hang
+            && d > span
+            && d < 2.2 * span
+            && self.fast < 120.
+        {
+            if let Some(p) = mouse.and_then(|m| s.world(m.0, m.1)) {
+                self.point = p;
+                self.asked = true;
+            }
+        }
+    }
+
+    /// what it is busy with, in the words of mind::WANTS
+    pub fn want(&self) -> usize {
+        match self.act {
+            Act::Whirl | Act::Flee => 2,
+            Act::Walk | Act::Turn => 4,
+            Act::Reach => 1,
+            _ => {
+                if self.only == 3 {
+                    3
+                } else {
+                    0
+                }
+            }
+        }
+    }
+
+    /// the i-th place to hang: two upper corners, under the upper edge, two lower corners
+    fn spot_at(&mut self, s: &Stage, whole: (i32, i32), i: usize) -> Option<(V, f32)> {
+        let (p, head) = self.places(s, whole)[i];
+        s.world(p.0, p.1).map(|g| (g, head))
+    }
+
+    fn places(&mut self, s: &Stage, whole: (i32, i32)) -> [((f32, f32), f32); 5] {
+        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        let m = LANE * s.unit;
+        let along = self.dice.from(0.2, 0.8) * w;
+        [
+            ((m, m), -0.25 * PI),
+            ((w - m, m), -0.75 * PI),
+            ((along, m), -FRAC_PI_2),
+            ((m, h - m), 0.25 * PI),
+            ((w - m, h - m), 0.75 * PI),
+        ]
+    }
+
+    fn bearing(&self) -> f32 {
+        let d = self.goal - self.pos;
+        d.1.atan2(d.0)
+    }
+
+    /// the next place to hang: an upper one that has tired it least; from a mouse, the one farthest off it
+    fn plan(&mut self, s: &Stage, whole: (i32, i32), from: Option<(f32, f32)>) {
+        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        let m = LANE * s.unit;
+        let spots = self.places(s, whole);
+        let at = s.pixel(self.pos);
+        let far = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
+        let pick = match from {
+            // away, not past the mouse: the nearest spot that is well farther from it than we are
+            Some(mo) => (0..5)
+                .filter(|i| {
+                    far(spots[*i].0, mo) > far(at, mo) + 1.5 * m
+                        && ((spots[*i].0 .0 - at.0) * (at.0 - mo.0)
+                            + (spots[*i].0 .1 - at.1) * (at.1 - mo.1))
+                            > 0.
+                })
+                .min_by(|a, b| far(spots[*a].0, at).total_cmp(&far(spots[*b].0, at)))
+                .unwrap_or_else(|| {
+                    (0..5)
+                        .max_by(|a, b| far(spots[*a].0, mo).total_cmp(&far(spots[*b].0, mo)))
+                        .unwrap()
+                }),
+            None => {
+                let mut best = (1e9, self.spot);
+                for i in 0..3 {
+                    let v = self.wear[i] + self.dice.one() * 0.6;
+                    if v < best.0 && far(spots[i].0, at) > 2. * m {
+                        best = (v, i);
+                    }
+                }
+                best.1
+            }
+        };
+        let (mut p, head) = spots[pick];
+        if let Some(mo) = from {
+            // if every spot is behind the mouse, a short way straight off it is better than through it
+            if ((p.0 - at.0) * (at.0 - mo.0) + (p.1 - at.1) * (at.1 - mo.1)) <= 0. {
+                let d = far(at, mo).max(1.);
+                let q = (
+                    (at.0 + (at.0 - mo.0) / d * 3. * m).clamp(m, w - m),
+                    (at.1 + (at.1 - mo.1) / d * 3. * m).clamp(m, h - m),
+                );
+                if far(q, mo) > d + m {
+                    p = q;
+                }
+            }
+        }
+        if let Some(g) = s.world(p.0, p.1) {
+            self.spot = pick;
+            self.goal = g;
+            self.rest_head = head;
+            self.go(Act::Turn, 1.6);
+        }
+    }
+
+    /// feet lift one by one when they have been left too far from their places; never two neighbours at once
+    fn walk(&mut self, dt: f32, vel: V, turn: f32) {
+        let quick = self.act == Act::Flee;
+        let going = vel.len() > 0.05 || turn.abs() > 0.05;
+        let swing = if quick { 0.19 } else { 0.36 };
+        for i in 0..8 {
+            let f = &mut self.feet[i];
+            if !f.up {
+                continue;
+            }
+            f.u = (f.u + dt / f.long).min(1.);
+            let k = smooth(f.u);
+            f.at = f.from + (f.to - f.from) * k + V(0., 0., (f.u * PI).sin() * 2.2);
+            if f.u >= 1. {
+                f.at = f.to;
+                f.up = false;
+            }
+        }
+        self.stepping -= dt;
+        let mut air = self.feet.iter().filter(|f| f.up).count();
+        // how far ahead of its place a foot is put down
+        let ahead = swing + if quick { 0.13 } else { 0.30 };
+        let future = self.pos + vel * ahead;
+        let head = self.head + turn * ahead;
+        let need = if going { 0.80 } else { 0.55 };
+        let mut wish: Vec<(f32, usize)> = (0..8)
+            .map(|i| {
+                let now = (self.home(i, self.pos, self.head) - self.feet[i].at)
+                    .flat()
+                    .len();
+                (now, i)
+            })
+            .filter(|(d, i)| !self.feet[*i].up && *d > need)
+            .collect();
+        wish.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (d, i) in wish {
+            let others = [
+                i ^ 1,
+                (i + 2).min(8 + (i % 2) - 2),
+                i.saturating_sub(2).max(i % 2),
+            ];
+            let held = others.iter().any(|j| *j != i && self.feet[*j].up);
+            if (held && d < 1.6) || air >= if going { 4 } else { 1 } {
+                continue;
+            }
+            // standing still it shifts its feet one by one, with a pause
+            if !going && self.stepping > 0. {
+                break;
+            }
+            let mut to = self.home(
+                i,
+                if going { future } else { self.pos },
+                if going { head } else { self.head },
+            );
+            let (lo, hi) = self.bounds;
+            to = V(
+                to.0.clamp(lo.0 + 0.2, hi.0 - 0.2),
+                to.1.clamp(lo.1 + 0.2, hi.1 - 0.2),
+                0.,
+            );
+            let f = &mut self.feet[i];
+            *f = Foot {
+                at: f.at,
+                from: f.at.flat(),
+                to,
+                u: 0.,
+                long: if going { swing } else { 0.45 },
+                up: true,
+            };
+            air += 1;
+            self.stepping = 0.12;
+        }
+    }
+
+    fn pose(&mut self) {
+        let e = smooth(self.whirl);
+        // the body goes round in an ellipse over the feet that stand
+        let (c, sn) = (self.phase.cos(), self.phase.sin());
+        let round = V(c * SWING, sn * SWING * 0.72, 0.) * e;
+        let going = (self.speed / WALK).min(1.);
+        let sway = (self.t * TAU * 0.8).sin() * going;
+        let side = V(-self.head.sin(), self.head.cos(), 0.);
+        // at rest nothing moves at all, so no picture has to be drawn anew
+        let z = 1.0 - 0.15 * self.web
+            + (self.t * TAU * 1.6).sin() * 0.16 * going
+            + (self.phase * 2.).sin() * 0.22 * e;
+        let body = self.pos + round + side * (sway * 0.35) + V(0., 0., z);
+        let head = self.head + sn * 0.35 * e + sway * 0.07;
+        self.body = body;
+        let (f, l, up) = (
+            V(head.cos(), head.sin(), 0.),
+            V(-head.sin(), head.cos(), 0.),
+            V(0., 0., 1.),
+        );
+        let at = |x: f32, y: f32, z: f32| body + f * x + l * y + up * z;
+        let mut limbs = Vec::with_capacity(60);
+        let mut knees = Vec::with_capacity(16);
+        let limb = |a: V, b: V, ra: f32, rb: f32, ca: C, cb: C| Limb {
+            a,
+            ra,
+            b,
+            rb,
+            ca,
+            cb,
+        };
+        let thick: [f32; 5] = std::array::from_fn(|i| THICK[i] / UNIT * 0.5);
+        for i in 0..8 {
+            let (k, s) = (i / 2, if i % 2 == 0 { 1. } else { -1. });
+            let p = &PLAN[k];
+            let hip = at(p.hip.0, p.hip.1 * s, -0.02);
+            let mut foot = self.feet[i].at;
+            if self.act == Act::Fiddle && self.fiddle == i {
+                let k = (self.left * 3.).min(1.).max(0.);
+                foot = foot
+                    + V(
+                        (self.t * 9.).sin() * 0.45,
+                        (self.t * 6.3).cos() * 0.45,
+                        0.8 + 0.35 * (self.t * 11.).sin(),
+                    ) * k;
+            }
+            if i < 2 && self.reach > 0. {
+                foot = foot + (self.prey + V(0., 0.35 * s, 0.) - foot) * smooth(self.reach);
+            }
+            if i == if self.point.1 > self.pos.1 { 0 } else { 1 } && self.pointing > 0. {
+                let to = (self.point - foot).flat();
+                foot =
+                    foot + (to.unit() * to.len().min(2.5) + V(0., 0., 1.4)) * smooth(self.pointing);
+            }
+            // The leg is drawn as it is to be seen: a single bow from the hip to the foot, every joint turning the same way, so that
+            // no angle of the camera can fold it into a zigzag. The heights are taken back out of the place on the screen.
+            let seen = |q: V| V(q.0, q.1 + LEAN * q.2, 0.);
+            let (from, to) = (seen(hip), seen(foot));
+            let line = to - from;
+            // in the whirl the knees give after the body
+            let give = 1. + 0.45 * (self.phase - 1.3 - i as f32 * 0.4).sin() * e;
+            let off = V(-line.1, line.0, 0.) * (s * p.bow * give);
+            let j: [V; 6] = std::array::from_fn(|n| {
+                let (along, aside, high) = BOW[n];
+                if n == 0 {
+                    return hip;
+                }
+                if n == 5 {
+                    return foot;
+                }
+                let q = from + line * along + off * aside;
+                let z = high + foot.2 * along;
+                V(q.0, q.1 - LEAN * z, z)
+            });
+            for n in 0..5 {
+                let end = thick[(n + 1).min(4)];
+                limbs.push(limb(j[n], j[n + 1], thick[n], end, LEG, LEG));
+            }
+            // the dark knee and the pale ring just past it
+            let knee = j[1] + V(0., 0., 0.06);
+            let next = j[2] + V(0., 0., 0.06);
+            let step = (next - knee).unit();
+            knees.push(limb(
+                knee - step * 0.10,
+                knee + step * 0.12,
+                0.115,
+                0.115,
+                KNEE,
+                KNEE,
+            ));
+            knees.push(limb(
+                knee + step * 0.24,
+                knee + step * 0.44,
+                0.082,
+                0.082,
+                RING,
+                RING,
+            ));
+        }
+        limbs.append(&mut knees);
+        for s in [1f32, -1.] {
+            let elbow = at(0.64, 0.18 * s, 0.02);
+            limbs.push(limb(at(0.40, 0.10 * s, -0.02), elbow, 0.06, 0.06, LEG, LEG));
+            limbs.push(limb(
+                elbow,
+                at(0.78, 0.09 * s, -0.10),
+                0.08,
+                0.06,
+                KNEE,
+                KNEE,
+            ));
+        }
+        self.limbs = limbs;
+        // the abdomen lags behind in the whirl and swings wider
+        let lag = V(
+            (self.phase - 0.7).cos() * SWING,
+            (self.phase - 0.7).sin() * SWING * 0.72,
+            0.,
+        ) * e
+            - round;
+        let tail = head + (sway * -0.10) + (self.phase - 0.9).sin() * 0.3 * e;
+        let (tf, tl) = (
+            V(tail.cos(), tail.sin(), 0.),
+            V(-tail.sin(), tail.cos(), 0.),
+        );
+        let waist = at(-0.13, 0., 0.04);
+        let belly = waist - tf * 0.70 + lag * 0.2 + up * 0.20;
+        let m: M = [f, l, up];
+        let tm: M = [tf, tl, up];
+        let ball = |at: V, half: V, m: M, col: C, kind: f32| Ball {
+            at,
+            half,
+            m,
+            col,
+            kind,
+        };
+        self.balls = vec![
+            ball(at(0.20, 0., 0.04), V(0.34, 0.32, 0.24), m, SHIELD, BODY),
+            ball(belly, V(0.68, 0.36, 0.34), tm, BELLY, BODY),
+            ball(waist, V(0.14, 0.08, 0.08), m, PATCH, BODY),
+            // the dark patch on the shield and two faint blots on the back
+            ball(at(0.14, 0., 0.27), V(0.18, 0.11, 0.08), m, PATCH, BODY),
+            ball(
+                belly + tf * 0.20 + up * 0.28,
+                V(0.16, 0.13, 0.07),
+                tm,
+                BLOT,
+                BODY,
+            ),
+            ball(
+                belly - tf * 0.24 + up * 0.27,
+                V(0.13, 0.11, 0.07),
+                tm,
+                BLOT,
+                BODY,
+            ),
+        ];
+        // where the body has just been it still shows, faintly: the body only, or it all runs into a tangle
+        if e > 0.4 {
+            let here = V(c * SWING, sn * SWING * 0.72, 0.) * e;
+            for k in 1..3 {
+                let p = self.phase - 0.5 * k as f32;
+                let off = V(p.cos() * SWING, p.sin() * SWING * 0.72, 0.) * e
+                    - here
+                    - up * (0.3 * k as f32);
+                self.balls.push(ball(
+                    belly + off,
+                    V(0.68, 0.36, 0.2) * (1. - 0.06 * k as f32),
+                    tm,
+                    TRACE,
+                    GONE,
+                ));
+            }
+        }
+    }
+}
+
+impl Animal for Pholcus {
+    fn step(&mut self, dt: f32, _: Option<V>) {
+        // the stage quickens the time of the small ones; this one is slow by nature
+        let dt = dt / self.tempo;
+        self.t += dt;
+        let (old, was) = (self.pos, self.head);
+        // the fly: it draws itself nearer, slowly, until the long front legs get there
+        let wanted = std::mem::take(&mut self.named);
+        if wanted && matches!(self.act, Act::Hang | Act::Fiddle | Act::Settle) {
+            self.act = Act::Reach;
+        }
+        if !wanted && self.act == Act::Reach {
+            self.go(Act::Hang, 12.);
+        }
+        let gap = (self.prey - self.pos).flat();
+        let there = self.act == Act::Reach && gap.len() < 9.5;
+        if self.act == Act::Reach {
+            if gap.len() > 8.5 {
+                self.pos = self.pos + gap.unit() * (0.8 * dt);
+            }
+            self.head += (around(gap.1.atan2(gap.0) - self.head) * 1.5).clamp(-0.8, 0.8) * dt;
+        }
+        self.reach = (self.reach + if there { dt / 1.4 } else { -dt / 0.5 }).clamp(0., 1.);
+        self.pointing =
+            (self.pointing + if self.asked { dt / 1.2 } else { -dt / 0.4 }).clamp(0., 1.);
+        let moving = matches!(self.act, Act::Walk | Act::Flee);
+        let top = match self.act {
+            Act::Walk => WALK,
+            Act::Flee => FLEE,
+            _ => 0.,
+        };
+        let off = around(self.bearing() - self.head);
+        let want = if moving {
+            let d = (self.goal - self.pos).len();
+            top * (1. - off.abs() / 1.6).clamp(0.15, 1.) * (d / 1.2).clamp(0.2, 1.)
+        } else {
+            0.
+        };
+        self.speed += (want - self.speed) * ez(dt, if moving { 3.5 } else { 9. });
+        let aim = match self.act {
+            Act::Turn | Act::Walk | Act::Flee => Some(off),
+            Act::Settle => Some(around(self.rest_head - self.head)),
+            _ => None,
+        };
+        if let Some(a) = aim {
+            let most = if self.act == Act::Flee || self.act == Act::Turn && self.trouble > 0. {
+                2.4
+            } else {
+                1.0
+            };
+            self.head += (a * 3.).clamp(-most, most) * dt;
+        }
+        if moving {
+            let d = (self.goal - self.pos).flat();
+            let far = d.len();
+            self.pos = self.pos + d.unit() * (self.speed * dt).min(far);
+        }
+        let settled = matches!(
+            self.act,
+            Act::Hang | Act::Fiddle | Act::Settle | Act::Whirl | Act::Reach
+        );
+        self.web += ((settled as i32 as f32) - self.web) * ez(dt, if settled { 1.2 } else { 4. });
+        // the whirl grows over half a second and dies down over a second; the feet stay where they are
+        let on = self.act == Act::Whirl;
+        self.since += dt;
+        self.whirl = (self.whirl
+            + if on {
+                dt / 0.55
+            } else {
+                -dt / if moving { 0.3 } else { 1.1 }
+            })
+        .clamp(0., 1.);
+        if self.whirl > 0. {
+            self.phase =
+                (self.phase + dt * TAU * WHIRL * (0.55 + 0.45 * self.whirl)) % (TAU * 100.);
+        }
+        if !on && self.whirl <= 0.01 {
+            self.walk(
+                dt,
+                (self.pos - old) * (1. / dt.max(1e-4)),
+                around(self.head - was) / dt.max(1e-4),
+            );
+        } else {
+            for f in self.feet.iter_mut().filter(|f| f.up) {
+                f.u = (f.u + dt / 0.12).min(1.);
+                f.at = f.from + (f.to - f.from) * smooth(f.u);
+                if f.u >= 1. {
+                    f.up = false;
+                }
+            }
+        }
+        self.pose();
+    }
+    fn place(&self) -> V {
+        self.body.flat()
+    }
+    fn limbs(&self) -> &[Limb] {
+        &self.limbs
+    }
+    fn balls(&self) -> &[Ball] {
+        &self.balls
+    }
+    fn fur(&self) -> Vec<[f32; 11]> {
+        vec![]
+    }
+    fn calm(&self) -> bool {
+        self.act == Act::Hang
+            && self.whirl <= 0.
+            && self.pointing <= 0.
+            && self.reach <= 0.
+            && self.feet.iter().all(|f| !f.up)
+    }
+    fn prey(&mut self, at: V) {
+        (self.prey, self.named) = (at.flat(), true);
+    }
+    fn lunging(&self) -> bool {
+        self.reach >= 0.99
+    }
+    fn bite(&self) -> f32 {
+        0.75
+    }
+    fn own_ways(&mut self, s: &Stage, w: &Ways) -> usize {
+        self.live(s, w);
+        self.want()
+    }
+    fn planted(&self) -> u8 {
+        (0..8)
+            .filter(|i| !self.feet[*i].up && !(self.act == Act::Fiddle && self.fiddle == *i))
+            .fold(0, |a, i| a | 1 << i)
+    }
+    fn span(&self) -> f32 {
+        SPAN
+    }
+    fn thin(&self) -> bool {
+        true
+    }
+    fn room(&mut self, _: V, _: V) {}
+    fn face(&self) -> f32 {
+        self.head
+    }
+    fn mood(&self) -> String {
+        format!("{:?}", self.act)
+    }
+    fn rush(&mut self, _: f32) {}
+    fn sleep(&mut self, _: bool) {}
+    fn tempo(&mut self, k: f32) {
+        self.tempo = k.max(0.1);
+    }
+}
+
+/// a new one on a stage of its own, as the program would show it
+pub fn born(
+    g: &crate::gl::Gl,
+    seed: u64,
+    whole: (i32, i32),
+    unit: f32,
+    light: f32,
+    head: f32,
+) -> (Pholcus, Stage) {
+    let b = Pholcus::new(V(0., 0., 0.), head, seed);
+    let mut s = Stage::new(g.clone(), &b, 1);
+    let cell = std::env::var("CW")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(CELL);
+    s.size(whole.0, whole.1, cell, unit);
+    s.behind(light);
+    s.camera();
+    s.noisy = false; // letters left behind are only for the whirl
+    (b, s)
+}
+
+#[test]
+fn hangs_in_place_until_troubled_and_keeps_its_feet_while_whirling() {
+    let mut p = Pholcus::new(V(0., 0., 0.), -FRAC_PI_2, 5);
+    let feet: Vec<V> = p.feet.iter().map(|f| f.at).collect();
+    p.scare();
+    let mut top = 0f32;
+    for _ in 0..180 {
+        p.step(1. / 60., None);
+        top = top.max(p.place().len());
+        for i in 0..8 {
+            assert_eq!(p.limbs()[i * 5 + 4].b, feet[i]);
+        }
+    }
+    assert!(top > 1. && top < SWING + 0.3, "swing {top}");
+}
+
+impl Pholcus {
+    /// for the checks: walk there now
+    pub fn go_to(&mut self, goal: V) {
+        self.goal = goal;
+        self.act = Act::Walk;
+        self.left = 90.;
+    }
+}

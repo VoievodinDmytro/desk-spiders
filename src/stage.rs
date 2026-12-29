@@ -54,6 +54,8 @@ pub struct Stage {
     pub bright: f32,
     pub clear: f32,
     pub skin: usize,
+    /** a thin one drawn in bare letters like the others: for its close portrait */
+    pub plain: bool,
     /** bad signal: 1 when frightened, more when it appears */
     pub torn: f32,
     /** does it leave letters behind when it runs */
@@ -179,6 +181,7 @@ impl Stage {
                 mid: 0.,
                 day: -1.,
                 lean: None,
+                plain: false,
                 solid: kind.solid(),
                 hangs: kind.hangs(),
                 gloss: kind.glossy(),
@@ -494,6 +497,11 @@ impl Stage {
     ) {
         unsafe {
             let back = if self.solid && back == 4 { 3 } else { back };
+            let back = if b.thin() && self.unit > 0. && !self.plain {
+                5
+            } else {
+                back
+            };
             let skin = &SKINS[self.skin];
             if self.worn != self.skin {
                 self.worn = self.skin;
@@ -589,6 +597,7 @@ impl Stage {
                 (g.BindVertexArray)(self.va[0]);
                 (g.DrawArraysInstanced)(STRIP, 0, 4, b.limbs().len() as i32);
                 self.eye(&self.ball, shade);
+                (g.Uniform1f)(g.at(&self.ball, "mark"), if back == 5 { 2. } else { 0. });
                 (g.BindVertexArray)(self.va[1]);
                 (g.DrawArraysInstanced)(STRIP, 0, 4, b.balls().len() as i32);
             }

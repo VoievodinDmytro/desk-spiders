@@ -48,7 +48,7 @@ pub static SPARE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// where the middle of the animal is in its picture, and whose it is
 static MIDDLE: Mutex<(usize, f32, f32)> = Mutex::new((9, 0., 0.));
 /// how much nearer than on the desktop each kind is shown, so that the whole of it is in the frame
-const NEAR: [f32; 7] = [1.3, 1.45, 1.4, 1.15, 2.0, 1.1, 1.2];
+const NEAR: [f32; 8] = [1.3, 1.45, 1.4, 1.15, 2.0, 1.1, 1.2, 1.0];
 /// the left upper corner of the frame of the portrait and its size
 const FRAMED: [f32; 4] = [22., 52., 484., 398.];
 pub static OPEN: AtomicBool = AtomicBool::new(false);
@@ -101,6 +101,8 @@ const ENDS: [(i32, i32); 4] = [(14, 90), (25, 140), (25, 100), (0, 100)];
 fn ends(i: usize, kind: i32) -> (i32, i32) {
     if i == 0 && kind == crate::house::KIND {
         crate::house::SIZES
+    } else if i == 0 && kind == crate::pholcus::KIND {
+        crate::pholcus::SIZES
     } else {
         ENDS[i]
     }
@@ -368,7 +370,8 @@ fn short(kind: usize) -> &'static str {
         say("косарик", "harvestman"),
         say("скакун", "jumper"),
         say("мисливець", "huntsman"),
-        say("домовик", "house spider"),
+        say("домовик", "house"),
+        say("фолькус", "cellar"),
     ][kind]
 }
 fn set(names: &[&str], first: u32) -> Vec<(String, u32)> {
@@ -381,7 +384,7 @@ fn set(names: &[&str], first: u32) -> Vec<(String, u32)> {
 
 /// the animal itself: the only part that is drawn anew with every picture of it
 fn portrait(s: &mut Sheet<'_>) {
-    let kind = KIND.load(Relaxed).clamp(0, 6) as usize;
+    let kind = KIND.load(Relaxed).clamp(0, 7) as usize;
     let hidden = HIDE.load(Relaxed) == 1;
     let [fx, fy, fw, fh] = FRAMED;
     s.fill(fx, fy, fw, fh, NIGHT);
@@ -390,12 +393,13 @@ fn portrait(s: &mut Sheet<'_>) {
         let size = SLIDE[0].load(Relaxed).max(1) as f32;
         let (x0, y0, bw, bh) = (s.s(fx), s.s(fy), s.s(fw), s.s(fh));
         // nearer than on the desktop; a bigger animal is shown bigger, but not so much that the frame cuts it
-        let z = if kind as i32 == crate::house::KIND {
+        let thin = kind as i32 == crate::pholcus::KIND;
+        let z = if kind as i32 == crate::house::KIND || thin {
             NEAR[kind] * s.k /* drawn close up already */
         } else {
             NEAR[kind] * (62. / size).sqrt() * s.k
         };
-        let (cx, cy) = middle(p, kind, size);
+        let (cx, cy) = middle(p, kind, if thin { crate::pholcus::CLOSE } else { size });
         s.blow(
             p,
             (x0, y0, bw, bh),
@@ -458,8 +462,11 @@ fn middle(p: &Seen, kind: usize, size: f32) -> (f32, f32) {
 }
 
 fn paint(s: &mut Sheet<'_>) {
-    let kind = KIND.load(Relaxed).clamp(0, 6) as usize;
+    let kind = KIND.load(Relaxed).clamp(0, 7) as usize;
     let house = kind as i32 == crate::house::KIND;
+    // neither of the two has permissions, a cartoon of itself or, the thin one, anything under the letters to choose
+    let thin = kind as i32 == crate::pholcus::KIND;
+    let real_only = house || thin;
     let hidden = HIDE.load(Relaxed) == 1;
     let living = on(39);
     s.fill(0., 0., WIDE as f32, TALL as f32, NIGHT);
@@ -555,7 +562,7 @@ fn paint(s: &mut Sheet<'_>) {
     match page {
         0 => {
             // the house spider is only ever a real one, and nothing is up to permission: it is always afraid
-            let y = if house {
+            let y = if real_only {
                 64.
             } else {
                 s.head(x, 80., say("рухається", "moves"));
@@ -598,7 +605,7 @@ fn paint(s: &mut Sheet<'_>) {
             if real {
                 may.remove(2);
             } // a real one does not dance
-            let y = if house {
+            let y = if real_only {
                 y
             } else {
                 s.head(x, y + 16., say("можна", "it may"));
@@ -671,18 +678,22 @@ fn paint(s: &mut Sheet<'_>) {
                 }
             }
             s.text(x, 270., 0, PLAIN, &name);
-            s.head(x, 308., say("під літерами", "behind the letters"));
-            let y = s.words(
-                x,
-                328.,
-                &[
-                    (say("само", "by itself").into(), 24),
-                    (say("нічого", "nothing").into(), 20),
-                    (say("обведення", "outline").into(), 21),
-                    (say("темне тіло", "dark body").into(), 22),
-                    (say("кольорове тіло", "coloured body").into(), 23),
-                ],
-            );
+            let y = if thin {
+                294.
+            } else {
+                s.head(x, 308., say("під літерами", "behind the letters"));
+                s.words(
+                    x,
+                    328.,
+                    &[
+                        (say("само", "by itself").into(), 24),
+                        (say("нічого", "nothing").into(), 20),
+                        (say("обведення", "outline").into(), 21),
+                        (say("темне тіло", "dark body").into(), 22),
+                        (say("кольорове тіло", "coloured body").into(), 23),
+                    ],
+                )
+            };
             s.head(x, y + 14., say("ефекти", "effects"));
             s.words(
                 x,
@@ -694,7 +705,7 @@ fn paint(s: &mut Sheet<'_>) {
                         say("слід на бігу", "trail when it runs"),
                     ],
                     120,
-                )[..if house { 2 } else { 3 }],
+                )[..if real_only { 2 } else { 3 }],
             );
         }
         2 => {
@@ -751,6 +762,29 @@ fn paint(s: &mut Sheet<'_>) {
                 );
                 s.slider(3, 442., say("гучність", "volume"));
             }
+        }
+        _ if thin => {
+            s.head(
+                x,
+                80.,
+                say("хай робить лише одне", "one thing and nothing else"),
+            );
+            let y = s.words(
+                x,
+                100.,
+                &[
+                    (say("вихор", "whirls").into(), 37),
+                    (say("тікає", "runs away").into(), 32),
+                    (say("спить", "sleeps").into(), 33),
+                    (say("гуляє", "walks about").into(), 34),
+                ],
+            );
+            s.head(x, y + 16., say("повернути як було", "back to normal"));
+            s.words(
+                x,
+                y + 36.,
+                &[(say("живе сам", "lives by itself").into(), 39)],
+            );
         }
         _ if house => {
             s.head(
@@ -867,12 +901,12 @@ fn paint(s: &mut Sheet<'_>) {
     }
     // below: all of them, and the orders
     s.fill(28., 522., 924., 1., LINE);
-    for i in 0..7usize {
-        let u = 22. + i as f32 * 86.;
+    for i in 0..8usize {
+        let u = 22. + i as f32 * 84.;
         let on = kind == i;
-        let hot = s.spot(u, 526., 84., 106., Does::Set(40 + i as u32));
+        let hot = s.spot(u, 526., 83., 106., Does::Set(40 + i as u32));
         let (fw, fh) = FACE;
-        let k = s.k * 0.85;
+        let k = s.k * 0.84;
         let (w, h) = ((fw as f32 * k) as usize, (fh as f32 * k) as usize);
         let (x0, y0) = (s.s(u + 42.) - w as i32 / 2, s.s(531.));
         s.lay(
@@ -967,7 +1001,8 @@ fn slide(i: usize, x: i32, k: f32) {
     let (a, b) = ends(i, KIND.load(Relaxed));
     let q = ((x as f32 / k - 676.) / 220.).clamp(0., 1.);
     let v = a as f32 + q * (b - a) as f32;
-    let step = if i == 0 && KIND.load(Relaxed) == crate::house::KIND {
+    let small = [crate::house::KIND, crate::pholcus::KIND].contains(&KIND.load(Relaxed));
+    let step = if i == 0 && small {
         1.
     } else if i == 0 {
         4.

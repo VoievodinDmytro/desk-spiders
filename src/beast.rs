@@ -67,6 +67,16 @@ pub struct Probe {
     pub feet: [(V, f32, bool); 8],
     pub v: f32,
 }
+/// what a spider with a mind of its own is told each frame: the mouse, the screen, a click, where somebody types, its nature and the one thing asked of it
+pub struct Ways {
+    pub mouse: Option<(f32, f32)>,
+    pub whole: (i32, i32),
+    pub click: Option<(f32, f32)>,
+    pub typing: Option<(f32, f32)>,
+    pub own: usize,
+    pub only: i32,
+    pub dt: f32,
+}
 pub trait Animal {
     /// the dances it has where it is now, as numbers of memes; none: all of the common ones
     fn repertoire(&self) -> &'static [i32] {
@@ -124,6 +134,14 @@ pub trait Animal {
     /// lives on a thread in front of the screen, not on the ground
     fn hangs(&self) -> bool {
         false
+    }
+    /// small, pale and thin-legged: drawn by its own branch of the veil, and it has a mind of its own
+    fn thin(&self) -> bool {
+        false
+    }
+    /// one frame of that mind; what it is busy with, in the words of mind::WANTS
+    fn own_ways(&mut self, _: &crate::stage::Stage, _: &Ways) -> usize {
+        0
     }
     /// lacquer instead of velvet
     fn glossy(&self) -> bool {

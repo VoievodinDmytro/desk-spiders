@@ -530,6 +530,7 @@ pub fn hunt(stats: bool) {
         (4, false),
         (5, false),
         (6, false),
+        (7, false),
         (1, true),
         (2, true),
     ] {
@@ -552,8 +553,12 @@ pub fn hunt(stats: bool) {
                 None
             };
             let mut s = Stage::new(g.clone(), &*b, 2);
-            if kind == crate::house::KIND {
-                let unit = crate::house::UNIT;
+            if kind == crate::house::KIND || kind == crate::pholcus::KIND {
+                let unit = if kind == crate::house::KIND {
+                    crate::house::UNIT
+                } else {
+                    crate::pholcus::UNIT
+                };
                 s.size(1920, 1080, cell(kind, unit), unit);
             } else {
                 s.size(1920, 1080, 4, small());
@@ -622,6 +627,7 @@ pub fn frights() {
         (4, false),
         (5, false),
         (6, false),
+        (7, false),
         (1, true),
         (2, true),
     ] {
@@ -637,8 +643,12 @@ pub fn frights() {
             let mut b = beast(kind, 5);
             b.jerky(true);
             let mut s = Stage::new(g.clone(), &*b, 2);
-            if kind == crate::house::KIND {
-                let unit = crate::house::UNIT;
+            if kind == crate::house::KIND || kind == crate::pholcus::KIND {
+                let unit = if kind == crate::house::KIND {
+                    crate::house::UNIT
+                } else {
+                    crate::pholcus::UNIT
+                };
                 s.size(1920, 1080, cell(kind, unit), unit);
             } else {
                 s.size(1920, 1080, 4, 62.);
@@ -3140,7 +3150,8 @@ fn still(g: &Gl, kind: i32, unit: f32) -> (Vec<u8>, usize, usize, Option<usize>)
     let mut s = Stage::new(g.clone(), &*b, 2);
     let house = kind == crate::house::KIND;
     let close = house && unit == CLOSE;
-    let cw = match (close, house) {
+    let near_thin = kind == crate::pholcus::KIND && unit == crate::pholcus::CLOSE;
+    let cw = match (close || near_thin, house) {
         (true, _) => 4,
         (_, true) => 3,
         _ => cell(kind, unit),
@@ -3149,6 +3160,7 @@ fn still(g: &Gl, kind: i32, unit: f32) -> (Vec<u8>, usize, usize, Option<usize>)
     if close {
         s.solid = false; // bare letters, as the others are shown
     }
+    s.plain = near_thin;
     if house {
         s.bright = CLOSE_LIGHT;
     }
@@ -3169,9 +3181,9 @@ fn still(g: &Gl, kind: i32, unit: f32) -> (Vec<u8>, usize, usize, Option<usize>)
 pub fn faces(file: &str) {
     let g = sys::card();
     let (fw, fh) = panel::FACE;
-    let mut all = vec![0u8; fw * fh * 7 * 4];
-    for kind in 0..7usize {
-        let (p, w, h, mid) = still(&g, kind as i32, 62.);
+    let mut all = vec![0u8; fw * fh * 8 * 4];
+    for kind in 0..8usize {
+        let (p, w, h, mid) = still(&g, kind as i32, if kind == 7 { 20. } else { 62. });
         let get = |x: usize, y: usize, n: usize| p[((h - 1 - y) * w + x) * 4 + n] as f32;
         // only the animal itself, its shadow is grey and dark; then the smallest frame round it
         let body = |x: usize, y: usize| {
@@ -3258,16 +3270,29 @@ pub fn panels(file: &str, kind: i32) {
         _ => {}
     }
     let house = kind == crate::house::KIND;
-    let unit: f32 = told("UNIT").unwrap_or(if house { crate::house::UNIT } else { 62. });
+    let thin = kind == crate::pholcus::KIND;
+    let unit: f32 = told("UNIT").unwrap_or(match (house, thin) {
+        (true, _) => crate::house::UNIT,
+        (_, true) => crate::pholcus::UNIT,
+        _ => 62.,
+    });
     SIZE.store(unit as i32, Relaxed);
-    let (p, w, h, mid) = still(&sys::card(), kind, if house { CLOSE } else { unit });
+    let (p, w, h, mid) = still(
+        &sys::card(),
+        kind,
+        match (house, thin) {
+            (true, _) => CLOSE,
+            (_, true) => crate::pholcus::CLOSE,
+            _ => unit,
+        },
+    );
     panel::mirror(
         kind as usize,
         &p,
         w,
         h,
         mid,
-        if house {
+        if house || thin {
             h
         } else {
             (unit * if kind == 5 { 11.8 } else { 8.8 }) as usize
@@ -3359,7 +3384,7 @@ pub fn panels(file: &str, kind: i32) {
                         .zip(before)
                         .enumerate()
                         // another kind brings its own size with it: the third number of the file
-                        .filter(|(i, (a, b))| **a != *b && !(*i == 2 && matches!(id, 40..=46)))
+                        .filter(|(i, (a, b))| **a != *b && !(*i == 2 && matches!(id, 40..=47)))
                         .count();
                     if moved > 1 {
                         bad.push(format!("{id} changed {moved} settings"));
@@ -3503,7 +3528,7 @@ pub fn switches() {
     let mut first: Vec<Vec<u8>> = vec![];
     let (mut wrong, mut bad, mut fresh, mut back) = (0, 0, vec![], vec![]);
     for round in 0..=10 {
-        for kind in 0..7 {
+        for kind in 0..8 {
             let mut b = beast(kind, 5);
             let from = Instant::now();
             let s = stage_for(&mut stage, &g, kind, &*b);
@@ -3526,7 +3551,7 @@ pub fn switches() {
         println!("round {round}: private {:.1} MB", sys::held() / 1048576.);
     }
     // as it was before: a stage for every kind is kept, and a switch is a new size only
-    let mut kept: Vec<Stage> = (0..7)
+    let mut kept: Vec<Stage> = (0..8)
         .map(|k| Stage::new(g.clone(), &*beast(k, 5), 2))
         .collect();
     let mut old = vec![];
@@ -3546,13 +3571,13 @@ pub fn switches() {
     println!("first time, ms: {}", ms(&mut fresh));
     println!("back to a kind, ms: {} (one stage, new fur)", ms(&mut back));
     println!("a kept stage, size only, ms: {}", ms(&mut old));
-    println!("pictures not equal to the first: {wrong} of 70, OpenGL errors: {bad}");
+    println!("pictures not equal to the first: {wrong} of 80, OpenGL errors: {bad}");
     // a stage that is freed for good gives everything back, and what is made after it is not confused by it
     drop(kept);
     drop(stage.take());
     let (mut wrong, mut held) = (0, vec![]);
     for i in 0..30 {
-        let kind = i % 7;
+        let kind = i % 8;
         let mut b = beast(kind, 5);
         let mut s = Stage::new(g.clone(), &*b, 2);
         wrong += (live(&mut s, &mut *b) != first[kind as usize]) as i32;
@@ -3563,7 +3588,7 @@ pub fn switches() {
     }
     println!("stages made and freed, private MB after 10, 20, 30: {held:.1?}, pictures not equal: {wrong} of 30");
     // one animal goes on living while another kind is chosen and it is chosen again; beside it its twin gets a new stage at that moment
-    for kind in 0..7 {
+    for kind in 0..8 {
         let (mut a, mut b) = (beast(kind, 7), beast(kind, 7));
         let (mut one, mut two) = (Stage::new(g.clone(), &*a, 2), None);
         let size = |s: &mut Stage| s.size(WHOLE.0, WHOLE.1, 4, 62.);
@@ -3572,7 +3597,7 @@ pub fn switches() {
         let mut differ = vec![];
         for i in 0..240 {
             if i == 120 {
-                let other = (kind + 1) % 7;
+                let other = (kind + 1) % 8;
                 size(stage_for(&mut two, &g, other, &*beast(other, 5)));
                 size(stage_for(&mut two, &g, kind, &*b));
                 one = Stage::new(g.clone(), &*a, 2);

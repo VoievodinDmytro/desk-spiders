@@ -42,6 +42,8 @@ pub struct Fly {
     lost: f32,
     /** the widow winds it in silk */
     pub silk: bool,
+    /** the spider sits in a corner: the fly may come down nearer the edges than otherwise */
+    edge: bool,
     pub misses: i32,
     hunted: bool,
     pause: f32,
@@ -158,6 +160,7 @@ impl Fly {
             take,
             lost: dice_lost,
             silk: false,
+            edge: false,
             misses: 0,
             hunted: false,
             pause: 0.,
@@ -270,6 +273,7 @@ impl Fly {
                     let c = if leaving {
                         (if self.p.0 < w / 2. { -900. } else { w + 900. }, self.p.1)
                     } else if self.left < 0.9
+                        || self.edge && self.lost < 0.6
                         || self.p.0 < 60.
                         || self.p.1 < 60.
                         || self.p.0 > w - 60.
@@ -278,8 +282,12 @@ impl Fly {
                         let a = self.dice.from(0., TAU);
                         let r = self.dice.from(self.keep + 1.5, self.keep + 6.5) * unit;
                         (
-                            (near.0 + a.cos() * r).clamp(w * 0.12, w * 0.88),
-                            (near.1 + a.sin() * r * 0.7).clamp(h * 0.15, h * 0.82),
+                            (near.0 + a.cos() * r).clamp(
+                                w * if self.edge { 0.03 } else { 0.12 },
+                                w * if self.edge { 0.97 } else { 0.88 },
+                            ),
+                            (near.1 + a.sin() * r * 0.7)
+                                .clamp(h * if self.edge { 0.04 } else { 0.15 }, h * 0.82),
                         )
                     } else {
                         (self.dice.from(0.1, 0.9) * w, self.dice.from(0.1, 0.8) * h)
@@ -301,9 +309,9 @@ impl Fly {
                     55. + 14. * (self.t * 3.1).sin()
                 };
                 self.z += (to - self.z) * ez(dt, if landing { 9. } else { 5. });
-                let inside = self.p.0 > w * 0.06
-                    && self.p.0 < w * 0.94
-                    && self.p.1 > h * 0.08
+                let inside = self.p.0 > w * if self.edge { 0.02 } else { 0.06 }
+                    && self.p.0 < w * if self.edge { 0.98 } else { 0.94 }
+                    && self.p.1 > h * if self.edge { 0.03 } else { 0.08 }
                     && self.p.1 < h * 0.88;
                 if landing && self.z < 3. && inside && far(self.p, near) > unit * self.keep {
                     self.z = 0.;
@@ -407,6 +415,45 @@ impl Fly {
         }
         let _ = dt;
     }
+    /// the cellar spider does not chase: a fly that sits within a span of it is reached for with the long legs and drawn in to the mouth
+    fn reel(&mut self, b: &mut dyn Animal, s: &Stage, dt: f32) -> bool {
+        (self.keep, self.edge) = (7.5, true);
+        let at = s.world_of(b);
+        let Some(q) = s.world(self.p.0, self.p.1) else {
+            return false;
+        };
+        let d = (q - V(at.0, at.1, 0.)).len();
+        match self.does {
+            Does::Held => {
+                let m = self.mouth(b, s);
+                let k = ez(dt, 1.8);
+                self.p = (
+                    self.p.0 + (m.0 - self.p.0) * k,
+                    self.p.1 + (m.1 - self.p.1) * k,
+                );
+                self.z = 0.;
+                if far(self.p, m) < s.unit * 0.8 {
+                    self.fed = true;
+                }
+                b.prey(q);
+                true
+            }
+            Does::Sit | Does::Walk | Does::Rub | Does::Dead if d < 14.5 => {
+                self.hunted = true;
+                if self.does == Does::Walk {
+                    self.does = Does::Sit;
+                    self.left = 0.6;
+                }
+                b.prey(q);
+                if b.lunging() && d < 9.7 {
+                    self.does = Does::Held;
+                    self.lone = 0.;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
     /// towards a fly that waits: led straight there, or sent as with a call where it cannot be led
     fn back(&mut self, b: &mut dyn Animal, s: &Stage, stand: V, q: V) -> (bool, Option<P>) {
         if b.drive(stand, 3., q, 0.) {
@@ -446,6 +493,9 @@ impl Fly {
         jumps: bool,
         dt: f32,
     ) -> (bool, Option<P>) {
+        if b.thin() {
+            return (self.reel(b, s, dt), None);
+        }
         self.hunted = true;
         let sight = sight.max(8.5) * 3.; /* once it is on the screen it is seen */
         let stirred = self.does != self.was && self.does == Does::Walk;

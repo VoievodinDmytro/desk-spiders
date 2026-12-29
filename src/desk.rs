@@ -310,6 +310,7 @@ pub fn cell(kind: i32, unit: f32) -> i32 {
         2 => 3,
         3 => big,
         _ if kind == crate::house::KIND => crate::house::CELL,
+        _ if kind == crate::pholcus::KIND => crate::pholcus::CELL,
         _ => {
             if unit < 48. {
                 3
@@ -319,7 +320,7 @@ pub fn cell(kind: i32, unit: f32) -> i32 {
         }
     }
 }
-pub const WHO: [&str; 7] = [
+pub const WHO: [&str; 8] = [
     "Tarantula",
     "Black widow: runs about",
     "Black widow: hangs on her thread",
@@ -327,10 +328,13 @@ pub const WHO: [&str; 7] = [
     "Jumping spider",
     "Huntsman",
     "House spider",
+    "Cellar spider",
 ];
 pub fn beast(kind: i32, seed: u64) -> Box<dyn Animal> {
     if kind == 2 {
         Box::new(crate::widow::Widow::new(seed))
+    } else if kind == crate::pholcus::KIND {
+        Box::new(crate::pholcus::Pholcus::new(V(0., 0., 0.), -1.57, seed))
     } else {
         let mut b = Beast::new(
             match kind {
@@ -382,6 +386,23 @@ fn close_up(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
     let (w, h) = s.sheet();
     let (w, h) = (w as usize, h as usize);
     crate::panel::mirror(crate::house::KIND as usize, &s.pixels(), w, h, None, h);
+}
+/// the thin one likewise: in the settings it is shown big and in bare letters
+fn close_thin(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
+    let s = near.get_or_insert_with(|| {
+        let mut s = Stage::new(g.clone(), b, 2);
+        s.size(1920, 1080, 4, crate::pholcus::CLOSE);
+        s.behind(0.1);
+        s.noisy = false;
+        s.plain = true;
+        s
+    });
+    s.skin = skin;
+    s.camera();
+    s.draw(b, 4, (0, 0), None);
+    let (w, h) = s.sheet();
+    let (w, h) = (w as usize, h as usize);
+    crate::panel::mirror(crate::pholcus::KIND as usize, &s.pixels(), w, h, None, h);
 }
 /// one stage for whoever is on the screen: the programs and the letters stay, the fur is that of the new kind
 pub fn stage_for<'a>(
@@ -456,12 +477,12 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let wall = std::sync::Arc::new(std::sync::Mutex::new(Wall::default()));
     let eyes = wall.clone();
     std::thread::spawn(move || watch(&eyes, test > 0.));
-    let mut zoo: [Option<Box<dyn Animal>>; 7] = [None, None, None, None, None, None, None];
+    let mut zoo: [Option<Box<dyn Animal>>; 8] = Default::default();
     // only the one on the screen has a place on the video card
     let mut stage: Option<(i32, Stage)> = None;
     let (mut now_kind, mut mind) = (-1, crate::mode::Mode::default());
     let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
-    let mut near: Option<Stage> = None;
+    let (mut near, mut thin_near): (Option<Stage>, Option<Stage>) = (None, None);
     let (mut born, mut fled) = (-1, false);
     let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0);
     let mut minds = Minds::default();
@@ -569,7 +590,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         let click = match MODE.load(Relaxed) {
             // the little one is afraid in every mode
-            mode if mode == ALIVE || kind == crate::house::KIND => {
+            mode if mode == ALIVE || kind == crate::house::KIND || kind == crate::pholcus::KIND => {
                 let (who, own) = (kind as usize, OWN.load(Relaxed) as usize);
                 let m = minds[who][own].get_or_insert_with(|| {
                     let mut m = Box::new(Mind::new(seed()));
@@ -619,7 +640,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         let mut click = click;
         // the first minutes it shows itself, see debut.rs
         let cue = match &mut minds[kind as usize][own as usize] {
-            Some(m) if living && kind != crate::house::KIND => {
+            Some(m) if living && kind != crate::house::KIND && kind != crate::pholcus::KIND => {
                 let scene = Scene {
                     kind: kind as usize,
                     may: MAY.load(Relaxed),
@@ -845,9 +866,10 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         };
         let poked = poked(click.and_then(|c| s.gap(b, c)));
         let house = kind == crate::house::KIND;
+        let thin = b.thin();
         b.jerky(house || JERKS.load(Relaxed) == 1);
         let fx = NOISE.load(Relaxed);
-        s.noisy = fx & 4 > 0 && !house;
+        s.noisy = fx & 4 > 0 && !house && !thin;
         if born != kind || !shown {
             born = kind;
             if fx & 1 > 0 {
@@ -858,8 +880,11 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         fled = flees;
         s.skin = SKIN.load(Relaxed) as usize;
-        // the little one is lit up by the stage, on the dark only
-        s.bright = shine(LIGHT.load(Relaxed), if house { 62. } else { s.unit });
+        // the two small ones are lit up by the stage, on the dark only
+        s.bright = shine(
+            LIGHT.load(Relaxed),
+            if house || thin { 62. } else { s.unit },
+        );
         s.clear = CLEAR.load(Relaxed) as f32 / 100.;
         let (w, h) = s.sheet();
         // while it sits, only the breath moves: a few pictures a second are enough for that, and the video card may sleep. It thinks and listens as often as before, so it wakes at once
@@ -880,7 +905,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             _ => false,
         };
         // the checks are always silent
-        if house {
+        if house || thin {
             sound.hush();
         } else if test == 0. {
             sound.frame(
@@ -904,7 +929,14 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             || s.torn > 0.
             || s.changing()
             || s.noisy && now - ran < 2.
-            || now - painted > if nap { 0.38 } else { 0.21 };
+            || now - painted
+                > if thin && b.calm() {
+                    2. // at rest not a point of it moves
+                } else if nap {
+                    0.38
+                } else {
+                    0.21
+                };
         if due {
             painted = now;
             looked = look_;
@@ -920,6 +952,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 let side = (size as f32 * b.span()) as usize;
                 if house {
                     close_up(&mut near, &g, b, s.skin);
+                } else if thin {
+                    close_thin(&mut thin_near, &g, b, s.skin);
                 } else {
                     crate::panel::mirror(
                         kind as usize,

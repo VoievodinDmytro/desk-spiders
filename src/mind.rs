@@ -38,7 +38,7 @@ struct Sense {
 pub fn sight(kind: usize) -> f32 {
     SENSE[kind].sight * 3.
 }
-const SENSE: [Sense; 7] = [
+const SENSE: [Sense; 8] = [
     Sense {
         sight: 3.2,
         wide: 1.7,
@@ -94,6 +94,14 @@ const SENSE: [Sense; 7] = [
         sit: 0.5,
         roam: 0.6,
         dark: 0.3,
+    },
+    Sense {
+        sight: 2.0,
+        wide: 3.2,
+        feel: 1.0,
+        sit: 0.8,
+        roam: 0.2,
+        dark: 0.2,
     },
 ];
 /// what it was born like. The wants are pushed, nothing is ordered; the memory goes on working, so even an evil one can be tamed
@@ -753,6 +761,39 @@ impl Mind {
         TRUST.store((self.trust * 100.) as i32, Relaxed);
         WANT.store(self.want as i32, Relaxed);
     }
+    /// the cellar spider: its mind is its own (pholcus.rs); only trust and age are kept here
+    fn by_itself(
+        &mut self,
+        own: usize,
+        b: &mut dyn Animal,
+        s: &Stage,
+        mouse: (f32, f32),
+        whole: (i32, i32),
+        click: Option<(f32, f32)>,
+        dt: f32,
+    ) {
+        if self.fresh {
+            self.fresh = false;
+            self.trust = OWN[own].base;
+        }
+        self.want = b.own_ways(
+            s,
+            &crate::beast::Ways {
+                mouse: Some(mouse),
+                whole,
+                click,
+                typing: self.typing,
+                own,
+                only: self.only,
+                dt,
+            },
+        );
+        self.hunger = (self.hunger + dt / 600.).min(1.);
+        self.age += dt / 60.;
+        AGE.store(self.age as i32, Relaxed);
+        TRUST.store((self.trust * 100.) as i32, Relaxed);
+        WANT.store(self.want as i32, Relaxed);
+    }
     pub fn step(
         &mut self,
         kind: usize,
@@ -766,6 +807,10 @@ impl Mind {
         dt: f32,
     ) -> Option<(f32, f32)> {
         s.camera();
+        if b.thin() {
+            self.by_itself(own.clamp(0, 6) as usize, b, s, mouse, whole, click, dt);
+            return None;
+        }
         if kind == crate::house::KIND as usize {
             self.at_home(own.clamp(0, 6) as usize, b, s, mouse, whole, click, dt);
             return None;

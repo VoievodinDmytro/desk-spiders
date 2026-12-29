@@ -18,10 +18,13 @@ pub const ITSELF: i32 = 4;
 /// what it is at heart: 1 a real spider, 0 a cartoon
 pub static JERKS: AtomicI32 = AtomicI32::new(1);
 /// every kind has its own size: SIZE is that of the kind OF, the others wait in BY
-const SIZE_OF: [i32; 7] = [48, 52, 50, 38, 70, 32, 13 /* house::UNIT */];
+const SIZE_OF: [i32; 8] = [
+    48, 52, 50, 38, 70, 32, 13, /* house::UNIT */
+    10, /* pholcus::UNIT */
+];
 /// what a file written before these were saved had them at
-const SIZE_BEFORE: [i32; 7] = [62, 42, 42, 50, 30, 56, 13];
-static BY: [AtomicI32; 7] = [
+const SIZE_BEFORE: [i32; 8] = [62, 42, 42, 50, 30, 56, 13, 10];
+static BY: [AtomicI32; 8] = [
     AtomicI32::new(SIZE_OF[0]),
     AtomicI32::new(SIZE_OF[1]),
     AtomicI32::new(SIZE_OF[2]),
@@ -29,6 +32,7 @@ static BY: [AtomicI32; 7] = [
     AtomicI32::new(SIZE_OF[4]),
     AtomicI32::new(SIZE_OF[5]),
     AtomicI32::new(SIZE_OF[6]),
+    AtomicI32::new(SIZE_OF[7]),
 ];
 static OF: AtomicI32 = AtomicI32::new(0);
 /// another kind has been chosen: its size is put away and the new one takes its own
@@ -37,6 +41,10 @@ pub fn sized() {
     // the house spider and the others have dances of their own: one asked of the other is dropped
     let (house, mode) = (kind == crate::house::KIND, MODE.load(Relaxed));
     if house && matches!(mode, 5..=8 | 10..=17 | 21..=23) || !house && mode >= 24 {
+        MODE.store(ALIVE, Relaxed);
+    }
+    // the cellar spider only runs away, sleeps, walks about or whirls
+    if kind == crate::pholcus::KIND && !matches!(MODE.load(Relaxed), 2 | 3 | 4 | 7 | ALIVE) {
         MODE.store(ALIVE, Relaxed);
     }
     let was = OF.swap(kind, Relaxed);
@@ -49,7 +57,7 @@ pub fn sized() {
 pub static LETTERS: AtomicI32 = AtomicI32::new(0);
 /// what is saved, in its order in the file, and what may come back from there
 static KEPT: [(&AtomicI32, fn(i32) -> i32); 18] = [
-    (&KIND, |v| v.clamp(0, 6)),
+    (&KIND, |v| v.clamp(0, 7)),
     (&MODE, |v| if v <= 0 { ALIVE } else { v.min(LAST) }),
     (&SIZE, |v| v.clamp(10, 90)),
     (&BACK, |v| v.clamp(0, 4)),
@@ -133,7 +141,7 @@ fn setting(id: u32) -> Option<(&'static AtomicI32, How)> {
         20..=24 => (&BACK, Is(i)),
         30..=38 => (&MODE, Or(i, ALIVE)),
         39 => (&MODE, Or(ALIVE, 4)),
-        40..=46 => (&KIND, Is(i)),
+        40..=47 => (&KIND, Is(i)),
         50..=58 => (&SKIN, Is(i)),
         60..=63 => (&LIGHT, Is(LIGHTS[i as usize])),
         70..=73 => (&CLEAR, Is(CLEARS[i as usize])),
@@ -192,6 +200,8 @@ pub fn state() -> String {
 fn ends(kind: i32) -> (i32, i32) {
     if kind == crate::house::KIND {
         crate::house::SIZES
+    } else if kind == crate::pholcus::KIND {
+        crate::pholcus::SIZES
     } else {
         (14, 90)
     }
@@ -206,8 +216,8 @@ pub fn fresh(i: usize) -> i32 {
         _ => all[16],
     }
 }
-fn factory() -> &'static ([i32; 18], [i32; 7]) {
-    static FRESH: std::sync::OnceLock<([i32; 18], [i32; 7])> = std::sync::OnceLock::new();
+fn factory() -> &'static ([i32; 18], [i32; 8]) {
+    static FRESH: std::sync::OnceLock<([i32; 18], [i32; 8])> = std::sync::OnceLock::new();
     FRESH.get_or_init(|| {
         (
             std::array::from_fn(|i| KEPT[i].0.load(Relaxed)),
@@ -491,7 +501,7 @@ mod tests {
         let _alone = SETTINGS.lock().unwrap();
         let by_size = || written().split_once("\nsizes ").unwrap().1.to_string();
         let (fresh, by) = factory();
-        restore("3 12 33 1 0 5 65 50 2 3 4 17 0 2 0 2 15 2\nsizes 70 71 72 33 74 75 22");
+        restore("3 12 33 1 0 5 65 50 2 3 4 17 0 2 0 2 15 2\nsizes 70 71 72 33 74 75 22 10");
         crate::mind::TRUST.store(54, Relaxed);
         crate::mind::AGE.store(200, Relaxed);
         for (i, v) in values().into_iter().enumerate() {
@@ -512,7 +522,7 @@ mod tests {
             };
             assert_eq!(v, want, "setting {i}");
         }
-        assert_eq!(by_size(), format!("70 71 72 {} 74 75 22", by[3]));
+        assert_eq!(by_size(), format!("70 71 72 {} 74 75 22 10", by[3]));
         assert_eq!(
             [
                 crate::mind::TRUST.load(Relaxed),
@@ -573,11 +583,29 @@ mod tests {
         assert!(reset(|| true));
         assert_eq!(LETTERS.load(Relaxed), 0);
     }
+    /// a file written before the cellar spider came, with seven sizes, and one that has all eight
+    #[test]
+    fn sizes_of_seven_and_of_eight_are_read() {
+        let _alone = SETTINGS.lock().unwrap();
+        factory();
+        let at = |i: usize| BY[i].load(Relaxed);
+        restore("7 20 90 4 1 0 100 100 15 0 0 0 1 0 1 0 60 0\nsizes 48 52 50 38 70 32 13");
+        assert_eq!(
+            (KIND.load(Relaxed), SIZE.load(Relaxed), at(6), at(7)),
+            (7, 20, 13, 10)
+        );
+        restore("7 20 12 4 1 0 100 100 15 0 0 0 1 0 1 0 60 0\nsizes 48 52 50 38 70 32 13 99");
+        assert_eq!((SIZE.load(Relaxed), at(7)), (12, 20));
+        assert!(reset(|| true));
+        KIND.store(0, Relaxed);
+        OF.store(0, Relaxed);
+        SIZE.store(SIZE_OF[0], Relaxed);
+    }
     #[test]
     fn first_start_and_saved() {
         let _alone = SETTINGS.lock().unwrap();
         let at = |a: &AtomicI32| a.load(Relaxed);
-        let by = || std::array::from_fn::<i32, 7, _>(|i| BY[i].load(Relaxed));
+        let by = || std::array::from_fn::<i32, 8, _>(|i| BY[i].load(Relaxed));
         let (fresh, sizes) = factory();
         assert_eq!(
             [fresh[2], fresh[11], fresh[12], fresh[15]],
@@ -591,7 +619,7 @@ mod tests {
         assert_eq!(by(), SIZE_BEFORE);
         restore("0 20 90 4 1 2 100 75 15 0 0 5 0 2 0 2 15\nsizes 90 20 21 22 23 24");
         assert_eq!(now(), [90, 5, 2, 0]);
-        assert_eq!(by(), [90, 20, 21, 22, 23, 24, 13]);
+        assert_eq!(by(), [90, 20, 21, 22, 23, 24, 13, 10]);
         assert!(reset(|| true));
         assert_eq!(now(), [48, 3, 0, 1]);
         // back to a first start for the other tests
@@ -625,7 +653,7 @@ mod tests {
             sized();
             assert_eq!(
                 (SIZE.load(Relaxed), sizes()),
-                (90, "62 42 42 90 30 56 13".into())
+                (90, "62 42 42 90 30 56 13 10".into())
             );
         }
         // the file of now, with more numbers in the first line too, there and back
@@ -637,7 +665,7 @@ mod tests {
             restore(text);
             assert_eq!(
                 (SIZE.load(Relaxed), sizes()),
-                (90, "20 21 22 90 24 56 13".into())
+                (90, "20 21 22 90 24 56 13 10".into())
             );
             let again = written();
             fresh();
@@ -652,7 +680,7 @@ mod tests {
             SIZE.store(70 + kind as i32, Relaxed);
         }
         for round in 0..3 {
-            for kind in 0..7 {
+            for kind in 0..8 {
                 act(40 + kind);
                 assert_eq!(SIZE.load(Relaxed), 70 + kind as i32, "{round} {kind}");
             }
@@ -663,7 +691,7 @@ mod tests {
         act(42);
         act(12);
         act(40);
-        assert_eq!(sizes(), "70 71 90 73 74 75 76");
+        assert_eq!(sizes(), "70 71 90 73 74 75 76 77");
         fresh();
     }
     #[test]
@@ -676,7 +704,7 @@ mod tests {
             ),
             (
                 "9 99 999 9 9 99 999 999 99 9 9 99 9 1 9",
-                &[6, 26, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
+                &[7, 26, 90, 4, 1, 8, 140, 100, 15, 4, 6, 47, 1, 0, 1],
             ),
             (
                 "-1 0 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 5 5",
