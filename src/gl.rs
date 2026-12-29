@@ -158,6 +158,7 @@ fn fail(name: &str, log: &[u8]) {
     }
     panic!("{name}: {}", String::from_utf8_lossy(log));
 }
+#[derive(Clone, Copy)]
 pub struct Prog(pub u32);
 type Places = std::collections::HashMap<(u32, *const u8, usize), i32>;
 thread_local! { static KNOWN: std::cell::RefCell<Places> = Default::default(); }

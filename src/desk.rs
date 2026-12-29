@@ -370,9 +370,9 @@ fn to_keep(minds: &Minds, testing: bool) -> Vec<(usize, usize, String)> {
 pub const CLOSE: f32 = 40.;
 pub const CLOSE_LIGHT: f32 = 0.72;
 /// its picture for the settings is drawn apart: the one on the screen is too small to show what it is made of
-fn close_up(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
+fn close_up(near: &mut Option<Stage>, main: &Stage, b: &dyn Animal, skin: usize) {
     let s = near.get_or_insert_with(|| {
-        let mut s = Stage::new(g.clone(), b, 2);
+        let mut s = main.beside(b);
         s.size(1920, 1080, 4, CLOSE);
         s.behind(0.1);
         s.noisy = false;
@@ -389,9 +389,9 @@ fn close_up(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
     crate::panel::mirror(crate::house::KIND as usize, &s.pixels(), w, h, None, h);
 }
 /// the thin one likewise: in the settings it is shown big and in bare letters
-fn close_thin(near: &mut Option<Stage>, g: &Gl, b: &dyn Animal, skin: usize) {
+fn close_thin(near: &mut Option<Stage>, main: &Stage, b: &dyn Animal, skin: usize) {
     let s = near.get_or_insert_with(|| {
-        let mut s = Stage::new(g.clone(), b, 2);
+        let mut s = main.beside(b);
         s.size(1920, 1080, 4, crate::pholcus::CLOSE);
         s.behind(0.1);
         s.noisy = false;
@@ -1117,9 +1117,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 let mid = (kind == 2).then(|| s.pixel(s.world_of(b)).1.max(0.) as usize);
                 let side = (size as f32 * b.span()) as usize;
                 if house {
-                    close_up(&mut near, &g, b, s.skin);
+                    close_up(&mut near, s, b, s.skin);
                 } else if thin {
-                    close_thin(&mut thin_near, &g, b, s.skin);
+                    close_thin(&mut thin_near, s, b, s.skin);
                 } else {
                     crate::panel::mirror(
                         kind as usize,

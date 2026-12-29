@@ -16,6 +16,8 @@ pub struct Stage {
     pick: Prog,
     show: Prog,
     veil: Prog,
+    /// the programs belong to another stage and are not deleted with this one
+    borrowed: bool,
     va: [u32; 4],
     vb: [u32; 3],
     quad: u32,
@@ -83,20 +85,33 @@ pub struct Stage {
 impl Stage {
     /// part: how much of the fur to grow
     pub fn new(g: Gl, kind: &dyn Animal, part: usize) -> Stage {
+        let p = |n, v, f| g.program(n, v, f);
+        let full = glsl!("full");
+        let programs = [
+            p("limb", glsl!("limb_v"), glsl!("limb_f")),
+            p("ball", glsl!("ball_v"), glsl!("ball_f")),
+            p("hair", glsl!("hair_v"), glsl!("hair_f")),
+            p("floor", full, glsl!("floor")),
+            p("pick", full, glsl!("pick")),
+            p("show", full, glsl!("show")),
+            p("veil", full, glsl!("veil")),
+        ];
+        Stage::with(g, programs, kind, part)
+    }
+    /// another view of an animal beside the first one. The programs of the card are the same:
+    /// to build them takes almost a second, and the screen stood still for it.
+    /// It must not outlive the stage they belong to
+    pub fn beside(&self, kind: &dyn Animal) -> Stage {
+        let programs = [
+            self.limb, self.ball, self.hair, self.floor, self.pick, self.show, self.veil,
+        ];
+        let mut s = Stage::with(self.g.clone(), programs, kind, 2);
+        s.borrowed = true;
+        s
+    }
+    fn with(g: Gl, programs: [Prog; 7], kind: &dyn Animal, part: usize) -> Stage {
+        let [limb, ball, hair, floor, pick, show, veil] = programs;
         unsafe {
-            let p = |n, v, f| g.program(n, v, f);
-            let full = glsl!("full");
-            let (limb, ball, hair) = (
-                p("limb", glsl!("limb_v"), glsl!("limb_f")),
-                p("ball", glsl!("ball_v"), glsl!("ball_f")),
-                p("hair", glsl!("hair_v"), glsl!("hair_f")),
-            );
-            let (floor, pick, show, veil) = (
-                p("floor", full, glsl!("floor")),
-                p("pick", full, glsl!("pick")),
-                p("show", full, glsl!("show")),
-                p("veil", full, glsl!("veil")),
-            );
             let (mut va, mut vb, mut quad) = ([0; 4], [0; 3], 0);
             (g.GenVertexArrays)(4, va.as_mut_ptr());
             (g.GenBuffers)(3, vb.as_mut_ptr());
@@ -154,6 +169,7 @@ impl Stage {
                 pick,
                 show,
                 veil,
+                borrowed: false,
                 va,
                 vb,
                 quad,
@@ -946,6 +962,9 @@ impl Drop for Stage {
             (g.DeleteBuffers)(1, &self.quad);
             (g.DeleteBuffers)(2, self.post.as_ptr());
             (g.DeleteVertexArrays)(4, self.va.as_ptr());
+        }
+        if self.borrowed {
+            return;
         }
         for p in [
             &self.limb,
