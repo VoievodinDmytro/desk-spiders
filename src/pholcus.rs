@@ -176,6 +176,9 @@ pub struct Pholcus {
     /// how long it has held a leg out, or (below zero) rests from it
     held: f32,
     fly_wanted: bool,
+    /// the mouse was already near a frame ago; it is on its way to a new place
+    was_near: bool,
+    moving_off: bool,
 }
 #[derive(Clone, Copy)]
 pub struct Show {
@@ -234,6 +237,8 @@ impl Pholcus {
             swing: 0.,
             held: 0.,
             fly_wanted: false,
+            was_near: false,
+            moving_off: false,
         };
         p.stand();
         p
@@ -286,7 +291,7 @@ impl Pholcus {
             _ if self.cool > 0. => {}
             _ => {
                 // an evil one sways longer
-                let long = self.dice.from(2.5, 4.5)
+                let long = self.dice.from(2., 3.5)
                     * if self.own == 1 { 1.6 } else { 1. }
                     * (1. - 0.4 * self.calm_hand);
                 self.wear[self.spot] += 0.5;
@@ -311,7 +316,7 @@ impl Pholcus {
                 (self.pos, self.goal, self.head, self.rest_head, self.spot) = (g, g, head, head, i);
                 self.stand();
             }
-            self.stay = self.dice.from(150., 420.);
+            self.stay = self.dice.from(600., 1500.);
         }
         let at = s.pixel(self.pos);
         let span = ACROSS * s.unit;
@@ -340,7 +345,16 @@ impl Pholcus {
         self.was = mouse;
         self.cool -= dt;
         self.left -= dt;
-        let mut alarm = near || sudden;
+        // what hangs does not mind a thing that rests near it: it is the coming and the stirring there that trouble it, or a touch
+        // close is nearer than the reach of its legs and a little more: what passes farther off is only looked at
+        let close = near && (w.only == 2 || d < 0.75 * span);
+        let entered = close && !std::mem::replace(&mut self.was_near, close);
+        self.was_near = close;
+        let on_it = d < 0.3 * span;
+        let mut alarm = sudden && d < 1.6 * span
+            || entered && self.fast > 15.
+            || close && (self.fast > 90. || on_it)
+            || near && w.only == 2;
         if w.own == 6 {
             self.lasted = if alarm { self.lasted + dt } else { 0. };
             alarm = self.lasted > 0.6;
@@ -350,11 +364,15 @@ impl Pholcus {
         let click = w
             .click
             .map_or(false, |c| (c.0 - at.0).hypot(c.1 - at.1) < 0.35 * span);
+        // trouble adds up over one visit after another and is slow to be forgotten
         self.trouble = if alarm {
             self.trouble + dt
         } else {
-            (self.trouble - 1.5 * dt).max(0.)
+            (self.trouble - 0.35 * dt).max(0.)
         };
+        if click {
+            self.cool = 0.;
+        }
         if alarm || click {
             self.scare();
         }
@@ -369,10 +387,14 @@ impl Pholcus {
         // how long it bears it before it goes: a coward leaves early, an evil one holds its ground
         let bears = match (w.only, w.own) {
             (2, _) => 0.2,
-            (_, 3) => 1.1,
-            (_, 1) => 6.,
-            _ => 3.2,
+            (_, 3) => 3.,
+            (_, 1) => 12.,
+            _ => 6.,
         };
+        // a touch is more than it will bear: it whirls first and then goes
+        if click && w.only != 7 && w.only != 3 {
+            self.trouble = self.trouble.max(bears + 0.1);
+        }
         if w.only == 7 {
             if matches!(self.act, Act::Hang | Act::Fiddle | Act::Settle) {
                 self.since = 0.;
@@ -387,9 +409,6 @@ impl Pholcus {
                 self.stay -= dt;
                 if w.only == 4 {
                     self.stay = self.stay.min(3.);
-                }
-                if self.wear[self.spot] > 1.4 {
-                    self.stay = self.stay.min(4.);
                 }
                 self.wear[self.spot] += dt / 900.;
                 if self.stay <= 0. {
@@ -410,13 +429,25 @@ impl Pholcus {
                 self.go(Act::Hang, long);
             }
             // the trouble has gone on through a long whirl: only now it walks away
-            Act::Whirl if self.trouble > bears && w.only != 7 && mouse.is_some() => {
+            Act::Whirl
+                if self.trouble > bears
+                    && self.since > 1.6
+                    && w.only != 7
+                    && mouse.is_some()
+                    && !self.moving_off =>
+            {
                 self.plan(s, whole, mouse)
             }
             Act::Whirl if self.left <= 0. => {
-                self.cool = 0.6;
-                let long = self.dice.from(8., 30.);
-                self.go(Act::Hang, long);
+                // once it has swayed, the same hand is let be for a while
+                self.cool = if w.own == 3 { 3. } else { 8. };
+                // frightened on the way, it goes on to where it was going
+                if self.moving_off {
+                    self.go(Act::Turn, 1.6);
+                } else {
+                    let long = self.dice.from(8., 30.);
+                    self.go(Act::Hang, long);
+                }
             }
             Act::Turn if self.left <= 0. || around(self.bearing() - self.head).abs() < 0.3 => {
                 let act = if self.trouble > 0. {
@@ -429,11 +460,11 @@ impl Pholcus {
             Act::Walk | Act::Flee if (self.goal - self.pos).len() < 0.25 || self.left <= 0. => {
                 self.go(Act::Settle, 4.)
             }
-            Act::Walk if near && w.only != 3 => self.plan(s, whole, mouse),
             Act::Settle if self.left <= 0. => {
                 self.trouble = 0.;
+                self.moving_off = false;
                 let long = self.dice.from(8., 30.);
-                self.stay = self.dice.from(150., 420.);
+                self.stay = self.dice.from(600., 1500.);
                 self.go(Act::Hang, long);
             }
             _ => {}
@@ -610,57 +641,52 @@ impl Pholcus {
         d.1.atan2(d.0)
     }
 
-    /// the next place to hang: an upper one that has tired it least; from a mouse, the one farthest off it
+    /// the next place to hang: always under the upper edge, and no great way along it; from a mouse, to the other side
     fn plan(&mut self, s: &Stage, whole: (i32, i32), from: Option<(f32, f32)>) {
-        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        let w = whole.0 as f32;
         let m = LANE * s.unit;
-        let spots = self.places(s, whole);
+        let span = ACROSS * s.unit;
         let at = s.pixel(self.pos);
-        let far = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
-        let pick = match from {
-            // away, not past the mouse: the nearest spot that is well farther from it than we are
-            Some(mo) => (0..5)
-                .filter(|i| {
-                    far(spots[*i].0, mo) > far(at, mo) + 1.5 * m
-                        && ((spots[*i].0 .0 - at.0) * (at.0 - mo.0)
-                            + (spots[*i].0 .1 - at.1) * (at.1 - mo.1))
-                            > 0.
-                })
-                .min_by(|a, b| far(spots[*a].0, at).total_cmp(&far(spots[*b].0, at)))
-                .unwrap_or_else(|| {
-                    (0..5)
-                        .max_by(|a, b| far(spots[*a].0, mo).total_cmp(&far(spots[*b].0, mo)))
-                        .unwrap()
-                }),
-            None => {
-                let mut best = (1e9, self.spot);
-                for i in 0..3 {
-                    let v = self.wear[i] + self.dice.one() * 0.6;
-                    if v < best.0 && far(spots[i].0, at) > 2. * m {
-                        best = (v, i);
-                    }
+        let way = match from {
+            Some(mo) => {
+                if at.0 >= mo.0 {
+                    1.
+                } else {
+                    -1.
                 }
-                best.1
+            }
+            None => {
+                if self.dice.one() < 0.5 {
+                    1.
+                } else {
+                    -1.
+                }
             }
         };
-        let (mut p, head) = spots[pick];
-        if let Some(mo) = from {
-            // if every spot is behind the mouse, a short way straight off it is better than through it
-            if ((p.0 - at.0) * (at.0 - mo.0) + (p.1 - at.1) * (at.1 - mo.1)) <= 0. {
-                let d = far(at, mo).max(1.);
-                let q = (
-                    (at.0 + (at.0 - mo.0) / d * 3. * m).clamp(m, w - m),
-                    (at.1 + (at.1 - mo.1) / d * 3. * m).clamp(m, h - m),
-                );
-                if far(q, mo) > d + m {
-                    p = q;
-                }
-            }
+        let far = if self.only == 4 {
+            self.dice.from(2., 9.)
+        } else if from.is_some() {
+            self.dice.from(2.2, 3.8)
+        } else {
+            self.dice.from(1.5, 4.)
+        } * span;
+        let mut x = (at.0 + way * far).clamp(m, w - m);
+        // a wall is in the way: then the other way it is
+        if (x - at.0).abs() < 1.5 * span {
+            x = (at.0 - way * far).clamp(m, w - m);
         }
-        if let Some(g) = s.world(p.0, p.1) {
-            self.spot = pick;
+        let (spot, head) = if x <= m + 1. {
+            (0, -0.25 * PI)
+        } else if x >= w - m - 1. {
+            (1, -0.75 * PI)
+        } else {
+            (2, -FRAC_PI_2)
+        };
+        if let Some(g) = s.world(x, m) {
+            self.spot = spot;
             self.goal = g;
             self.rest_head = head;
+            self.moving_off = true;
             self.go(Act::Turn, 1.6);
         }
     }
@@ -669,7 +695,7 @@ impl Pholcus {
     fn walk(&mut self, dt: f32, vel: V, turn: f32) {
         let quick = self.act == Act::Flee;
         let going = vel.len() > 0.05 || turn.abs() > 0.05;
-        let swing = if quick { 0.19 } else { 0.36 };
+        let swing = if quick { 0.19 } else { 0.55 };
         for i in 0..8 {
             let f = &mut self.feet[i];
             if !f.up {
@@ -686,10 +712,16 @@ impl Pholcus {
         self.stepping -= dt;
         let mut air = self.feet.iter().filter(|f| f.up).count();
         // how far ahead of its place a foot is put down
-        let ahead = swing + if quick { 0.13 } else { 0.30 };
+        let ahead = swing + if quick { 0.13 } else { 0.35 };
         let future = self.pos + vel * ahead;
         let head = self.head + turn * ahead;
-        let need = if going { 0.80 } else { 0.55 };
+        let need = if !going {
+            0.55
+        } else if quick {
+            0.80
+        } else {
+            1.7
+        };
         let mut wish: Vec<(f32, usize)> = (0..8)
             .map(|i| {
                 let now = (self.home(i, self.pos, self.head) - self.feet[i].at)
@@ -707,7 +739,7 @@ impl Pholcus {
                 i.saturating_sub(2).max(i % 2),
             ];
             let held = others.iter().any(|j| *j != i && self.feet[*j].up);
-            if (held && d < 1.6) || air >= if going { 4 } else { 1 } {
+            if (held && d < if quick { 1.6 } else { 2.8 }) || air >= if going { 4 } else { 1 } {
                 continue;
             }
             // standing still it shifts its feet one by one, with a pause

@@ -1020,3 +1020,152 @@ pub fn spinning(g: &crate::gl::Gl, file: &str) {
     println!("{}", story.join("\n"));
     println!("funnel: stage {phase} of 6, {faults} faults; longest joint {long:.2}, farthest foot {farthest:.2} ({whole_foot:.2} with the funnel whole), while silk grew the body was at most {worst_body:.2} and the nearest foot {worst_toe:.2} spans from its end, {taken} pictures");
 }
+
+/// a quiet quarter of an hour at home, and the sheet of it: six moments of the cleaning, the pull at a thread, deep in the funnel; below, the cellar spider hanging and whirling
+pub fn calm(g: &crate::gl::Gl, file: &str) {
+    use crate::{math::*, stage::Stage, web::Web};
+    let whole = (1920, 1080);
+    let dt = 1. / 60.;
+    let (cw, ch) = (240usize, 220usize);
+    let mut sheet = vec![0u8; cw * 6 * ch * 3 * 4];
+    let put = |sheet: &mut Vec<u8>,
+               row: usize,
+               col: usize,
+               s: &mut Stage,
+               b: &dyn crate::beast::Animal,
+               web: Option<&mut Web>,
+               middle: (f32, f32)| {
+        let (x0, y0) = (
+            middle.0 as i32 - cw as i32 / 2,
+            middle.1 as i32 - ch as i32 / 2,
+        );
+        let mut cell: Vec<u8> = (0..cw * ch)
+            .flat_map(|k| {
+                let (x, y) = (x0 + (k % cw) as i32, y0 + (k / cw) as i32);
+                if x < 0 || y < 0 || x >= 1920 || y >= 1080 {
+                    [60, 50, 40, 255]
+                } else {
+                    [222, 224, 228, 255]
+                }
+            })
+            .collect();
+        let mut lay = |src: &[u8], w: i32, h: i32, from: (i32, i32), up: bool| {
+            for y in 0..ch as i32 {
+                for x in 0..cw as i32 {
+                    let (u, v) = (x + x0 - from.0, y + y0 - from.1);
+                    if u < 0 || v < 0 || u >= w || v >= h {
+                        continue;
+                    }
+                    let o = (((if up { h - 1 - v } else { v }) * w + u) * 4) as usize;
+                    let z = ((y * cw as i32 + x) * 4) as usize;
+                    for k in 0..3 {
+                        cell[z + k] = (src[o + k] as u32
+                            + cell[z + k] as u32 * (255 - src[o + 3] as u32) / 255)
+                            .min(255) as u8;
+                    }
+                }
+            }
+        };
+        if let Some(q) = web {
+            let mut silk = vec![0u8; q.w * q.h * 4];
+            q.draw(&mut silk);
+            lay(&silk, q.w as i32, q.h as i32, q.at(), false);
+        }
+        s.draw(b, 4, (0, 0), None);
+        let (a, th) = s.sheet();
+        let shot = s.pixels();
+        lay(&shot, a, th, (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2), true);
+        for y in 0..ch {
+            let o = ((row * ch + y) * cw * 6 + col * cw) * 4;
+            sheet[o..o + (cw - 2) * 4].copy_from_slice(&cell[y * cw * 4..(y * cw + cw - 2) * 4]);
+        }
+    };
+    // the house spider, long undisturbed
+    let mut b = crate::desk::beast(crate::house::KIND, 5);
+    b.jerky(true);
+    let mut s = Stage::new(g.clone(), &*b, 2);
+    s.size(
+        whole.0,
+        whole.1,
+        crate::desk::cell(crate::house::KIND, crate::house::UNIT),
+        crate::house::UNIT,
+    );
+    s.behind(0.8);
+    let mut web = Web::funnel(7, whole, (false, true), 1040., crate::house::WIDE * s.unit);
+    let mut m = crate::mind::Mind::new(9);
+    m.real = true;
+    let (mut washed, mut shots, mut count, mut was) = (0f32, 0, [0u32; 4], 0u8);
+    let (mut mended, mut deep) = (false, false);
+    let mouth = web.mouth();
+    for i in 0..60 * 3600 {
+        m.den = Some(mouth);
+        m.tip = Some(web.tip());
+        m.rim = Some(web.strand(m.pick));
+        let go = m.step(
+            crate::house::KIND as usize,
+            15,
+            0,
+            &mut *b,
+            &mut s,
+            (960., 200.),
+            whole,
+            None,
+            dt,
+        );
+        web.pull = (m.pick % 9, m.tug);
+        s.step(&mut *b, dt, go);
+        s.camera();
+        let chore = m.chore();
+        if chore != was && chore > 0 {
+            count[chore as usize] += 1;
+        }
+        was = chore;
+        let px = s.pixel(s.world_of(&*b));
+        if b.washes() {
+            washed += dt;
+            if shots < 6 && washed > shots as f32 * 1.7 + 0.4 {
+                put(&mut sheet, 0, shots, &mut s, &*b, Some(&mut web), px);
+                shots += 1;
+            }
+        }
+        if chore == 2 && m.tug > 7. && !mended {
+            put(&mut sheet, 1, 0, &mut s, &*b, Some(&mut web), px);
+            mended = true;
+        }
+        if chore == 3
+            && !deep
+            && (px.0 - mouth.0).hypot(px.1 - mouth.1) > 0.4 * crate::house::WIDE * s.unit
+        {
+            put(&mut sheet, 1, 1, &mut s, &*b, Some(&mut web), px);
+            deep = true;
+        }
+        if i == 60 * 3600 - 1 {
+            put(&mut sheet, 1, 2, &mut s, &*b, Some(&mut web), px);
+        }
+    }
+    println!("house, an hour in peace: cleaned {} times for {washed:.0} s, pulled threads {} times, went deep {} times", count[1], count[2], count[3]);
+    // the cellar spider: at rest, then troubled
+    let (mut p, mut s) = crate::pholcus::born(
+        g,
+        3,
+        whole,
+        crate::pholcus::UNIT,
+        0.8,
+        -std::f32::consts::FRAC_PI_2,
+    );
+    p.placed = true;
+    for i in 0..400 {
+        if i == 200 {
+            p.scare();
+        }
+        s.camera();
+        s.step(&mut p, dt, None);
+        let at = s.pixel(V(0., 0., 0.));
+        for (k, when) in [199, 215, 240, 262, 300, 399].iter().enumerate() {
+            if i == *when {
+                put(&mut sheet, 2, k, &mut s, &p, None, at);
+            }
+        }
+    }
+    std::fs::write(file, sheet).unwrap();
+}

@@ -625,8 +625,11 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 m.typing = typing;
                 m.den = crate::web::den(&web);
                 m.tip = web.as_ref().filter(|q| q.patch).map(|q| q.tip());
-                // another nature is another mind, but the show has been seen
-                m.show = mode == ALIVE && *played[who].get_or_insert(own) == own;
+                m.rim = web.as_ref().filter(|q| q.patch).map(|q| q.strand(m.pick));
+                // another nature is another mind, but the show has been seen; HANG asks a test run for none of it
+                m.show = !(test > 0. && std::env::var("HANG").is_ok())
+                    && mode == ALIVE
+                    && *played[who].get_or_insert(own) == own;
                 m.nested = b.hangs()
                     || web.as_ref().filter(|q| !q.patch).is_some_and(|q| {
                         let (heart, me) = (q.heart(), s.pixel(s.world_of(b)));
@@ -742,6 +745,13 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     m.rip(lost);
                 }
                 weave_due = true;
+            }
+            // the little one pulls at a thread of it
+            if let Some(m) = &minds[kind as usize][own as usize] {
+                if m.tug != q.pull.1 {
+                    q.pull = (m.pick % 9, m.tug);
+                    weave_due = true;
+                }
             }
             if q.patch {
                 let grown = minds[kind as usize][own as usize]

@@ -242,6 +242,10 @@ pub trait Animal {
     }
     /// cleans itself now: draws the legs through the mouth
     fn wash(&mut self) {}
+    /// clean its legs although it is being held still; `start`: begin now. Tells whether it is still at it
+    fn preen(&mut self, _: bool) -> bool {
+        false
+    }
     fn washes(&self) -> bool {
         false
     }
@@ -896,6 +900,7 @@ pub struct Beast {
     /** till the next time; it has eaten and will do it as soon as it sits still */
     clean: f32,
     soiled: bool,
+    told: bool,
     pub k: Kind,
     pub p: V,
     pub h: f32,
@@ -1286,6 +1291,13 @@ impl Animal for Beast {
         self.go(Mood::Threat);
         self.clean = 1.5;
     }
+    fn preen(&mut self, start: bool) -> bool {
+        self.told = true;
+        if start {
+            self.clean = 0.;
+        }
+        self.act >= 0 || !self.wash.is_empty()
+    }
     fn wash(&mut self) {
         self.soiled = true;
         self.clean = 0.6;
@@ -1447,6 +1459,7 @@ impl Beast {
             wipe: 0.,
             clean: 25.,
             soiled: false,
+            told: false,
             dance: 0.,
             beat: 0.,
             arms: [0.; 8],
@@ -2047,6 +2060,14 @@ impl Beast {
                         (true, _) if calm => self.dice.from(5., 12.),
                         (false, _) if calm => self.dice.from(0.25, 0.6),
                         (true, true) => self.dice.from(0.7, 2.4),
+                        // the widow is slow between her stands: a short stretch took her less than half her own width, a twitch and not a walk
+                        (true, _) if self.k.gloss && !self.k.leap && !crate::house::is(&self.k) => {
+                            if self.fast {
+                                self.dice.from(0.7, 1.4)
+                            } else {
+                                self.dice.from(3.0, 6.0)
+                            }
+                        }
                         (true, _) if self.k.leap => self.dice.from(0.10, 0.38),
                         (_, false) if self.k.leap => {
                             if hurried {
@@ -3228,7 +3249,8 @@ impl Beast {
     }
     /// every animal in its own way: a harvestman threads the long second pair first and longest, a jumper wipes its eyes with the palps, a widow also rubs the hind pair together
     fn washing(&mut self, dt: f32) {
-        let calm = !self.driven
+        let told = std::mem::take(&mut self.told);
+        let calm = (!self.driven || told)
             && self.mood == Mood::Rest
             && !self.asleep
             && !self.dances

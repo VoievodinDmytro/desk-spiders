@@ -18,6 +18,8 @@ struct Thread {
 pub struct Web {
     /** how much of the little one's patch is there yet */
     pub grown: f32,
+    /** the thread the little one is pulling at, and how far */
+    pub pull: (usize, f32),
     /** of the sheet, torn since it was last asked */
     pub lost: f32,
     /** the little one's: a dense patch with a funnel, nobody spins or tears it */
@@ -179,6 +181,7 @@ impl Web {
         }
         Web {
             grown: 1.,
+            pull: (0, 0.),
             lost: 0.,
             patch: false,
             w,
@@ -302,11 +305,20 @@ impl Web {
         for (n, t) in self.threads.iter().take(spun.ceil() as usize).enumerate() {
             // the last one is only as long as it has been paid out
             let laid = (spun - n as f32).min(1.) * (t.line.len() - 1) as f32;
-            for (i, s) in t.line.windows(2).enumerate() {
+            // a thread that is pulled at bows towards the mouth of the funnel
+            let tug = if n == self.pull.0 { self.pull.1 } else { 0. };
+            let bowed = |i: usize| {
+                let p = t.line[i];
+                let k = tug * (i as f32 / (t.line.len() - 1) as f32 * std::f32::consts::PI).sin();
+                let d = far(p, (m, m)).max(1.);
+                (p.0 + (m - p.0) / d * k, p.1 + (m - p.1) / d * k)
+            };
+            for i in 0..t.line.len() - 1 {
                 if i as f32 >= laid {
                     break;
                 }
                 let part = (laid - i as f32).min(1.);
+                let s = [bowed(i), bowed(i + 1)];
                 let (a, b) = (
                     s[0],
                     (
@@ -803,6 +815,11 @@ impl Web {
             news = true;
         }
         hit || news || self.shake > 0.
+    }
+    /// a place on the screen far out on one of the threads
+    pub fn strand(&self, n: usize) -> P {
+        let line = &self.threads[n % self.threads.len()].line;
+        self.flat(line[(line.len() - 1) * 3 / 5])
     }
     /// where on the screen the thread that is being spun ends just now
     pub fn tip(&self) -> P {

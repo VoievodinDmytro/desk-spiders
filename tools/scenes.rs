@@ -245,7 +245,7 @@ fn cellar(seed: u64) {
     b.pos = s.world(330., 175.).unwrap();
     let mut m = Mind::new(seed);
     m.real = true;
-    for i in 0..60 * 11 {
+    for i in 0..60 * 7 {
         let t = i as f32 * DT;
         s.camera();
         let me = s.pixel(s.world_of(&b));
@@ -255,21 +255,13 @@ fn cellar(seed: u64) {
         };
         let near = (me.0 - 30., me.1 + 30.);
         let off = (me.0 - 170., me.1 + 110.);
-        // twice, and not for long: a mouse that stays makes it walk away
+        // once, and not for long: it whirls, and hangs again; a mouse that stays makes it walk away
         let mouse = Some(if t < 0.6 {
             glide(t, 0., 0.6, off, near)
         } else if t < 1.7 {
             swing(t - 0.6)
-        } else if t < 2.4 {
-            glide(t, 1.7, 2.4, near, off)
-        } else if t < 6. {
-            off
-        } else if t < 6.6 {
-            glide(t, 6., 6.6, off, near)
-        } else if t < 7.7 {
-            swing(t - 6.6)
         } else {
-            glide(t, 7.7, 8.6, near, (me.0 - 330., me.1 + 250.))
+            glide(t, 1.7, 2.4, near, (me.0 - 330., me.1 + 250.))
         });
         let c = m.step(
             7,

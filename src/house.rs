@@ -149,6 +149,17 @@ pub struct Life {
     pub silk: f32,
     /// seconds at the spinning, seconds since the last fright, and the funnel it knows
     settled: f32,
+    /// what it does at home: 0 nothing, 1 cleans its legs, 2 pulls a thread tight, 3 goes deep into the funnel and back; its step, seconds in it, seconds till the next
+    fancy: Dice,
+    pub chore: u8,
+    last: u8,
+    leg: u8,
+    busy: f32,
+    rest: f32,
+    /// the thread it goes to, where that is on the screen, and how hard it pulls
+    pub pick: usize,
+    pub rim: Option<(f32, f32)>,
+    pub tug: f32,
     /** where the thread being spun ends, as the web says */
     pub tip: Option<(f32, f32)>,
     knows: Option<(f32, f32)>,
@@ -191,6 +202,15 @@ impl Life {
             show: None,
             silk: 1.,
             settled: 9.,
+            fancy: Dice(seed.wrapping_mul(0xD1B54A32D192ED03) | 1),
+            chore: 0,
+            last: 0,
+            leg: 0,
+            busy: 0.,
+            rest: 70.,
+            pick: 0,
+            rim: None,
+            tug: 0.,
             tip: None,
             knows: None,
         }
@@ -451,6 +471,145 @@ impl Life {
             p.st = 0.;
         }
         self.show = Some(p);
+    }
+    /// the quiet things done at home, seldom, and only while nothing stirs. True while it moves the body itself
+    fn chores(
+        &mut self,
+        b: &mut dyn Animal,
+        s: &Stage,
+        whole: (i32, i32),
+        at: (f32, f32),
+        dist: f32,
+        fast: f32,
+        hunting: bool,
+        dt: f32,
+    ) -> bool {
+        let span = self.span;
+        let quiet = self.act == Act::Sit
+            && !hunting
+            && self.show.is_none()
+            && self.only == 0
+            && self.silk >= 1.
+            && self.typing.is_none()
+            && fast < 40.
+            && (dist > 2.5 * span || fast < 2.);
+        if !quiet {
+            self.leave_off(b);
+            return false;
+        }
+        let home = self.home.filter(|h| {
+            (h.0 - at.0).hypot(h.1 - at.1) < if self.chore > 1 { 4. } else { 0.7 } * span
+        });
+        if self.chore == 0 {
+            self.rest -= dt;
+            if self.rest > 0. {
+                return false;
+            }
+            // away from the funnel there are only the legs to see to
+            self.chore = if home.is_some() {
+                1 + (self.last + (self.fancy.one() * 1.99) as u8) % 3
+            } else {
+                1
+            };
+            if home.is_some() {
+                self.last = self.chore;
+            }
+            (self.leg, self.busy, self.pick) = (0, 0., 2 + (self.fancy.one() * 6.99) as usize);
+        }
+        self.busy += dt;
+        self.left = self.left.max(2.);
+        if self.chore == 1 {
+            let going = b.preen(self.busy <= dt);
+            if self.busy > 2. && !going || self.busy > 30. {
+                self.leave_off(b);
+            }
+            return false;
+        }
+        let Some(h) = home else {
+            self.leave_off(b);
+            return false;
+        };
+        // the corner behind the mouth
+        let corner = (
+            h.0 + if h.0 < whole.0 as f32 / 2. {
+                -0.55
+            } else {
+                0.55
+            } * span,
+            h.1 + if h.1 < whole.1 as f32 / 2. {
+                -0.55
+            } else {
+                0.55
+            } * span,
+        );
+        let deep = (h.0 + (corner.0 - h.0) * 0.7, h.1 + (corner.1 - h.1) * 0.7);
+        let out = (h.0 * 2. - corner.0, h.1 * 2. - corner.1);
+        let far = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1);
+        let (to, look, pace) = match (self.chore, self.leg) {
+            // out along the thread, a few pulls at it, and home
+            (2, 0) => {
+                let q = inside(self.rim.unwrap_or(h), whole, span);
+                if far(q) < 0.2 * span || self.busy > 6. {
+                    (self.leg, self.busy) = (1, 0.);
+                }
+                (q, q, 0.22)
+            }
+            (2, 1) => {
+                let beat = (self.busy * 1.4).fract();
+                self.tug =
+                    9. * if beat < 0.6 {
+                        beat / 0.6
+                    } else {
+                        (1. - beat) / 0.4
+                    } * (1. - self.busy / 4.5).max(0.3);
+                if self.busy > 3.6 {
+                    (self.leg, self.busy, self.tug) = (2, 0., 0.);
+                }
+                (at, self.rim.unwrap_or(out), 0.)
+            }
+            // down into the funnel, a long sit with the face to the way out, and up again
+            (3, 0) => {
+                if far(deep) < 0.08 * span || self.busy > 5. {
+                    (self.leg, self.busy) = (1, 0.);
+                }
+                (deep, deep, 0.16)
+            }
+            (3, 1) => {
+                if self.busy > 25. + 4. * self.pick as f32 {
+                    (self.leg, self.busy) = (2, 0.);
+                }
+                (at, out, 0.)
+            }
+            _ => {
+                if far(h) < 0.12 * span || self.busy > 6. {
+                    self.leave_off(b);
+                    return false;
+                }
+                (h, out, 0.18)
+            }
+        };
+        b.loose(true);
+        let body = s.world_of(b);
+        let (to, look) = (
+            if pace > 0. {
+                s.world(to.0, to.1).unwrap_or(body)
+            } else {
+                body
+            },
+            s.world(look.0, look.1).unwrap_or(body),
+        );
+        b.tuck(0.);
+        b.jig(0);
+        b.drive(to, pace * RUN * span / s.unit / s.brisk(), look, 0.08);
+        true
+    }
+    fn leave_off(&mut self, b: &mut dyn Animal) {
+        if self.chore == 0 {
+            return;
+        }
+        (self.chore, self.tug) = (0, 0.);
+        self.rest = self.fancy.from(80., 220.);
+        b.loose(false);
     }
     /// a funnel that is not whole: round and round its mouth, and the silk grows only under its feet
     fn spin(&mut self, at: (f32, f32), whole: (i32, i32), hunting: bool, dt: f32) {
@@ -791,6 +950,9 @@ impl Life {
             self.play(b, s, whole, at, dist, fast, dt);
         }
         self.spin(at, whole, hunting, dt);
+        if self.chores(b, s, whole, at, dist, fast, hunting, dt) {
+            return;
+        }
         // the stage quickens the time of the small ones, so the speed asked of the body is that much less
         let pace = span / s.unit / s.brisk();
         let body = s.world_of(b);

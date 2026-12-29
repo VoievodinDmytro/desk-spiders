@@ -443,6 +443,9 @@ pub fn weaving(file: &str) {
         }
         return crate::web::torn(&mut *b, &mut s);
     }
+    if has("CALM") {
+        return crate::housecheck::calm(&g, file);
+    }
     if has("AWAY") {
         return crate::web::away(&mut *b, &mut s, file);
     }

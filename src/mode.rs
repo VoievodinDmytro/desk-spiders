@@ -45,6 +45,9 @@ pub struct Mode {
     pick: i32,
     until: f32,
     count: u32,
+    /** the last one that was really danced, +1: kept over a change of mode, a new round does not begin with it */
+    done: i32,
+    begun: f32,
 }
 impl Mode {
     pub fn danced(&self) -> u32 {
@@ -61,9 +64,9 @@ impl Mode {
                 self.luck = (self.luck * 16807 + 11) % 2147483647;
                 self.luck / 7 % n
             };
-            let was = self.pick;
+            let was = self.done - 1;
             let mut next = from[lot(from.len() as u64) as usize];
-            while self.count > 0 && from.len() > 1 && next == was {
+            while from.len() > 1 && next == was {
                 next = from[lot(from.len() as u64) as usize];
             }
             /* mostly short, but now and then it gets carried away for up to a minute, most of all as a microwave */
@@ -81,7 +84,12 @@ impl Mode {
             };
             self.until = self.show + long + if self.count > 0 { 2. } else { 0. };
             self.pick = next;
+            self.begun = self.until - long;
             self.count += 1;
+        }
+        /* one drawn just as the round is over is never seen and does not count */
+        if self.show > self.begun + 1. {
+            self.done = self.pick + 1;
         }
         self.pick
     }
@@ -109,6 +117,7 @@ impl Mode {
                     .map_or(5, |d| d.as_micros() as u64 % 2147483647),
                 still: 2.,
                 last: self.last,
+                done: self.done,
                 lull: self.lull,
                 ..Mode::default()
             };
@@ -221,14 +230,22 @@ impl Mode {
                 if !pounce && !b.calm() && self.sent.map_or(false, |q| far(q, mouse) < 70.) {
                     return None;
                 }
-                self.leap = pounce;
-                self.sent = Some(mouse);
-                self.wait = 0.6;
+                /* after a mouse that hardly moved the place it wants is a step away: it waits until that is worth a walk, not a hop of its own length every time. The jumper hops, that is its way */
                 let side = if s.world(mouse.0, mouse.1)?.0 > s.world_of(b).0 {
                     -1.
                 } else {
                     1.
                 };
+                if !pounce
+                    && b.tiny() != 2
+                    && s.world(mouse.0 + side * s.unit * 1.45, mouse.1)
+                        .map_or(false, |p| (p - s.world_of(b)).flat().len() < 0.6 * b.span())
+                {
+                    return None;
+                }
+                self.leap = pounce;
+                self.sent = Some(mouse);
+                self.wait = 0.6;
                 Some((mouse.0 + side * s.unit * 1.45, mouse.1))
             }
             2 => {

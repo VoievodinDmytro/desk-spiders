@@ -322,6 +322,10 @@ pub struct Mind {
     pub tip: Option<(f32, f32)>,
     /** its funnel is not there yet: set by the program, the checks find it whole */
     pub unspun: bool,
+    /** the thread it goes to mend: which, where, how hard it pulls */
+    pub rim: Option<(f32, f32)>,
+    pub pick: usize,
+    pub tug: f32,
     /** the one thing it has been told to do, see house::Life */
     pub only: i32,
     lurk: Option<crate::huntsman::Lurk>,
@@ -565,6 +569,9 @@ impl Mind {
             den: None,
             tip: None,
             unspun: false,
+            rim: None,
+            pick: 0,
+            tug: 0.,
             only: 0,
             lurk: None,
             house: None,
@@ -742,6 +749,7 @@ impl Mind {
         l.typing = self.typing;
         l.home = self.den;
         l.tip = self.tip;
+        l.rim = self.rim;
         // only one that has never lived here before
         if self.show && !std::mem::replace(&mut self.shown, true) && self.age < 3. {
             l.debut();
@@ -771,6 +779,7 @@ impl Mind {
         let busy_washing = b.washes() && (mouse.0 - me.0).hypot(mouse.1 - me.1) > 20. * s.unit;
         l.step(b, s, Some(mouse), whole, hunting || busy_washing, dt);
         self.silk = l.silk;
+        (self.pick, self.tug) = (l.pick, l.tug);
         use crate::house::Act;
         self.want = match l.act {
             Act::Flinch | Act::Flee | Act::Rear | Act::Still | Act::Back => 2,
@@ -897,7 +906,9 @@ impl Mind {
                 *v = 0.;
             }
         }
-        if self.real && me_ != 5 {
+        if self.real && me_ != 5 && !b.hangs()
+        /* on her thread a real one has one of them: she plucks her web */
+        {
             t[2] = 0.;
         }
         let [bold, shy, merry, lazy] = t;
@@ -1148,6 +1159,11 @@ impl Mind {
                 },
                 if self.danced <= 0. {
                     merry * (2.0 + 0.9 * self.trust)
+                        + if self.real && b.hangs() && merry > 0.2 {
+                            0.4 /* or the sitting of a real one always outweighs it */
+                        } else {
+                            0.
+                        }
                 } else {
                     0.
                 },
@@ -1183,7 +1199,7 @@ impl Mind {
                     1 => (1, None),
                     3 => (3, None),
                     6 => {
-                        self.danced = own.fool + 14.;
+                        self.danced = own.fool + 14. + if self.real && b.hangs() { own.fool } else { 0. } /* plucking is all she has: not too often */;
                         (if self.dice.one() < 0.6 { 8 } else { 6 }, None)
                     }
                     4 => {
@@ -1336,6 +1352,10 @@ fn typing_is_a_caret_that_keeps_moving() {
 }
 impl Mind {
     /// for the checks: what the little one is at, and in which scene of its first minutes
+    /// for the checks: what it is doing at home
+    pub fn chore(&self) -> u8 {
+        self.house.as_ref().map_or(0, |l| l.chore)
+    }
     /// so much of its funnel has been torn off
     pub fn rip(&mut self, loss: f32) {
         if let Some(l) = &mut self.house {

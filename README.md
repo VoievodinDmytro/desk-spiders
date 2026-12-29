@@ -24,7 +24,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 |---|---|
 | **Tarantula** | Big, furry and in no hurry. Walks evenly, dashes only when it hunts or is frightened. Takes a fly with its four front legs ([the grab, once more four times slower](docs/grab.gif)). |
 | **Black widow** | Runs about in short bursts and spins a cobweb in a corner of the screen. |
-| **Widow on a thread** | Comes down from the top of the screen and climbs back. Has tricks of her own: a yo-yo, a swing, a harp played on her cobweb. |
+| **Widow on a thread** | Comes down from the top of the screen and climbs back. Plucks her silk like a harp; one that moves like a cartoon has a yo-yo and a swing as well. |
 | **Harvestman** | A bead on eight stilts. The clown of the family; you can spin it with the mouse. |
 | **Jumping spider** | All eyes. Turns to look at the mouse, creeps up, crouches and leaps. |
 | **Huntsman** | Flat and long-legged. Spots a fly from far off, freezes, rushes and grabs. Frightened, it shoots beyond the edge of the screen and peeks out later. |
@@ -160,7 +160,7 @@ The films and pictures are made by the program itself, without recording the scr
 
 - **Тарантул:** великий, волохатий і неквапливий. Муху [хапає чотирма передніми лапами](docs/grab.gif).
 - **Чорна вдова:** бігає короткими перебіжками й плете павутину в кутку екрана.
-- **Вдова на нитці:** спускається згори й має власні трюки: йо-йо, гойдалку, арфу на павутині.
+- **Вдова на нитці:** спускається згори й підіймається назад. Щипає свою павутину, як струни арфи, а мультяшна вміє ще йо-йо та гойдалку.
 - **Косарик:** намистина на восьми ходулях, клоун родини. Його можна закрутити мишкою.
 - **Скакун:** самі очі. Стежить за мишкою, підкрадається, припадає й [стрибає](docs/hunt.gif).
 - **Мисливець:** плаский і довгоногий. Бачить муху здалеку, [завмирає, робить ривок і хапає](docs/huntsman.gif).
