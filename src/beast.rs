@@ -69,6 +69,8 @@ pub struct Probe {
 }
 /// what a spider with a mind of its own is told each frame: the mouse, the screen, a click, where somebody types, its nature and the one thing asked of it
 pub struct Ways {
+    /** how used it is to the person, -1..1 */
+    pub trust: f32,
     pub mouse: Option<(f32, f32)>,
     pub whole: (i32, i32),
     pub click: Option<(f32, f32)>,
@@ -78,6 +80,14 @@ pub struct Ways {
     pub dt: f32,
 }
 pub trait Animal {
+    /// set down somewhere else at once, facing that way, feet and all
+    fn put(&mut self, _: V, _: f32) {}
+    fn loose(&mut self, _: bool) {}
+    /// one with a mind of its own begins its first minutes; and the fly it asks for in them
+    fn first_minutes(&mut self) {}
+    fn call_fly(&mut self) -> bool {
+        false
+    }
     /// the dances it has where it is now, as numbers of memes; none: all of the common ones
     fn repertoire(&self) -> &'static [i32] {
         &[]
@@ -846,6 +856,8 @@ pub struct Beast {
     /** where the snatched prey is */
     quarry: V,
     hidden: bool,
+    /** may be beyond the edge of the screen: the little one in its first minutes */
+    loose: bool,
     waving: bool,
     aim: f32,
     more: bool,
@@ -1218,6 +1230,23 @@ impl Animal for Beast {
     fn glossy(&self) -> bool {
         self.k.gloss
     }
+    fn loose(&mut self, on: bool) {
+        self.loose = on;
+    }
+    fn put(&mut self, at: V, head: f32) {
+        let (from, turn) = (self.p, head - self.h);
+        let go = |q: V| {
+            let d = V(q.0 - from.0, q.1 - from.1, 0.).turn(turn);
+            V(at.0 + d.0, at.1 + d.1, q.2)
+        };
+        for f in &mut self.feet {
+            f.at = go(f.at);
+            f.old = go(f.old);
+            f.new = go(f.new);
+        }
+        self.p = V(at.0, at.1, self.p.2);
+        self.h = head;
+    }
     fn room(&mut self, a: V, b: V) {
         self.room = [a, b];
     }
@@ -1362,6 +1391,7 @@ impl Beast {
             snatch: -1.,
             quarry: V(0., 0., 0.),
             hidden: false,
+            loose: false,
             waving: false,
             aim: 0.,
             more: false,
@@ -1545,7 +1575,7 @@ impl Beast {
         // even in fright she does not leave the screen; the room is the inner part of it
         let r = self.room;
         let (w, h) = (r[1].0 - r[0].0, r[1].1 - r[0].1);
-        if w > 8. && self.hop == 0. && !self.hidden {
+        if w > 8. && self.hop == 0. && !self.hidden && !self.loose {
             let q = V(
                 self.p
                     .0
@@ -2662,7 +2692,18 @@ impl Beast {
                             }
                         }
                     };
-                    self.feet[i].new = new;
+                    self.feet[i].new = if going && i < 2 && crate::house::is(&self.k) {
+                        /* a front foot put down far ahead leaves the leg a straight stick: it comes down where the knee stays bent */
+                        let d = (new - self.p).flat();
+                        let most = self.k.legs[0].reach * FRONT;
+                        if d.len() > most {
+                            new - d * (1. - most / d.len())
+                        } else {
+                            new
+                        }
+                    } else {
+                        new
+                    };
                 }
                 self.feet[i].fly(dt);
             }
@@ -3781,8 +3822,10 @@ impl Beast {
                 aside * -1.
             } else {
                 aside
-            };
-            (n + aside * 0.22).unit()
+            }; /* on the run a knee that bends down the screen is undone by the lean of the eye, which lifts it: there it is left upright */
+            (n + aside
+                * (0.22 - 0.34 * (-aside.1).max(0.) * (self.v.abs() / self.k.quick[0]).min(1.)))
+            .unit()
         } else {
             n
         };
@@ -4379,6 +4422,10 @@ pub const SKINS: [Skin; 9] = [
     },
 ];
 impl Skin {
+    /// the joint of the cellar spider's leg in the skin that is named after its knees
+    pub fn golden(&self, c: C) -> bool {
+        c == crate::pholcus::JOINT && self.name == "Golden knees"
+    }
     /// how the settings show it
     pub fn color(&self) -> [u8; 3] {
         let c = if self.name.starts_with("Golden") {
@@ -4389,6 +4436,9 @@ impl Skin {
         c.map(|v| (v * 255.) as u8)
     }
     pub fn on(&self, c: C, hair: bool) -> C {
+        if self.golden(c) {
+            return [0.86, 0.56, 0.16]; /* old gold: the mark itself glows like a lemon on such a thin leg */
+        }
         if c[2] < 0. {
             /* the sign is the speckle flag */
             let mut r = self.on([c[0], c[1], -c[2]], hair);
@@ -4416,6 +4466,8 @@ impl Skin {
     }
 }
 
+/// how far from the middle of the body the little house spider puts a front foot on the run, in reaches of that leg
+const FRONT: f32 = 0.72;
 /// where the drumming is, `t` seconds from its start: the number of the stroke and the part of it, and is it a burst or the rest after one
 fn drum(t: f32) -> (f32, bool) {
     const STROKE: f32 = 0.30;

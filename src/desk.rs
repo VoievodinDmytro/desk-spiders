@@ -487,6 +487,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0);
     let mut minds = Minds::default();
     let mut kept = -25f32;
+    // the nature of each kind whose first minutes are shown: one show for a kind in a run
+    let mut played: [Option<usize>; 8] = [None; 8];
     let keeps = |minds: &Minds| {
         for (kind, own, text) in to_keep(minds, test > 0.) {
             if let Some(f) = memory(kind, own) {
@@ -616,6 +618,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 m.only = if mode == ALIVE { 0 } else { mode };
                 m.typing = typing;
                 m.den = crate::web::den(&web);
+                // another nature is another mind, but the show has been seen
+                m.show = mode == ALIVE && *played[who].get_or_insert(own) == own;
                 m.nested = b.hangs()
                     || web.as_ref().filter(|q| !q.patch).is_some_and(|q| {
                         let (heart, me) = (q.heart(), s.pixel(s.world_of(b)));
@@ -661,11 +665,20 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 ..Default::default()
             },
         };
-        // the fly: comes by itself now and then, or from the menu
+        // the fly: comes by itself now and then, or from the menu; in its first minutes the little one asks for it
+        let asked_fly = b.call_fly() && FLIES.load(Relaxed) == 1;
         if fly.is_none() && sys::GUESTS {
             let gift = GIFT.swap(0, Relaxed) == 1;
-            if gift || cue.fly || test == 0. && FLIES.load(Relaxed) == 1 && living && now > next {
-                fly = Some(Fly::new(seed(), whole, gift));
+            if gift
+                || cue.fly
+                || asked_fly
+                || test == 0. && FLIES.load(Relaxed) == 1 && living && now > next
+            {
+                let mut f = Fly::new(seed(), whole, gift);
+                if asked_fly {
+                    f.drawn_in();
+                }
+                fly = Some(f);
                 still = false;
             }
         }
@@ -714,6 +727,16 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             }
             if q.step(at, caught, dt) {
                 weave_due = true;
+            }
+            // the little one's funnel is there as far as it has been spun
+            if q.patch {
+                let grown = minds[kind as usize][own as usize]
+                    .as_ref()
+                    .map_or(1., |m| m.silk);
+                if (grown - q.grown).abs() > 0.02 || grown == 1. && q.grown != 1. {
+                    q.grown = grown;
+                    weave_due = true;
+                }
             }
             if weave_due && now - woven > 0.03 {
                 weave_due = false;

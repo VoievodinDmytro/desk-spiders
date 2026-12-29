@@ -143,6 +143,21 @@ pub struct Life {
     /// caught at a dance: no threats, only away
     shamed: bool,
     pub dice: Dice,
+    /// the first minutes of its life with this person, see below; None before and after
+    pub show: Option<Show>,
+    /// how much of the funnel is spun, 1 but for the first minutes
+    pub silk: f32,
+}
+/// where the show is: which scene, how long in it, how long in all, how long nobody has frightened it
+#[derive(Clone, Copy)]
+pub struct Show {
+    pub step: u8,
+    st: f32,
+    pub t: f32,
+    calm: f32,
+    set: Act,
+    y: f32,
+    rounds: u8,
 }
 
 impl Life {
@@ -168,6 +183,8 @@ impl Life {
             still: 0.,
             shamed: false,
             dice,
+            show: None,
+            silk: 1.,
         }
     }
     pub fn nature(&mut self, n: usize) {
@@ -202,6 +219,240 @@ impl Life {
     pub fn hurry(&mut self) {
         self.left = 0.;
     }
+    /// the very first time: it comes from behind the edge of the screen, is shy, spins its funnel and, unseen, dances
+    pub fn debut(&mut self) {
+        self.show = Some(Show {
+            step: 0,
+            st: 0.,
+            t: 0.,
+            calm: 9.,
+            set: Act::Sit,
+            y: 0.,
+            rounds: 0,
+        });
+        self.silk = 0.;
+    }
+
+    /// one frame of the show. It only says where to go and what to be; a fright comes first and the scene waits for it to pass
+    fn play(
+        &mut self,
+        b: &mut dyn Animal,
+        s: &mut Stage,
+        whole: (i32, i32),
+        at: (f32, f32),
+        dist: f32,
+        fast: f32,
+        dt: f32,
+    ) {
+        let Some(mut p) = self.show else {
+            b.loose(false);
+            return;
+        };
+        let span = self.span;
+        p.t += dt;
+        b.loose(true);
+        // the funnel's corner tells which edge it comes from
+        let home = self.home.unwrap_or((span * 0.55, whole.1 as f32 - span));
+        let left = home.0 < whole.0 as f32 / 2.;
+        let x = |k: f32| {
+            if left {
+                k * span
+            } else {
+                whole.0 as f32 - k * span
+            }
+        };
+        // told to do one thing only: that is done, not the show
+        if p.t > 175. || self.only != 0 {
+            self.show = None;
+            self.silk = 1.;
+            b.loose(false);
+            return;
+        }
+        let afraid = matches!(
+            self.act,
+            Act::Flinch | Act::Rear | Act::Flee | Act::Still | Act::Back
+        );
+        if afraid && self.act != p.set {
+            // frightened while it waited for the mouse to stir: that was the stir, it hides
+            if p.step == 6 {
+                p.step = 8;
+                p.st = 0.;
+            }
+            p.calm = 0.;
+            self.show = Some(p);
+            return;
+        }
+        p.calm += dt;
+        // after a fright it sits a moment before it goes on
+        if p.calm < 2.5 {
+            self.show = Some(p);
+            return;
+        }
+        // the funnel is made a frame after the first: the corner is not known before
+        if p.step == 0 && self.home.is_none() && p.t < 0.3 {
+            self.show = Some(p);
+            return;
+        }
+        if p.step == 0 {
+            p.y = (whole.1 as f32 * 0.55)
+                .min(whole.1 as f32 - 2. * span)
+                .max(3.5 * span);
+            if let (Some(w), Some(to)) = (s.world(x(-0.8), p.y), s.world(x(3.), p.y)) {
+                let d = to - w;
+                b.put(w, d.1.atan2(d.0));
+                s.jump(b);
+            }
+            p.step = 1;
+            p.st = 0.;
+            self.show = Some(p);
+            return;
+        }
+        p.st += dt;
+        let near = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1) < 0.2 * span;
+        let (mut act, mut to, mut next) = (Act::Sit, at, false);
+        match p.step {
+            // two feelers of legs over the edge
+            1 => {
+                (act, to) = (Act::Stalk, (x(-0.2), p.y));
+                next = near(to) || p.st > 6.;
+            }
+            2 => next = p.st > 3.5,
+            3 => {
+                (act, to) = (Act::Stalk, (x(0.7), p.y));
+                next = near(to) || p.st > 7.;
+            }
+            4 => next = p.st > 2.5,
+            // a short run along the edge
+            5 => {
+                (act, to) = (Act::Run, (x(0.7), p.y - 2.6 * span));
+                next = near(to) || p.st > 4.;
+            }
+            // the first stir of the mouse sends it back behind the edge
+            6 => {
+                if fast > 40. && p.st > 0.7 {
+                    next = true;
+                } else if p.st > 14. {
+                    p.step = 9;
+                    next = true;
+                }
+            }
+            7 => {
+                act = Act::Flinch;
+                next = p.st > 0.18;
+            }
+            8 => {
+                (act, to) = (Act::Flee, (x(-0.8), at.1));
+                next = near(to) || p.st > 3.;
+            }
+            9 => {
+                if p.st < 5. {
+                    to = at;
+                } else {
+                    (act, to) = (Act::Stalk, (x(-0.2), at.1));
+                }
+                next = p.st > 10.;
+            }
+            10 => {
+                (act, to) = (Act::Run, home);
+                next = near(to) || p.st > 9.;
+            }
+            // the funnel: round and round its mouth, the silk grows under it
+            11 => {
+                let a = (p.st / 1.7).floor() * 2.3;
+                let q = inside(
+                    (home.0 + a.cos() * 0.7 * span, home.1 + a.sin() * 0.7 * span),
+                    whole,
+                    span,
+                );
+                if p.st % 1.7 < 1.1 {
+                    (act, to) = (Act::Stalk, q);
+                }
+                self.silk = (self.silk + dt / 22.).min(1.);
+                next = self.silk >= 1.;
+            }
+            12 => {
+                (act, to) = (Act::Run, home);
+                next = near(to) || p.st > 6.;
+            }
+            13 => next = p.st > 12.,
+            // out to have a look, felt about, and home again
+            14 => {
+                let out = inside(
+                    (
+                        x(5.),
+                        home.1
+                            + if home.1 < whole.1 as f32 / 2. {
+                                2.5
+                            } else {
+                                -2.5
+                            } * span,
+                    ),
+                    whole,
+                    span,
+                );
+                (act, to) = (Act::Run, out);
+                next = near(to) || p.st > 6.;
+            }
+            15 => {
+                act = Act::Feel;
+                next = p.st > 3.;
+            }
+            16 => {
+                (act, to) = (Act::Run, home);
+                next = near(to) || p.st > 7.;
+            }
+            // unseen, it dances: only while the mouse is long quiet and not close
+            17 => {
+                if self.still > 5. && dist > 2.5 * span && self.typing.is_none() {
+                    next = true;
+                    self.dance = 2;
+                } else if p.st > 25. && p.rounds == 0 {
+                    p.rounds = 1;
+                    p.step = 13;
+                    next = true;
+                }
+            }
+            18 => {
+                act = Act::Dance;
+                next = p.st > 8.;
+            }
+            19 => next = p.st > 9.,
+            // once more to the edge, and over it, to look back from there
+            20 => {
+                (act, to) = (Act::Run, (x(0.6), p.y));
+                next = near(to) || p.st > 7.;
+            }
+            21 => {
+                (act, to) = (Act::Stalk, (x(-0.2), p.y));
+                next = near(to) || p.st > 5.;
+            }
+            22 => next = p.st > 5.,
+            23 => {
+                (act, to) = (Act::Run, home);
+                next = near(to) || p.st > 7.;
+            }
+            _ => {
+                self.show = None;
+                self.silk = 1.;
+                b.loose(false);
+                return;
+            }
+        }
+        // no web to be had (switched off): there is nothing to spin
+        if p.step == 11 && self.home.is_none() {
+            self.silk = 1.;
+            next = true;
+        }
+        self.act = act;
+        self.to = to;
+        self.left = 9.;
+        p.set = act;
+        if next {
+            p.step += 1;
+            p.st = 0.;
+        }
+        self.show = Some(p);
+    }
     /// a double click far from it while it walks about
     pub fn call(&mut self, to: (f32, f32), whole: (i32, i32)) {
         self.to = inside(to, whole, self.span);
@@ -213,7 +464,7 @@ impl Life {
     pub fn step(
         &mut self,
         b: &mut dyn Animal,
-        s: &Stage,
+        s: &mut Stage,
         mouse: Option<(f32, f32)>,
         whole: (i32, i32),
         hunting: bool,
@@ -490,6 +741,9 @@ impl Life {
                 self.sit(2., 8.)
             }
             _ => {}
+        }
+        if !hunting {
+            self.play(b, s, whole, at, dist, fast, dt);
         }
         // the stage quickens the time of the small ones, so the speed asked of the body is that much less
         let pace = span / s.unit / s.brisk();

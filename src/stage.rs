@@ -212,6 +212,10 @@ impl Stage {
         (self.cols * self.cw, self.rows * self.cw * 2)
     }
     /// w, h: the whole place in pixels. unit > 0: over the desktop, so many pixels in one unit, and only a small canvas round the animal is drawn
+    /// the canvas goes to the animal at once: it has been set down elsewhere
+    pub fn jump(&mut self, b: &dyn Animal) {
+        self.pos = b.place();
+    }
     pub fn size(&mut self, w: i32, h: i32, cw: i32, unit: f32) {
         unsafe {
             self.cw = cw;
@@ -515,10 +519,19 @@ impl Stage {
             let mut limbs: Vec<Limb> = b
                 .limbs()
                 .iter()
-                .map(|l| Limb {
-                    ca: skin.on(l.ca, false),
-                    cb: skin.on(l.cb, false),
-                    ..*l
+                .map(|l| {
+                    let k = if skin.golden(l.ca) {
+                        1.3 /* so thin a joint would not show its gold */
+                    } else {
+                        1.
+                    };
+                    Limb {
+                        ra: l.ra * k,
+                        rb: l.rb * k,
+                        ca: skin.on(l.ca, false),
+                        cb: skin.on(l.cb, false),
+                        ..*l
+                    }
                 })
                 .collect();
             let mut balls: Vec<Ball> = b

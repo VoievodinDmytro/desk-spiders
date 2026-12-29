@@ -16,6 +16,8 @@ struct Thread {
     numb: f32,
 }
 pub struct Web {
+    /** how much of the little one's patch is there yet */
+    pub grown: f32,
     /** the little one's: a dense patch with a funnel, nobody spins or tears it */
     pub patch: bool,
     pub w: usize,
@@ -174,6 +176,7 @@ impl Web {
             }
         }
         Web {
+            grown: 1.,
             patch: false,
             w,
             h,
@@ -292,7 +295,11 @@ impl Web {
         let (w, h) = (self.w, self.h);
         let m = w as f32 * 0.55 / 2.4;
         let mut mask = vec![0f32; w * h];
-        for t in &self.threads {
+        for t in self
+            .threads
+            .iter()
+            .take((self.threads.len() as f32 * self.grown).ceil() as usize)
+        {
             for s in t.line.windows(2) {
                 let (a, b) = (s[0], s[1]);
                 let (x0, x1) = (
@@ -317,13 +324,23 @@ impl Web {
                 let fade = (1.15 - far(p, (m, m)) / (w as f32 * 0.8)).clamp(0.25, 1.);
                 let silk = mask[y * w + x] * fade * 0.8;
                 // the throat: a soft dark spot between the mouth and the corner
-                let dark = (1. - far(p, (m * 0.62, m * 0.62)) / (m * 0.62)).clamp(0., 1.) * 0.65;
-                let alpha = silk + dark * (1. - silk);
+                let dark = (1. - far(p, (m * 0.62, m * 0.62)) / (m * 0.62)).clamp(0., 1.)
+                    * 0.65
+                    * ((self.grown - 0.5) * 2.).clamp(0., 1.);
+                // on a light wall pale silk is all but lost: a little dark under it, of the colour of a dark wall, where it cannot be seen
+                let beside = if x > 0 && y > 0 {
+                    mask[(y - 1) * w + x - 1]
+                } else {
+                    0.
+                };
+                let under = mask[y * w + x].max(beside * 0.55) * fade * (1. - silk);
+                let line = silk + under;
+                let alpha = line + dark * (1. - line);
                 let o = ((if self.low { h - 1 - y } else { y }) * w
                     + if self.right { w - 1 - x } else { x })
                     * 4;
                 for (q, col) in [178f32, 158., 146.].into_iter().enumerate() {
-                    out[o + q] = (col * silk) as u8;
+                    out[o + q] = (col * silk + [36f32, 32., 32.][q] * under) as u8;
                 }
                 out[o + 3] = (alpha * 255.) as u8;
             }

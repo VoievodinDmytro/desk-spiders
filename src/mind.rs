@@ -310,6 +310,12 @@ pub fn status() -> String {
     )
 }
 pub struct Mind {
+    /** the real program, not a check: the first minutes may be shown */
+    pub show: bool,
+    /** they have been begun */
+    shown: bool,
+    /** how much of the little one's funnel is spun */
+    pub silk: f32,
     /** the mouth of the little one's funnel */
     pub den: Option<(f32, f32)>,
     /** the one thing it has been told to do, see house::Life */
@@ -549,6 +555,9 @@ impl Mind {
 impl Mind {
     pub fn new(seed: u64) -> Mind {
         Mind {
+            show: false,
+            shown: false,
+            silk: 1.,
             den: None,
             only: 0,
             lurk: None,
@@ -707,7 +716,7 @@ impl Mind {
         &mut self,
         own: usize,
         b: &mut dyn Animal,
-        s: &Stage,
+        s: &mut Stage,
         mouse: (f32, f32),
         whole: (i32, i32),
         click: Option<(f32, f32)>,
@@ -721,6 +730,10 @@ impl Mind {
         l.only = self.only;
         l.typing = self.typing;
         l.home = self.den;
+        // only one that has never lived here before
+        if self.show && !std::mem::replace(&mut self.shown, true) && self.age < 3. {
+            l.debut();
+        }
         if self.fresh {
             self.fresh = false;
             self.trust = OWN[own].base;
@@ -745,6 +758,7 @@ impl Mind {
         // while it cleans itself nothing but the mouse moves it
         let busy_washing = b.washes() && (mouse.0 - me.0).hypot(mouse.1 - me.1) > 20. * s.unit;
         l.step(b, s, Some(mouse), whole, hunting || busy_washing, dt);
+        self.silk = l.silk;
         use crate::house::Act;
         self.want = match l.act {
             Act::Flinch | Act::Flee | Act::Rear | Act::Still | Act::Back => 2,
@@ -761,6 +775,37 @@ impl Mind {
         TRUST.store((self.trust * 100.) as i32, Relaxed);
         WANT.store(self.want as i32, Relaxed);
     }
+    /// trust grows by a quiet mouse beside it and falls by every fright, at the same pace as for the big ones
+    fn trusting(
+        &mut self,
+        own: usize,
+        b: &dyn Animal,
+        s: &Stage,
+        mouse: (f32, f32),
+        was: usize,
+        dt: f32,
+    ) {
+        let me = s.pixel(s.world_of(b));
+        let speed = if self.was.0 < 0. {
+            0.
+        } else {
+            (mouse.0 - self.was.0).hypot(mouse.1 - self.was.1) / dt.max(1e-3)
+        };
+        self.was = mouse;
+        self.speed += (speed - self.speed) * ez(dt, 8.);
+        if self.want != 2
+            && self.speed < 220.
+            && (mouse.0 - me.0).hypot(mouse.1 - me.1) < 36. * s.unit
+        {
+            self.trust += dt * 0.0008 * OWN[own].good * (1. - self.trust);
+        }
+        // a coward whirls even at a quiet hand, but holds that much less against it: or it could never get used to one
+        if self.want == 2 && was != 2 {
+            let quiet = own == 3 && self.speed < 220.;
+            self.trust -= 0.016 * OWN[own].bad * (1. + self.trust) * if quiet { 0.1 } else { 1. };
+        }
+        self.trust = (self.trust + (OWN[own].base - self.trust) * dt / 14400.).clamp(-1., 1.);
+    }
     /// the cellar spider: its mind is its own (pholcus.rs); only trust and age are kept here
     fn by_itself(
         &mut self,
@@ -776,9 +821,14 @@ impl Mind {
             self.fresh = false;
             self.trust = OWN[own].base;
         }
+        if self.show && !std::mem::replace(&mut self.shown, true) && self.age < 3. {
+            b.first_minutes();
+        }
+        let was = self.want;
         self.want = b.own_ways(
             s,
             &crate::beast::Ways {
+                trust: self.trust,
                 mouse: Some(mouse),
                 whole,
                 click,
@@ -788,6 +838,7 @@ impl Mind {
                 dt,
             },
         );
+        self.trusting(own, b, s, mouse, was, dt);
         self.hunger = (self.hunger + dt / 600.).min(1.);
         self.age += dt / 60.;
         AGE.store(self.age as i32, Relaxed);
@@ -1270,4 +1321,15 @@ fn typing_is_a_caret_that_keeps_moving() {
         k.see(None, 0.25).is_none() && k.see(at(9.), 0.25).is_none(),
         "a program with no caret wipes it"
     );
+}
+impl Mind {
+    /// for the checks: what the little one is at, and in which scene of its first minutes
+    pub fn scene(&self) -> Option<String> {
+        self.house.as_ref().map(|l| {
+            l.show.map_or_else(
+                || format!("{:?}", l.act),
+                |p| format!("{:?} {}", l.act, p.step),
+            )
+        })
+    }
 }

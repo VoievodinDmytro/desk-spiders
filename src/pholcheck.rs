@@ -52,6 +52,7 @@ fn frame(b: &mut Pholcus, s: &mut Stage, mouse: Option<(f32, f32)>, whole: (i32,
             whole,
             click: None,
             typing: None,
+            trust: 0.,
             own: std::env::var("OWN")
                 .ok()
                 .and_then(|x| x.parse().ok())
@@ -428,8 +429,12 @@ pub fn check(mode: &str, file: &str) {
         "film" => film(&g, file),
         "life" => life(&g),
         "colors" => colors(&g, file),
+        "knees" => knees(&g, file),
         "rest" => rest(&g),
         "modes" => modes(&g),
+        "torn" => torn(&g, file),
+        "trust" => trusts(&g),
+        "first" => first(&g, file),
         _ => numbers(&g),
     }
 }
@@ -483,6 +488,7 @@ fn life(g: &crate::gl::Gl) {
             b.live(
                 &s,
                 &crate::beast::Ways {
+                    trust: 0.,
                     mouse: Some(mouse),
                     whole,
                     click: None,
@@ -527,6 +533,7 @@ fn life(g: &crate::gl::Gl) {
         b.live(
             &s,
             &crate::beast::Ways {
+                trust: 0.,
                 mouse: None,
                 whole,
                 click: None,
@@ -694,6 +701,7 @@ fn modes(g: &crate::gl::Gl) {
             b.live(
                 &s,
                 &crate::beast::Ways {
+                    trust: 0.,
                     mouse: Some(mouse),
                     whole,
                     click: None,
@@ -719,4 +727,396 @@ fn modes(g: &crate::gl::Gl) {
             still as f32 / 72.
         );
     }
+}
+
+/// the first three minutes of the two small ones, second by second: a quiet mouse, a restless one, none at all; and a sheet of pictures
+fn first(g: &crate::gl::Gl, file: &str) {
+    let whole = (1920, 1080);
+    let (cw_, ch) = (320usize, 260usize);
+    let columns = 7usize;
+    let mut sheet = vec![40u8; cw_ * columns * ch * 4 * 4];
+    let mut row = 0;
+    for kind in [crate::house::KIND, crate::pholcus::KIND] {
+        for (what, name) in ["a quiet mouse", "a restless mouse", "no mouse"]
+            .iter()
+            .enumerate()
+        {
+            let mut b = crate::desk::beast(kind, 5);
+            b.jerky(true);
+            let house = kind == crate::house::KIND;
+            let unit = if house { crate::house::UNIT } else { UNIT };
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(whole.0, whole.1, crate::desk::cell(kind, unit), unit);
+            s.behind(0.8);
+            let span = if house {
+                crate::house::WIDE * unit
+            } else {
+                14.5 * unit
+            };
+            let mut web = if house {
+                Some(crate::web::Web::funnel(
+                    7,
+                    whole,
+                    (false, true),
+                    1040.,
+                    s.unit * crate::house::WIDE,
+                ))
+            } else {
+                None
+            };
+            if let Some(q) = web.as_mut() {
+                q.grown = 0.;
+            }
+            let mut m = crate::mind::Mind::new(9);
+            m.real = true;
+            m.show = true;
+            let mut fly: Option<crate::fly::Fly> = None;
+            let (mut last, mut lines) = (String::new(), Vec::new());
+            let mut shots: Vec<usize> = Vec::new();
+            let mut taken = 0;
+            let mut due = 90usize;
+            let mut rest_at = (960f32, 540f32);
+            for i in 0..10800usize {
+                let t = i as f32 * DT;
+                s.camera();
+                let me = s.pixel(s.world_of(&*b));
+                if (i % 600) == 0 {
+                    rest_at = (me.0.clamp(100., 1820.), me.1.clamp(100., 980.));
+                }
+                let toward = if rest_at.0 < 960. { 1. } else { -1. };
+                let mouse = match what {
+                    0 => Some(if t > 45. && t < 85. {
+                        (rest_at.0 + toward * 1.3 * span, rest_at.1 + 0.3 * span)
+                    } else {
+                        (960., 500.)
+                    }),
+                    1 => Some({
+                        let k = t % 13.;
+                        if k < 0.7 {
+                            (
+                                rest_at.0 + toward * (1.0 + k) * span,
+                                rest_at.1 + (k - 0.35) * 500.,
+                            )
+                        } else {
+                            (960., 500.)
+                        }
+                    }),
+                    _ => None,
+                };
+                m.den = crate::web::den(&web);
+                let gone = (-4000., -4000.);
+                m.step(
+                    kind as usize,
+                    15,
+                    0,
+                    &mut *b,
+                    &mut s,
+                    mouse.unwrap_or(gone),
+                    whole,
+                    None,
+                    DT,
+                );
+                if let Some(q) = web.as_mut() {
+                    q.grown = m.silk;
+                }
+                if b.call_fly() && fly.is_none() {
+                    let mut f = crate::fly::Fly::new(31, whole, false);
+                    f.drawn_in();
+                    fly = Some(f);
+                    lines.push(format!("{}:fly", t as i32));
+                }
+                if let Some(f) = fly.as_mut() {
+                    s.camera();
+                    let near = s.pixel(s.world_of(&*b));
+                    f.step(whole, near, s.unit, mouse.unwrap_or(gone), None, DT);
+                    if !matches!(
+                        crate::mind::WANT.load(std::sync::atomic::Ordering::Relaxed),
+                        2 | 3 | 8
+                    ) {
+                        f.hunt(&mut *b, &s, 9., false, DT);
+                    } else {
+                        f.carry(&mut *b, &s, false, false, DT);
+                    }
+                    if f.does == crate::fly::Does::Gone {
+                        lines.push(format!(
+                            "{}:fly {}",
+                            t as i32,
+                            if f.eaten >= 1. { "eaten" } else { "gone" }
+                        ));
+                        fly = None;
+                    }
+                }
+                s.step(&mut *b, DT, None);
+                if i % 60 == 30 {
+                    let now = m.scene().unwrap_or_else(|| b.mood());
+                    let p = s.pixel(b.place());
+                    let off = p.0 < 0. || p.0 > 1920. || p.1 < 0. || p.1 > 1080.;
+                    let now = format!("{now}{}", if off { " (off screen)" } else { "" });
+                    if now != last {
+                        lines.push(format!("{}:{now}", t as i32));
+                        last = now;
+                        due = due.min(i + 100).max(i);
+                        if shots.len() < 40 {
+                            shots.push(i + 100);
+                        }
+                    }
+                }
+                // pictures of the quiet and the absent mouse, one row each: at set seconds
+                let at: &[usize] = if house {
+                    if what == 0 {
+                        &[4, 9, 15, 22, 40, 60, 100]
+                    } else {
+                        &[4, 9, 24, 34, 50, 75, 130]
+                    }
+                } else if what == 0 {
+                    &[3, 26, 47, 53, 90, 96, 100]
+                } else {
+                    &[3, 14, 27, 41, 66, 92, 135]
+                };
+                if what != 2 && taken < columns && i == at[taken] * 60 {
+                    let p = s.pixel(b.place());
+                    let (x0, y0) = (p.0 as i32 - cw_ as i32 / 2, p.1 as i32 - ch as i32 / 2);
+                    let mut cellp: Vec<u8> = (0..cw_ * ch)
+                        .flat_map(|k| {
+                            let (x, y) = (x0 + (k % cw_) as i32, y0 + (k / cw_) as i32);
+                            if x < 0 || y < 0 || x >= 1920 || y >= 1080 {
+                                [20, 20, 90, 255]
+                            } else {
+                                [205, 208, 212, 255]
+                            }
+                        })
+                        .collect();
+                    let mut lay = |px: &[u8], w: i32, h: i32, at: (i32, i32), up: bool| {
+                        for y in 0..ch as i32 {
+                            for x in 0..cw_ as i32 {
+                                let (sx, sy) = (x + x0 - at.0, y + y0 - at.1);
+                                let (gx, gy) = (x + x0, y + y0);
+                                if sx < 0
+                                    || sy < 0
+                                    || sx >= w
+                                    || sy >= h
+                                    || gx < 0
+                                    || gy < 0
+                                    || gx >= 1920
+                                    || gy >= 1080
+                                {
+                                    continue;
+                                }
+                                let o =
+                                    (((if up { h - 1 - sy } else { sy }) * w + sx) * 4) as usize;
+                                let z = ((y * cw_ as i32 + x) * 4) as usize;
+                                for k in 0..3 {
+                                    cellp[z + k] = (px[o + k] as u32
+                                        + cellp[z + k] as u32 * (255 - px[o + 3] as u32) / 255)
+                                        .min(255)
+                                        as u8;
+                                }
+                            }
+                        }
+                    };
+                    if let Some(q) = web.as_mut() {
+                        let mut px = vec![0u8; q.w * q.h * 4];
+                        q.draw(&mut px);
+                        lay(&px, q.w as i32, q.h as i32, q.at(), false);
+                    }
+                    s.draw(&*b, 4, (0, 0), None);
+                    let (a, th) = s.sheet();
+                    let px = s.pixels();
+                    lay(&px, a, th, (s.cell0.0 * s.cw, s.cell0.1 * s.cw * 2), true);
+                    if let Some(f) = fly.as_ref() {
+                        let n = crate::fly::SIZE;
+                        let mut px = vec![0u8; n * n * 4];
+                        let c = f.draw(s.unit, &mut px);
+                        lay(&px, n as i32, n as i32, c, false);
+                    }
+                    for y in 0..ch {
+                        let o = ((row * ch + y) * cw_ * columns + taken * cw_) * 4;
+                        sheet[o..o + (cw_ - 2) * 4]
+                            .copy_from_slice(&cellp[y * cw_ * 4..(y * cw_ + cw_ - 2) * 4]);
+                    }
+                    taken += 1;
+                }
+            }
+            println!(
+                "{}, {name}: {}",
+                crate::desk::WHO[kind as usize],
+                lines.join(" · ")
+            );
+            if what != 2 {
+                row += 1;
+            }
+        }
+    }
+    std::fs::write(file, sheet).unwrap();
+}
+
+/// the cellar spider coming out of letters and in a fright: the signs at falling strength, dark wall and light
+fn torn(g: &crate::gl::Gl, file: &str) {
+    let c = 200usize;
+    let (w, h) = (c * 5, c * 2);
+    let whole = (1920, 1080);
+    let mut all = vec![0u8; w * h * 4];
+    for row in 0..2 {
+        let (mut b, mut s) = born(
+            g,
+            3,
+            whole,
+            UNIT,
+            if row == 0 { 0.1 } else { 0.9 },
+            -FRAC_PI_2,
+        );
+        b.placed = true;
+        for _ in 0..60 {
+            frame(&mut b, &mut s, None, whole);
+        }
+        for (i, k) in [1.7f32, 1.0, 0.6, 0.3, 0.].iter().enumerate() {
+            s.torn = *k;
+            let mut cellp = wall(row == 1, (c, c));
+            let p = s.pixel(b.place());
+            let (a, t) = (s.sheet().0 as usize, s.sheet().1 as usize);
+            s.draw(&b, 4, (0, 0), None);
+            let px = s.pixels();
+            let (x0, y0) = (
+                p.0 as i32 - (s.cell0.0 * s.cw) as i32 - c as i32 / 2,
+                p.1 as i32 - (s.cell0.1 * s.cw * 2) as i32 - c as i32 / 2,
+            );
+            for y in 0..c {
+                for x in 0..c {
+                    let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                    if sx < 0 || sy < 0 || sx >= a as i32 || sy >= t as i32 {
+                        continue;
+                    }
+                    let o = ((t as i32 - 1 - sy) as usize * a + sx as usize) * 4;
+                    let z = (y * c + x) * 4;
+                    for q in 0..3 {
+                        cellp[z + q] = (px[o + q] as u32
+                            + cellp[z + q] as u32 * (255 - px[o + 3] as u32) / 255)
+                            .min(255) as u8;
+                    }
+                }
+            }
+            for y in 0..c {
+                let o = ((row * c + y) * w + i * c) * 4;
+                all[o..o + c * 4].copy_from_slice(&cellp[y * c * 4..(y + 1) * c * 4]);
+            }
+        }
+    }
+    std::fs::write(file, all).unwrap();
+}
+
+/// ten minutes each: a quiet mouse beside it, one that keeps rushing at it
+fn trusts(g: &crate::gl::Gl) {
+    let whole = (1920, 1080);
+    for (what, name) in ["quiet beside it", "restless", "none"].iter().enumerate() {
+        for own in [0, 3] {
+            let mut b = crate::desk::beast(crate::pholcus::KIND, 5);
+            let mut s = Stage::new(g.clone(), &*b, 2);
+            s.size(whole.0, whole.1, 3, UNIT);
+            let mut m = crate::mind::Mind::new(9);
+            let (mut whirls, mut was) = (0, false);
+            let mut at = (960., 540.);
+            let mut goal = at;
+            for i in 0..36000 {
+                let t = i as f32 * DT;
+                s.camera();
+                if i % 1800 == 0 {
+                    goal = s.pixel(s.world_of(&*b));
+                    if i == 0 {
+                        at = goal;
+                    }
+                }
+                at = (
+                    at.0 + (goal.0 - at.0).clamp(-40. * DT, 40. * DT),
+                    at.1 + (goal.1 - at.1).clamp(-40. * DT, 40. * DT),
+                );
+                let side = if at.0 < 960. { 1. } else { -1. };
+                let mouse = match what {
+                    0 => (at.0 + side * 200., at.1 + 60.),
+                    1 => {
+                        if t % 20. < 1. {
+                            (at.0 + side * 60., at.1)
+                        } else {
+                            (960., 900.)
+                        }
+                    }
+                    _ => (-4000., -4000.),
+                };
+                m.step(
+                    crate::pholcus::KIND as usize,
+                    15,
+                    own,
+                    &mut *b,
+                    &mut s,
+                    mouse,
+                    whole,
+                    None,
+                    DT,
+                );
+                s.step(&mut *b, DT, None);
+                let now = b.mood().starts_with("Whirl");
+                whirls += (now && !was) as i32;
+                was = now;
+            }
+            println!(
+                "mouse {name}, nature {own}: trust {:.0} %, whirls {whirls}",
+                m.trust * 100.
+            );
+        }
+    }
+}
+
+/// the golden knees beside its own colours at sizes 10 and 20, on a light and on a dark wall: 8 pictures of 320 x 320
+fn knees(g: &crate::gl::Gl, file: &str) {
+    let c = 320usize;
+    let whole = (1920, 1080);
+    let mut all = vec![0u8; c * 4 * c * 2 * 4];
+    for row in 0..2 {
+        for (col, (skin, unit)) in [(4, 10.), (0, 10.), (4, 20.), (0, 20.)]
+            .into_iter()
+            .enumerate()
+        {
+            let (mut b, mut s) = born(
+                g,
+                3,
+                whole,
+                unit,
+                if row == 0 { 0.9 } else { 0. },
+                -FRAC_PI_2,
+            );
+            s.skin = skin;
+            b.placed = true;
+            for _ in 0..60 {
+                frame(&mut b, &mut s, None, whole);
+            }
+            let mut cellp = wall(row == 0, (c, c));
+            let p = s.pixel(b.place());
+            let (a, t) = (s.sheet().0 as usize, s.sheet().1 as usize);
+            s.draw(&b, 4, (0, 0), None);
+            let px = s.pixels();
+            let (x0, y0) = (
+                p.0 as i32 - s.cell0.0 * s.cw - c as i32 / 2,
+                p.1 as i32 - s.cell0.1 * s.cw * 2 - c as i32 / 2,
+            );
+            for y in 0..c {
+                for x in 0..c {
+                    let (sx, sy) = (x as i32 + x0, y as i32 + y0);
+                    if sx < 0 || sy < 0 || sx >= a as i32 || sy >= t as i32 {
+                        continue;
+                    }
+                    let o = ((t as i32 - 1 - sy) as usize * a + sx as usize) * 4;
+                    let z = (y * c + x) * 4;
+                    for k in 0..3 {
+                        cellp[z + k] = (px[o + k] as u32
+                            + cellp[z + k] as u32 * (255 - px[o + 3] as u32) / 255)
+                            .min(255) as u8;
+                    }
+                }
+            }
+            for y in 0..c {
+                let z = ((row * c + y) * c * 4 + col * c) * 4;
+                all[z..z + c * 4].copy_from_slice(&cellp[y * c * 4..][..c * 4]);
+            }
+        }
+    }
+    std::fs::write(file, all).unwrap();
 }

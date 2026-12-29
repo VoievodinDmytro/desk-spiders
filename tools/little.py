@@ -143,10 +143,8 @@ def small(name, seed):
     for mouse, _, layers in scene(name, seed=seed):
         im = base.copy()
         for i, (x, y, a) in enumerate(layers):
-            if house and i == 0:
-                # the silk is pale: on a light wall it is drawn darker
-                a = (a * np.array([.55, .55, .55, 1.])).astype(np.uint8)
-            lay(im, x - left, y - upper, a)
+            # the silk as strong as the program shows it at a first start
+            lay(im, x - left, y - upper, a, 165 / 255 if house and i == 0 else 1.0)
         big = Image.fromarray(im).resize((w * k, h * k), Image.NEAREST)
         if mouse:
             arrow(big, ((mouse[0] - left) * k, (mouse[1] - upper) * k), 1.8)
@@ -214,7 +212,7 @@ def crowd():
     _, _, [widow, funnel, bug] = next(scene('webs'))
     lay(im, 0, 0, widow[2], 0.75)
     h, w = funnel[2].shape[:2]
-    lay(im, W - w, H - h, np.minimum(funnel[2].astype(np.float32) * np.array([.55, .55, .55, 1.]), 255).astype(np.uint8), 1.0)
+    lay(im, W - w, H - h, funnel[2], 165 / 255)
     # where the middle of each comes: the big ones apart, the small ones beside the tarantula
     places = [(360, 560), (1070, 250), (640, None), (1340, 500), (240, 250), (960, 680), (1400, 775), (1220, 110)]
     for kind, (cx, cy) in enumerate(places):

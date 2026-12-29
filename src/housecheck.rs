@@ -65,7 +65,7 @@ fn film(g: &crate::gl::Gl, file: &str) {
                 *n += 1.;
             }
         }
-        life.step(&mut b, &s, Some(mouse), whole, false, DT);
+        life.step(&mut b, &mut s, Some(mouse), whole, false, DT);
         s.step(&mut b, DT, None);
         if life.act != last {
             println!("frame {i}: {:?} at {:.0} {:.0}", life.act, at.0, at.1);
@@ -106,7 +106,7 @@ fn look(g: &crate::gl::Gl, file: &str) {
             s.lean = Some(lean);
             let mut life = Life::new(1);
             for _ in 0..90 {
-                life.step(&mut b, &s, None, (c as i32, c as i32), false, DT);
+                life.step(&mut b, &mut s, None, (c as i32, c as i32), false, DT);
                 s.step(&mut b, DT, None);
             }
             let mut pic = wall(light, (c, c));
@@ -134,6 +134,7 @@ fn numbers(g: &crate::gl::Gl) {
     let (mut was, mut down): (Vec<V>, u8) = (vec![], 0);
     let (mut slid, mut worst, mut n, mut over) = (0f64, 0f32, 0u64, 0u64);
     let mut crossing = [0u64; 3];
+    let mut stick = [0u64; 2];
     let mut danced = [[0u64; 2]; 3];
     let (mut run, mut feet, mut least, mut crossed, mut still) = (0u64, 0u64, 8u32, 0u64, 0u64);
     let (mut frights, mut flights, mut far) = (0, 0, vec![]);
@@ -171,7 +172,7 @@ fn numbers(g: &crate::gl::Gl) {
         }
         life.step(
             &mut b,
-            &s,
+            &mut s,
             if mouse.0 > -400. { Some(mouse) } else { None },
             whole,
             false,
@@ -230,6 +231,17 @@ fn numbers(g: &crate::gl::Gl) {
         }
         // thighs and shins of different legs; the hips are under the body
         let l = b.limbs();
+        // on the run, is a front leg seen as a straight stick: the knee off the line from hip to ankle by less than a tenth of it, the lean of the eye counted
+        if matches!(life.act, Act::Run | Act::Flee) {
+            for i in 0..2 {
+                let seen = |p: V| (p.0, p.1 + 0.325 * p.2);
+                let (a, k, z) = (seen(l[i * 5].a), seen(l[i * 5 + 1].b), seen(l[i * 5 + 3].b));
+                let (d, e) = ((z.0 - a.0, z.1 - a.1), (k.0 - a.0, k.1 - a.1));
+                let long = d.0.hypot(d.1).max(1e-3);
+                stick[0] += ((d.0 * e.1 - d.1 * e.0).abs() / long < 0.1 * long) as u64;
+                stick[1] += 1;
+            }
+        }
         if (0..8).any(|i| {
             (i + 1..8).any(|j| {
                 (1..4).any(|p| {
@@ -289,6 +301,10 @@ fn numbers(g: &crate::gl::Gl) {
         danced.map(|d| d[0])
     );
     println!(
+        "  a front leg seen as a stick on the run: {:.1} %",
+        stick[0] as f32 * 100. / stick[1].max(1) as f32
+    );
+    println!(
         "rushes of the mouse {frights}, flights {flights}, their length in spans {:?}",
         far.iter()
             .map(|x: &f32| (x * 10.).round() / 10.)
@@ -300,7 +316,7 @@ fn numbers(g: &crate::gl::Gl) {
     // a mouse that creeps up to it, 40 px a second: it must freeze and move off, not bolt
     let (mut b, mut s) = born(g, 4, whole, UNIT, 0.9, -1.1);
     let mut life = Life::new(9);
-    life.step(&mut b, &s, None, whole, false, DT);
+    life.step(&mut b, &mut s, None, whole, false, DT);
     let mut mouse = (700., 540.);
     let (mut acts, mut began) = (vec![], None);
     for i in 0..60 * 12 {
@@ -313,7 +329,7 @@ fn numbers(g: &crate::gl::Gl) {
                 mouse.1 + (at.1 - mouse.1) / d * 40. * DT,
             );
         }
-        life.step(&mut b, &s, Some(mouse), whole, false, DT);
+        life.step(&mut b, &mut s, Some(mouse), whole, false, DT);
         s.step(&mut b, DT, None);
         if acts.last().map_or(true, |a: &(Act, i32)| a.0 != life.act) {
             acts.push((life.act, i));
@@ -414,7 +430,7 @@ fn natures(g: &crate::gl::Gl, file: &str) {
             if only == 1 && mouse.is_none() {
                 mouse = Some((960., 540.));
             }
-            life.step(&mut b, &s, mouse, whole, false, DT);
+            life.step(&mut b, &mut s, mouse, whole, false, DT);
             s.step(&mut b, DT, None);
             time[life.act as usize] += DT;
             if life.act != last {
@@ -454,7 +470,7 @@ fn natures(g: &crate::gl::Gl, file: &str) {
             // the clown is shown at its game, which nobody rushing about would let it play
             if nature == 5 && k == -60 {
                 while life.act != Act::Circle {
-                    life.step(&mut b, &s, None, whole, false, DT);
+                    life.step(&mut b, &mut s, None, whole, false, DT);
                     s.step(&mut b, DT, None);
                     if life.act == Act::Sit {
                         life.hurry();
@@ -463,7 +479,7 @@ fn natures(g: &crate::gl::Gl, file: &str) {
             }
             life.step(
                 &mut b,
-                &s,
+                &mut s,
                 if nature == 5 { None } else { mouse },
                 whole,
                 false,
@@ -491,7 +507,7 @@ fn natures(g: &crate::gl::Gl, file: &str) {
         let mut life = Life::new(4);
         for _ in 0..30 {
             s.camera();
-            life.step(&mut b, &s, None, whole, false, DT);
+            life.step(&mut b, &mut s, None, whole, false, DT);
             s.step(&mut b, DT, None);
         }
         s.camera();
@@ -502,7 +518,7 @@ fn natures(g: &crate::gl::Gl, file: &str) {
         let mut seen = Vec::new();
         for _ in 0..180 {
             s.camera();
-            life.step(&mut b, &s, None, whole, false, DT);
+            life.step(&mut b, &mut s, None, whole, false, DT);
             s.step(&mut b, DT, None);
             if seen.last() != Some(&life.act) {
                 seen.push(life.act);
@@ -536,7 +552,7 @@ fn light(g: &crate::gl::Gl, file: &str) {
             );
             let mut life = Life::new(1);
             for _ in 0..90 {
-                life.step(&mut b, &s, None, (C as i32, C as i32), false, DT);
+                life.step(&mut b, &mut s, None, (C as i32, C as i32), false, DT);
                 s.step(&mut b, DT, None);
             }
             let bare = wall(light, (C, C));
@@ -572,7 +588,14 @@ fn light(g: &crate::gl::Gl, file: &str) {
 fn den(g: &crate::gl::Gl, file: &str) {
     let whole = (1920, 1080);
     let mut all = vec![];
-    for (light, level) in [(true, 0usize), (true, 1), (false, 0), (false, 1)] {
+    for (light, level) in [
+        (true, 0usize),
+        (true, 1),
+        (true, 2),
+        (false, 0),
+        (false, 1),
+        (false, 2),
+    ] {
         let level = crate::desk::WEBS[level] as u32;
         let (mut b, mut s) = born(g, 3, whole, UNIT, if light { 0.9 } else { 0. }, 2.3);
         let mut q =
@@ -664,7 +687,7 @@ fn dances(g: &crate::gl::Gl, file: &str) {
                 } else {
                     mouse
                 };
-                life.step(&mut b, &s, mouse, whole, false, DT);
+                life.step(&mut b, &mut s, mouse, whole, false, DT);
                 s.step(&mut b, DT, None);
                 if life.act == Act::Dance {
                     time += DT;
@@ -698,7 +721,7 @@ fn dances(g: &crate::gl::Gl, file: &str) {
             began = Some(i);
         }
         let mouse = began.map(|b| (at.0 - 330. + (i - b) as f32 * 1.5, at.1));
-        life.step(&mut b, &s, mouse, whole, false, DT);
+        life.step(&mut b, &mut s, mouse, whole, false, DT);
         s.step(&mut b, DT, None);
         if let Some(b) = began {
             if seen.last() != Some(&life.act) {
@@ -723,7 +746,7 @@ fn dances(g: &crate::gl::Gl, file: &str) {
         life.hurry();
         for i in 0..400 {
             s.camera();
-            life.step(&mut b, &s, None, whole, false, DT);
+            life.step(&mut b, &mut s, None, whole, false, DT);
             s.step(&mut b, DT, None);
             let marks = if only == 3 {
                 [1, 20, 40, 60, 100, 200, 399]

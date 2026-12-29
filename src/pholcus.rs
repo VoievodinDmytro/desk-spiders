@@ -34,6 +34,8 @@ const SUDDEN: f32 = 500.;
 // the body is told from the legs by the kind of its balls, not by colour: any skin may repaint it
 const LEG: C = [0.46, 0.38, 0.29];
 const KNEE: C = [0.17, 0.11, 0.07];
+/// the knee joints of the legs: as dark as KNEE, a hair apart, so that a skin can tell them from the palps
+pub const JOINT: C = [0.17000002, 0.11, 0.07];
 const RING: C = [0.58, 0.52, 0.42];
 const SHIELD: C = [0.72, 0.60, 0.45];
 const PATCH: C = [0.34, 0.23, 0.14];
@@ -154,6 +156,8 @@ pub struct Pholcus {
     /// how tired each of the places has grown, and which it is in
     wear: [f32; 5],
     spot: usize,
+    /// how used it is to the hand, 0..1
+    calm_hand: f32,
     /// a sleepy one answers late: how long the mouse has been at it
     lasted: f32,
     /// the fly it reaches for, whether it was named this frame, and how far the front legs have got there 0..1
@@ -164,6 +168,20 @@ pub struct Pholcus {
     point: V,
     pub pointing: f32,
     asked: bool,
+    /// the first minutes, see play(); None before and after
+    pub show: Option<Show>,
+    /// it still swings on its legs after coming down
+    swing: f32,
+    /// how long it has held a leg out, or (below zero) rests from it
+    held: f32,
+    fly_wanted: bool,
+}
+#[derive(Clone, Copy)]
+pub struct Show {
+    pub step: u8,
+    st: f32,
+    pub t: f32,
+    x: f32,
 }
 
 impl Pholcus {
@@ -203,12 +221,17 @@ impl Pholcus {
             wear: [0.; 5],
             spot: 2,
             lasted: 0.,
+            calm_hand: 0.,
             prey: at,
             named: false,
             reach: 0.,
             point: at,
             pointing: 0.,
             asked: false,
+            show: None,
+            swing: 0.,
+            held: 0.,
+            fly_wanted: false,
         };
         p.stand();
         p
@@ -261,7 +284,9 @@ impl Pholcus {
             _ if self.cool > 0. => {}
             _ => {
                 // an evil one sways longer
-                let long = self.dice.from(2.5, 4.5) * if self.own == 1 { 1.6 } else { 1. };
+                let long = self.dice.from(2.5, 4.5)
+                    * if self.own == 1 { 1.6 } else { 1. }
+                    * (1. - 0.4 * self.calm_hand);
                 self.wear[self.spot] += 0.5;
                 self.since = 0.;
                 self.go(Act::Whirl, long);
@@ -302,6 +327,11 @@ impl Pholcus {
                     (2, _) => 2.2,
                     (_, 1) => 1.25,
                     _ => 1.,
+                }
+                * if w.only == 0 {
+                    1. - 0.5 * w.trust.max(0.)
+                } else {
+                    1.
                 };
             sudden = w.only != 3 && self.fast > SUDDEN && d < 2.2 * span;
         }
@@ -313,6 +343,8 @@ impl Pholcus {
             self.lasted = if alarm { self.lasted + dt } else { 0. };
             alarm = self.lasted > 0.6;
         }
+        // used to the hand it sways shorter
+        self.calm_hand = w.trust.max(0.);
         let click = w
             .click
             .map_or(false, |c| (c.0 - at.0).hypot(c.1 - at.1) < 0.35 * span);
@@ -404,19 +436,136 @@ impl Pholcus {
             }
             _ => {}
         }
-        // a curious one puts a leg out towards a quiet mouse that is not too near
-        if w.own == 4
+        // a leg put out towards a quiet mouse: the curious one does it, so does one used to the person, and every one in its first minutes
+        let meets = w.own == 4 || w.trust > 0.3 || self.show.map_or(false, |p| p.step >= 3);
+        let from = if self.show.is_some() {
+            0.65
+        } else {
+            1. - 0.5 * w.trust.max(0.)
+        };
+        if meets
             && !hush
             && self.act == Act::Hang
-            && d > span
-            && d < 2.2 * span
+            && d > from * span
+            && d < 2.6 * span
             && self.fast < 120.
+            && self.held >= 0.
         {
             if let Some(p) = mouse.and_then(|m| s.world(m.0, m.1)) {
                 self.point = p;
                 self.asked = true;
+                self.held += dt;
+            }
+            // the more it trusts the longer it holds it there
+            if self.held > 5. + 20. * w.trust.max(0.) {
+                self.held = -8.;
+            }
+        } else {
+            self.held = if self.held < 0. {
+                (self.held + dt).min(0.)
+            } else {
+                0.
+            };
+        }
+        self.play(s, whole, mouse, d / span, dt);
+    }
+
+    /// the very first time: it comes down from the upper edge, hangs, whirls at the first approach, then meets the hand and takes a fly
+    pub fn debut(&mut self) {
+        self.show = Some(Show {
+            step: 0,
+            st: 0.,
+            t: 0.,
+            x: 0.,
+        });
+    }
+    /// the fly of the show, asked for once
+    pub fn call_fly(&mut self) -> bool {
+        std::mem::take(&mut self.fly_wanted)
+    }
+
+    /// one frame of the show; `d` is how far the mouse is, in spans. What frightens it has already been answered above, the scenes go on when it hangs in peace again
+    fn play(&mut self, s: &Stage, whole: (i32, i32), mouse: Option<(f32, f32)>, d: f32, dt: f32) {
+        let Some(mut p) = self.show else { return };
+        // told to do one thing only: that is done, not the show
+        if self.only != 0 {
+            self.show = None;
+            return;
+        }
+        p.t += dt;
+        p.st += dt;
+        let (w, h) = (whole.0 as f32, whole.1 as f32);
+        let span = ACROSS * s.unit;
+        let calm = matches!(self.act, Act::Hang | Act::Fiddle);
+        self.stay = self.stay.max(60.);
+        match p.step {
+            0 => {
+                // over the edge, not to be seen yet
+                p.x = self.dice.from(0.62, 0.8) * w;
+                if let Some(g) = s.world(p.x, -0.75 * span) {
+                    let head = -FRAC_PI_2;
+                    (
+                        self.pos,
+                        self.goal,
+                        self.head,
+                        self.rest_head,
+                        self.spot,
+                        self.placed,
+                    ) = (g, g, head, head, 2, true);
+                    self.web = 0.;
+                    self.stand();
+                    p.step = 1;
+                    p.st = 0.;
+                }
+            }
+            // down it comes, slowly, from side to side
+            1 => {
+                if let Some(g) = s.world(p.x + (p.st * 0.9).sin() * 0.4 * span, h * 0.3) {
+                    self.goal = g;
+                    if matches!(self.act, Act::Hang | Act::Fiddle | Act::Walk | Act::Settle) {
+                        self.act = Act::Walk;
+                        self.left = 9.;
+                    }
+                    if (s.pixel(self.pos).1 - h * 0.3).abs() < 0.15 * span {
+                        self.go(Act::Settle, 2.);
+                        self.swing = 1.;
+                        p.step = 2;
+                        p.st = 0.;
+                    }
+                }
+            }
+            // the first one to come near is shown the whirl; if nobody comes, on with it
+            2 => {
+                if mouse.is_some()
+                    && d < 1.6
+                    && p.st > 3.
+                    && matches!(self.act, Act::Hang | Act::Fiddle | Act::Settle | Act::Whirl)
+                {
+                    self.since = 0.;
+                    self.go(Act::Whirl, 5.);
+                    p.step = 3;
+                    p.st = 0.;
+                } else if p.st > 45. {
+                    p.step = 3;
+                    p.st = 0.;
+                }
+            }
+            // now it hangs and meets a quiet hand (the leg is put out above); towards the end comes a fly
+            3 => {
+                if calm && p.t > 85. && p.st > 25. {
+                    self.fly_wanted = true;
+                    p.step = 4;
+                    p.st = 0.;
+                }
+            }
+            _ => {
+                if p.st > 60. {
+                    self.show = None;
+                    return;
+                }
             }
         }
+        self.show = Some(p);
     }
 
     /// what it is busy with, in the words of mind::WANTS
@@ -600,7 +749,10 @@ impl Pholcus {
         let z = 1.0 - 0.15 * self.web
             + (self.t * TAU * 1.6).sin() * 0.16 * going
             + (self.phase * 2.).sin() * 0.22 * e;
-        let body = self.pos + round + side * (sway * 0.35) + V(0., 0., z);
+        let body = self.pos
+            + round
+            + side * (sway * 0.35 + (self.t * 2.6).sin() * 1.1 * self.swing)
+            + V(0., 0., z);
         let head = self.head + sn * 0.35 * e + sway * 0.07;
         self.body = body;
         let (f, l, up) = (
@@ -675,8 +827,8 @@ impl Pholcus {
                 knee + step * 0.12,
                 0.115,
                 0.115,
-                KNEE,
-                KNEE,
+                JOINT,
+                JOINT,
             ));
             knees.push(limb(
                 knee + step * 0.24,
@@ -788,6 +940,7 @@ impl Animal for Pholcus {
             self.head += (around(gap.1.atan2(gap.0) - self.head) * 1.5).clamp(-0.8, 0.8) * dt;
         }
         self.reach = (self.reach + if there { dt / 1.4 } else { -dt / 0.5 }).clamp(0., 1.);
+        self.swing = (self.swing - dt / 7.).max(0.);
         self.pointing =
             (self.pointing + if self.asked { dt / 1.2 } else { -dt / 0.4 }).clamp(0., 1.);
         let moving = matches!(self.act, Act::Walk | Act::Flee);
@@ -875,6 +1028,7 @@ impl Animal for Pholcus {
             && self.whirl <= 0.
             && self.pointing <= 0.
             && self.reach <= 0.
+            && self.swing <= 0.
             && self.feet.iter().all(|f| !f.up)
     }
     fn prey(&mut self, at: V) {
@@ -889,6 +1043,12 @@ impl Animal for Pholcus {
     fn own_ways(&mut self, s: &Stage, w: &Ways) -> usize {
         self.live(s, w);
         self.want()
+    }
+    fn first_minutes(&mut self) {
+        self.debut();
+    }
+    fn call_fly(&mut self) -> bool {
+        Pholcus::call_fly(self)
     }
     fn planted(&self) -> u8 {
         (0..8)
@@ -906,7 +1066,17 @@ impl Animal for Pholcus {
         self.head
     }
     fn mood(&self) -> String {
-        format!("{:?}", self.act)
+        self.show.map_or_else(
+            || format!("{:?}", self.act),
+            |p| {
+                format!(
+                    "{:?} {}{}",
+                    self.act,
+                    p.step,
+                    if self.pointing > 0.5 { " leg" } else { "" }
+                )
+            },
+        )
     }
     fn rush(&mut self, _: f32) {}
     fn sleep(&mut self, _: bool) {}

@@ -176,6 +176,10 @@ impl Fly {
             proud: 0.,
         }
     }
+    /// it blunders towards the spider: for the first minutes, where the fly must not be missed
+    pub fn drawn_in(&mut self) {
+        (self.edge, self.lost, self.keep) = (true, 0., 7.5);
+    }
     pub fn striking(&self) -> bool {
         self.leap > 0.
     }
