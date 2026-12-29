@@ -151,6 +151,7 @@ extern "system" {
     fn ClientToScreen(h: H, p: *mut PT) -> i32;
     fn RegisterWindowMessageW(s: *const u16) -> u32;
     fn FindWindowW(c: *const u16, t: *const u16) -> H;
+    fn AllowSetForegroundWindow(p: u32) -> i32;
     fn PostMessageW(h: H, m: u32, w: W, l: L) -> i32;
     fn CreatePopupMenu() -> H;
     fn AppendMenuW(m: H, f: u32, id: usize, s: *const u16) -> i32;
@@ -685,10 +686,26 @@ pub fn run(life: impl FnOnce() + Send + 'static) {
     }
     life()
 }
+/// the window behind the icon: a second start finds the first one by it
+const TRAY: &str = "Spider by the clock";
+/// a second start opens the settings of the first one, or it would look as if nothing happened
 pub fn alone() -> bool {
     unsafe {
         CreateMutexW(null_mut(), 0, wide("beasts-over-desktop").as_ptr());
-        GetLastError() != 183
+        if GetLastError() != 183 {
+            return true;
+        }
+        // the first one may be still on its way
+        for _ in 0..30 {
+            let h = FindWindowW(wide("beasts").as_ptr(), wide(TRAY).as_ptr());
+            if !h.is_null() {
+                AllowSetForegroundWindow(u32::MAX);
+                PostMessageW(h, 0x8001, 0, 0x202);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
     }
 }
 pub fn humble() {
@@ -726,7 +743,7 @@ impl Tray {
                 RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) as i32,
                 Relaxed,
             );
-            Tray(tray("Spider"))
+            Tray(tray(TRAY))
         }
     }
     /// as a click on the icon
