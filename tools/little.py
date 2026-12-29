@@ -1,5 +1,5 @@
 # Everything in docs/ made anew, without a window and with nothing taken from the screen.
-#   python tools/little.py <ffmpeg> [film] [hunt] [house] [cellar] [typing] [crowd] [kinds] [settings]
+#   python tools/little.py <ffmpeg> [film] [hunt] [house] [cellar] [meal] [typing] [crowd] [kinds] [settings]
 # The films need things the program's own checks do not give (scenes.rs, animals at their first size in --film and
 # --promo), so a copy of the sources is made with those few lines in it, in BUILD (a folder for temporary files if not
 # told), and built there. SHEETS: a folder for sheets of frames of every film, to look them through.
@@ -145,30 +145,50 @@ def arrow(im, at, k=1.3):
 
 
 def small(name, seed):
-    """house.gif (on a light wall) and cellar.gif (on a dark one): a small piece of the screen, enlarged by a whole number"""
-    house = name == 'house'
-    # the piece of the program's screen: left, upper, width, height, and how many times it is enlarged
-    left, upper, w, h, k = (0, 0, 320, 180, 4) if house else (255, 0, 440, 360, 2)
-    base = paint(w, h, (242, 240, 234), (242, 240, 234)) if house else paint(w, h, (34, 36, 48), (34, 36, 48))
+    """house.gif, on a light wall: a small piece of the screen, enlarged by a whole number"""
+    w, h, k = 320, 180, 4
+    base = paint(w, h, (242, 240, 234), (242, 240, 234))
     mp4 = os.path.join(films(), name + '.mp4')
-    v = encoder(mp4, w * k, h * k, 30 if house else 25)
+    v = encoder(mp4, w * k, h * k, 30)
     for mouse, _, layers in scene(name, seed=seed):
         im = base.copy()
         for i, (x, y, a) in enumerate(layers):
             # the silk as strong as the program shows it at a first start
-            lay(im, x - left, y - upper, a, 165 / 255 if house and i == 0 else 1.0)
+            lay(im, x, y, a, 165 / 255 if i == 0 else 1.0)
         big = Image.fromarray(im).resize((w * k, h * k), Image.NEAREST)
         if mouse:
-            arrow(big, ((mouse[0] - left) * k, (mouse[1] - upper) * k), 1.8)
+            arrow(big, (mouse[0] * k, mouse[1] * k), 1.8)
         v.stdin.write(big.tobytes())
     v.stdin.close()
     v.wait()
-    if house:
-        gif(mp4, os.path.join(DOCS, name + '.gif'), w * 2)
-    else:
-        # every picture of the whirl, 25 a second
-        gif(mp4, os.path.join(DOCS, name + '.gif'), w * 2, rates=((25, w * 2, 128), (25, w * 2, 48), (25, w * 2, 24), (25, w * 3 // 2, 32), (25, w, 48), (25, w, 32), (25, w, 24)))
-    sheet(mp4, name, 16 if house else 24)
+    gif(mp4, os.path.join(DOCS, name + '.gif'), w * 2)
+    sheet(mp4, name, 16)
+
+
+def cellar(name, scene_name, w, h, seed):
+    """cellar.gif and cellar-fly.gif, on a dark wall, point for point; they come out of the dark and go back into it, so
+    that the film begins again without a jump"""
+    base = paint(w, h, (34, 36, 48), (34, 36, 48))
+    mp4 = os.path.join(films(), name + '.mp4')
+    shots = []
+    for mouse, _, layers in scene(scene_name, seed=seed):
+        im = base.copy()
+        for x, y, a in layers:
+            lay(im, x, y, a)
+        im = Image.fromarray(im)
+        if mouse:
+            arrow(im, mouse, 1.6)
+        shots.append(im)
+    v = encoder(mp4, w, h, 25)
+    bare = Image.fromarray(base)
+    for i, im in enumerate(shots):
+        k = min((i + 1) / 10, (len(shots) - i) / 10, 1)
+        v.stdin.write(Image.blend(bare, im, k).tobytes())
+    v.stdin.close()
+    v.wait()
+    # every picture of the whirl, 25 a second
+    gif(mp4, os.path.join(DOCS, name + '.gif'), w, rates=((25, w, 128), (25, w, 48), (25, w, 24), (25, w * 3 // 4, 32), (25, w * 3 // 4, 24), (20, w * 2 // 3, 24)))
+    sheet(mp4, name, 32)
 
 
 TEXT = ['Notes on the garden', '', 'The tomatoes by the south wall did well this year, and the', 'beans climbed higher than the fence. Next spring I will try']
@@ -295,7 +315,7 @@ def hunt():
         sheet(os.path.join(FILMS, name + '.mp4'), name)
 
 
-ALL = dict(film=film, hunt=hunt, house=lambda: small('house', int(os.environ.get('SEED_HOUSE', 3))), cellar=lambda: small('cellar', int(os.environ.get('SEED_CELLAR', 3))), typing=typing, crowd=crowd, kinds=kinds, settings=settings)
+ALL = dict(film=film, hunt=hunt, house=lambda: small('house', int(os.environ.get('SEED_HOUSE', 3))), cellar=lambda: cellar('cellar', 'cellar', 960, 540, int(os.environ.get('SEED_CELLAR', 3))), meal=lambda: cellar('cellar-fly', 'meal', 800, 540, int(os.environ.get('SEED_MEAL', 6))), typing=typing, crowd=crowd, kinds=kinds, settings=settings)
 
 if __name__ == '__main__':
     FF = sys.argv[1]

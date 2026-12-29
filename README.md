@@ -28,7 +28,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 | **Harvestman** | A bead on eight stilts. The clown of the family; you can spin it with the mouse. |
 | **Jumping spider** | All eyes. Turns to look at the mouse, creeps up, crouches and leaps. |
 | **Huntsman** | Flat and long-legged. Spots a fly from far off, freezes, rushes and grabs. Frightened, it shoots beyond the edge of the screen and peeks out later. |
-| **House spider** | Tiny, brown and always a coward. Keeps to the edges, bolts from the mouse in a fifth of a second and hides in a little funnel of silk in the corner. It does dance, but only when nobody looks. |
+| **House spider** | Tiny, brown and afraid of the mouse, whatever its temper. Keeps to the edges, bolts from the mouse in a fifth of a second and hides in a little funnel of silk in the corner. It does dance, but only when nobody looks. |
 | **Cellar spider** | A tiny body on legs like hairs. Hangs still for minutes. A touch, a draught or a shaken web get different answers: it may whirl until it blurs into a ring of letters, with its feet staying where they are, as the real one does, run off, drop on a thread or let it be. A fly it winds in silk and carries off to eat. |
 
 ![A huntsman lies flat and still on a light desktop while a fly sits down, crouches, rushes at it and grabs it.](docs/huntsman.gif)
@@ -39,20 +39,24 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 
 *The house spider, sure that nobody is looking.*
 
-![A cellar spider hangs still; the mouse comes near and it whirls into a blur, then calms down.](docs/cellar.gif)
+![A cellar spider hangs still. Touched by the mouse it whirls into a blur; touched again it runs off and stops short; touched once more it drops on a thread.](docs/cellar.gif)
 
-*The cellar spider, disturbed.*
+*The cellar spider, touched three times. It picks its answer by chance; for this film the three were chosen.*
+
+![A fly sits near a cellar spider. The spider throws silk over it with its long legs, turns it into a white bundle and carries it off.](docs/cellar-fly.gif)
+
+*The cellar spider and a fly.*
 
 ## What they do
 
 - **Live by themselves.** Nobody has to feed or level them up. The spider decides what to do: walks, looks round, washes, sleeps, hunts, dances.
-- **Remember you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It remembers the places where it was frightened, too.
+- **Remember you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It remembers the places where it was frightened, too. The house spider stays afraid whatever you do.
 - **Have a temper.** Every kind has its own, or choose one: evil, kind, coward, curious, clown, sleepyhead. Each has a memory of its own, and the same temper looks different in different spiders: an evil house spider darts out of its funnel with its front legs up and backs home again, a coward vanishes deep into it.
 - **Hunt flies** (Windows, Linux). A fly comes by now and then, or you let one out. Every kind has its own way: a leap, a grab, a rush, or winding it in silk from the length of its long legs.
 - **Spin silk** (Windows, Linux). The widows make a cobweb, the house spider a small funnel. The widows' silk is tough: the mouse has to sweep across it a few times to tear it. You choose how well it is seen, or do without it.
 - **Notice typing** (Windows). While you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
-- **Dance.** The stick bug, the crab rave, the microwave, the nodding cat, press-ups, a death as in a film and more, each of a different length every time. The two tiny ones have a few moves of their own instead.
-- **Come when called.** Double click anywhere.
+- **Dance.** The stick bug, the crab rave, the microwave, the nodding cat, press-ups, a death as in a film and more, each of a different length every time. The house spider has a little dance of its own; the cellar spider does not dance.
+- **Come when called.** Double click anywhere (the two tiny ones do not come).
 - **Keep out of the way.** Clicks go through the spider to your windows (on Linux its body takes them, for the right button opens its menu), and it hides when a game or a video takes the whole screen.
 
 ![Four dances of spiders made of characters.](docs/dances.gif)
@@ -74,10 +78,10 @@ On Windows and Linux there is a settings window with the spider itself alive in 
 - the kind, its size (every kind keeps its own), brightness and transparency, nine colours;
 - the size of the letters: by itself it follows the size of the spider, or choose fine, medium or large;
 - what is behind the letters: nothing, an outline, a dark or a coloured body. By itself it gets a body on light places and is only letters on dark ones;
-- effects: it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs;
+- effects: it comes together out of letters, glitches when frightened, leaves a trail of letters when it runs (the two tiny ones leave none);
 - what it may do: sleep, stalk the mouse, be frightened, dance;
 - or one thing only, for ever: a hunter, a shy one, asleep, or one dance you like;
-- sound, off at first: digital or natural, all of it made by the program itself, with no recordings of anyone else.
+- sound, off at first: digital or natural, all of it made by the program itself, with no recordings of anyone else. The two tiny ones are silent.
 
 Every slider has its own way back to the first value, all the settings can be reset at once, and the spider can be asked to forget you.
 
@@ -164,22 +168,22 @@ The films and pictures are made by the program itself, without recording the scr
 - **Косарик:** намистина на восьми ходулях, клоун родини. Його можна закрутити мишкою.
 - **Скакун:** самі очі. Стежить за мишкою, підкрадається, припадає й [стрибає](docs/hunt.gif).
 - **Мисливець:** плаский і довгоногий. Бачить муху здалеку, [завмирає, робить ривок і хапає](docs/huntsman.gif).
-- **Домовик:** маленький, бурий і завжди боягуз. Тікає від мишки за п'яту частку секунди й ховається у своїй павутинній лійці. [Танцює](docs/house.gif), але лише коли ніхто не дивиться.
+- **Домовик:** маленький, бурий і за будь-якої вдачі боїться мишки. Тікає від мишки за п'яту частку секунди й ховається у своїй павутинній лійці. [Танцює](docs/house.gif), але лише коли ніхто не дивиться.
 - **Фолькус:** крихітне тіло на лапах-волосинках. Висить нерухомо. На дотик, порух повітря й тремтіння павутини відповідає по-різному: може [крутитися так, що розпливається кільцем із літер](docs/cellar.gif) (стопи при цьому стоять на місці), відбігти, впасти на нитці або не зважати. Муху замотує шовком і несе їсти.
 
 **Що вони вміють:**
 
 - **Живуть самі:** годувати й прокачувати не треба.
-- **Пам'ятають тебе:** з лагідним звикають і приходять, від грубого дичавіють.
+- **Пам'ятають тебе:** з лагідним звикають і приходять, від грубого дичавіють. Домовик боїться, хоч би що робив; двоє крихітних на поклик не приходять.
 - **Мають вдачу:** свою в кожного виду, або вибери: злий, добрий, боягуз, цікавий, клоун, сонько. Злий домовик вискакує з лійки з піднятими передніми лапами й задкує додому, боягуз ховається в самій її глибині.
 - **Полюють на мух і плетуть павутину** (Windows, Linux).
 - **Помічають, що ти друкуєш** (Windows): можуть спинитися, повернутися й дивитися здалеку, а з рядка відходять. Клавіатуру не читають: лише питають, де стоїть текстовий курсор, тож у програмах, що малюють курсор самі (більшість браузерів), нічого не помічають.
-- **Танцюють:** від паличника й краб-рейву до мікрохвильовки, щоразу різної довжини.
+- **Танцюють:** від паличника й краб-рейву до мікрохвильовки, щоразу різної довжини. У домовика свій маленький танець, фолькус не танцює.
 - **Не заважають:** клацання проходять крізь павука (у Linux саме тіло їх забирає, бо правий клац відкриває меню), а коли гра чи відео на весь екран, він ховається.
 
 ![Вікно налаштувань із живим павуком.](docs/settings-uk.png)
 
-**Налаштування** (Windows, Linux): вид, розмір (у кожного свій), розмір літер, яскравість, прозорість, дев'ять кольорів, ефекти, звук (спочатку вимкнений). Кожен повзунок можна повернути окремо, усе разом скинути, а павука попросити забути тебе. На Windows налаштування й пам'ять лежать поруч із програмою. Якщо туди не можна писати, вони лежать у `%LOCALAPPDATA%\desk-spiders`.
+**Налаштування** (Windows, Linux): вид, розмір (у кожного свій), розмір літер, яскравість, прозорість, дев'ять кольорів, ефекти, звук (спочатку вимкнений; двоє крихітних мовчать). Кожен повзунок можна повернути окремо, усе разом скинути, а павука попросити забути тебе. На Windows налаштування й пам'ять лежать поруч із програмою. Якщо туди не можна писати, вони лежать у `%LOCALAPPDATA%\desk-spiders`.
 
 У мережу програма не виходить. Під павуком дивиться лише на яскравість екрана, знімків не зберігає; на Mac на екран не дивиться зовсім.
 

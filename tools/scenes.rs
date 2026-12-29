@@ -4,10 +4,11 @@
 // --scene <name> [kind] [seed] writes frames to the standard output, 30 a second:
 // layers, mouse x, mouse y, letters typed (four i32), then for each layer x, y, w, h, upside down (i32) and w*h*4 bytes.
 use crate::{
-    beast::Animal,
+    beast::{Animal, Ways},
     desk::{beast, cell},
     fly::Fly,
     mind::{Mind, Typing},
+    pholcus::Answer,
     stage::Stage,
     sys,
     web::Web,
@@ -67,6 +68,7 @@ pub fn run(name: &str, kind: i32, seed: u64) {
         "webs" => webs(seed),
         "house" => house(seed),
         "cellar" => cellar(seed),
+        "meal" => meal(seed),
         "typing" => typing(kind, seed),
         _ => eprintln!("no such scene: {name}"),
     }
@@ -234,63 +236,63 @@ fn house(seed: u64) {
     }
 }
 
-/// the cellar spider: hangs, the mouse comes, it whirls, and calms down when left alone
+/// the cellar spider on a dark wall, close up: it is touched three times and answers in three ways. Which answer a
+/// touch gets is chance in the program; here the film picks it, so that all three are seen
 fn cellar(seed: u64) {
     let g = sys::card();
-    let whole = (640, 360);
-    // close up: twice its first size
-    let unit = UNITS[7] * 2.;
+    let whole = (960, 540);
+    let unit = UNITS[7] * 1.3;
     // 25 pictures a second of film: the whirl goes round four times a second, fewer would run its circles together
     let dt = 1. / 50.;
     let (mut b, mut s) =
         crate::pholcus::born(&g, seed, whole, unit, 0.1, -std::f32::consts::FRAC_PI_2);
     s.camera();
-    b.pos = s.world(320., 190.).unwrap();
-    let mut m = Mind::new(seed);
-    m.real = true;
-    let mut home = None;
-    for i in 0..50 * 14 {
+    b.placed = true;
+    b.put_back(s.world(330., 190.).unwrap());
+    let touches = [
+        (1.8, Answer::Whirl),
+        (7.0, Answer::Run),
+        (10.4, Answer::Drop),
+    ];
+    let (mut next, mut spot) = (0, (0., 0.));
+    for i in 0..50 * 15 {
         let t = i as f32 * dt;
         s.camera();
-        let me = *home.get_or_insert_with(|| s.pixel(s.world_of(&b)));
-        let swing = |t: f32, pace: f32, reach: f32| {
-            let a = t * pace;
-            (me.0 - reach * a.cos(), me.1 + reach * a.cos().abs())
-        };
-        let near = (me.0 - 45., me.1 + 45.);
-        let off = (me.0 - 300., me.1 + 130.);
-        // twice, and not for long (a mouse that stays makes it walk away): calmly, then in a rush
-        let mouse = if t < 0.4 {
-            None
-        } else if t < 1.2 {
-            Some(glide(t, 0.4, 1.2, off, near))
-        } else if t < 1.8 {
-            Some(swing(t - 1.2, 5., 45.))
-        } else if t < 2.4 {
-            Some(glide(t, 1.8, 2.4, near, off))
-        } else if t < 6.6 {
-            None
-        } else if t < 6.85 {
-            Some(glide(t, 6.6, 6.85, off, near))
-        } else if t < 7.8 {
-            Some(swing(t - 6.85, 14., 55.))
-        } else if t < 8.1 {
-            Some(glide(t, 7.8, 8.1, near, off))
+        let me = s.pixel(s.world_of(&b));
+        // the hand comes to a leg, touches it and draws back
+        let mouse = if next < touches.len() && t > touches[next].0 - 0.9 {
+            let at = touches[next].0;
+            if t < at - 0.8 {
+                spot = (me.0 - 45., me.1 + 25.);
+            }
+            Some(glide(
+                t,
+                at - 0.9,
+                at,
+                (spot.0 - 240., spot.1 + 130.),
+                spot,
+            ))
+        } else if next > 0 && t < touches[next - 1].0 + 1. {
+            let at = touches[next - 1].0;
+            Some(glide(
+                t,
+                at + 0.2,
+                at + 1.,
+                spot,
+                (spot.0 - 240., spot.1 + 130.),
+            ))
         } else {
             None
         };
-        let c = m.step(
-            7,
-            15,
-            0,
-            &mut b,
-            &mut s,
-            mouse.unwrap_or((5000., 5000.)),
-            whole,
-            None,
-            dt,
-        );
-        s.step(&mut b, dt, c);
+        if next < touches.len() && t >= touches[next].0 {
+            b.answer(touches[next].1, &s, whole, spot);
+            if touches[next].1 == Answer::Whirl {
+                b.stay_in_whirl(2.6);
+            }
+            next += 1;
+        }
+        b.live(&s, &alone(whole, dt));
+        s.step(&mut b, dt, None);
         if i % 25 == 0 {
             told(&b.mood(), t, &s, &b);
         }
@@ -298,6 +300,72 @@ fn cellar(seed: u64) {
             s.draw(&b, 4, (0, 0), None);
             let px = s.pixels();
             if !frame(mouse, 0, &[spider(&s, &px)]) {
+                return;
+            }
+        }
+    }
+}
+
+/// nothing but the spider itself: no mouse, no keys
+fn alone(whole: (i32, i32), dt: f32) -> Ways {
+    Ways {
+        trust: 0.,
+        mouse: None,
+        whole,
+        click: None,
+        typing: None,
+        own: 0,
+        only: 0,
+        dt,
+    }
+}
+
+/// a fly has sat down near the cellar spider: the silk, the winding, the bite, the way home
+fn meal(seed: u64) {
+    let g = sys::card();
+    let whole = (800, 540);
+    let unit = UNITS[7] * 1.6;
+    let dt = 1. / 50.;
+    let (mut b, mut s) =
+        crate::pholcus::born(&g, seed, whole, unit, 0.1, -std::f32::consts::FRAC_PI_2);
+    s.camera();
+    b.placed = true;
+    b.put_back(s.world(300., 220.).unwrap());
+    b.live(&s, &alone(whole, dt));
+    s.step(&mut b, dt, None);
+    let mut f = Fly::new(seed * 7919 + 3, whole, true);
+    (f.p, f.does) = ((455., 350.), crate::fly::Does::Sit);
+    let n = crate::fly::SIZE as i32;
+    let mut bug = vec![0u8; (n * n * 4) as usize];
+    let mut eating = 0.;
+    for i in 0..50 * 40 {
+        let t = i as f32 * dt;
+        s.camera();
+        let body = s.pixel(s.world_of(&b));
+        f.step(whole, body, unit, (-999., -999.), None, dt);
+        b.live(&s, &alone(whole, dt));
+        s.step(&mut b, dt, None);
+        f.hunt(&mut b, &s, 8.5, false, dt);
+        if let Some(m) = b.meal {
+            if m.phase == 8 {
+                eating += dt;
+            }
+        }
+        if i % 25 == 0 {
+            told(&format!("{} {:?}", b.mood(), b.meal.map(|m| m.phase)), t, &s, &b);
+        }
+        if i % 2 == 1 {
+            s.draw(&b, 4, (0, 0), None);
+            let px = s.pixels();
+            bug.fill(0);
+            let at = f.draw(unit, &mut bug);
+            let fly = Layer {
+                at,
+                size: (n, n),
+                up: false,
+                px: &bug,
+            };
+            if !frame(None, 0, &[spider(&s, &px), fly]) || eating > 2. {
                 return;
             }
         }
