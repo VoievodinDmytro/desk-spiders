@@ -258,6 +258,7 @@ fn stimuli(g: &crate::gl::Gl) {
                 if let Some(q) = s.world(900., 330.) {
                     b.put_back(q);
                 }
+                b.rested();
                 for _ in 0..90 {
                     step(&mut b, &mut s, None);
                 }
