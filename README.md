@@ -129,8 +129,10 @@ Measured on Windows on a laptop with an Intel i3-1115G4:
 |---|---|
 | Tarantula, 74 minutes of ordinary life with sound, on average, while the laptop was also compiling | 1.6 % |
 | Tarantula, running or with a fly | 3.5-6.6 % |
-| House spider | 0.7-5 % |
-| Cellar spider, hanging | 0.3-0.6 % |
+| House spider, sitting or walking | under 1 % |
+| House spider with a fly | 1-4 % |
+| Cellar spider: hanging, walking or whirling | under 1 % |
+| Cellar spider with a fly | 3-7 % |
 
 Memory: 49 MB of its own, after those 74 minutes.
 
