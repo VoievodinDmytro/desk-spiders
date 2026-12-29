@@ -95,6 +95,8 @@ pub trait Animal {
     }
     /// set down somewhere else at once, facing that way, feet and all
     fn put(&mut self, _: V, _: f32) {}
+    /// its size has changed: every place it keeps is that many times as far from the middle of the screen, and it stays where it is seen
+    fn resized(&mut self, _: f32) {}
     fn loose(&mut self, _: bool) {}
     /// one with a mind of its own begins its first minutes; and the fly it asks for in them
     fn first_minutes(&mut self) {}
@@ -1265,6 +1267,34 @@ impl Animal for Beast {
     }
     fn loose(&mut self, on: bool) {
         self.loose = on;
+    }
+    fn resized(&mut self, k: f32) {
+        let by = (self.p * (k - 1.)).flat();
+        self.put(self.p + by, self.h);
+        for q in [
+            &mut self.goal,
+            &mut self.from,
+            &mut self.to,
+            &mut self.prev,
+            &mut self.fangs,
+            &mut self.quarry,
+            &mut self.at_prey,
+        ] {
+            *q = *q + by;
+        }
+        if let Some(q) = &mut self.dash {
+            q.0 = q.0 + by;
+            q.1 = q.1 + by;
+        }
+        if let Some(q) = &mut self.plan {
+            *q = *q + by;
+        }
+        if let Some(q) = &mut self.stepping {
+            q.c0 = q.c0 + by;
+            q.c1 = q.c1 + by;
+        }
+        self.seen = None;
+        self.room = [self.room[0] * k, self.room[1] * k];
     }
     fn put(&mut self, at: V, head: f32) {
         let (from, turn) = (self.p, head - self.h);

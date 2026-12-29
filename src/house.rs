@@ -247,7 +247,7 @@ impl Life {
     pub fn hurry(&mut self) {
         self.left = 0.;
     }
-    /// the very first time: it comes from behind the edge of the screen, is shy, spins its funnel and, unseen, dances
+    /// the very first time: it comes in at the edge of the screen, is shy, spins its funnel and, unseen, dances
     pub fn debut(&mut self) {
         self.show = Some(Show {
             step: 0,
@@ -278,7 +278,6 @@ impl Life {
         };
         let span = self.span;
         p.t += dt;
-        b.loose(true);
         // the funnel's corner tells which edge it comes from
         let home = self.home.unwrap_or((span * 0.55, whole.1 as f32 - span));
         let left = home.0 < whole.0 as f32 / 2.;
@@ -329,7 +328,7 @@ impl Life {
             p.y = (whole.1 as f32 * 0.55)
                 .min(whole.1 as f32 - 2. * span)
                 .max(3.5 * span);
-            if let (Some(w), Some(to)) = (s.world(x(-0.8), p.y), s.world(x(3.), p.y)) {
+            if let (Some(w), Some(to)) = (s.world(x(0.46), p.y), s.world(x(3.), p.y)) {
                 let d = to - w;
                 b.put(w, d.1.atan2(d.0));
                 s.jump(b);
@@ -343,12 +342,9 @@ impl Life {
         let near = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1) < 0.2 * span;
         let (mut act, mut to, mut next) = (Act::Sit, at, false);
         match p.step {
-            // two feelers of legs over the edge
-            1 => {
-                (act, to) = (Act::Stalk, (x(-0.2), p.y));
-                next = near(to) || p.st > 6.;
-            }
-            2 => next = p.st > 3.5,
+            // it stands at the edge, all of it in sight: half hidden it looked like a fault
+            1 => next = true,
+            2 => next = p.st > 1.5,
             3 => {
                 (act, to) = (Act::Stalk, (x(0.7), p.y));
                 next = near(to) || p.st > 7.;
@@ -359,7 +355,7 @@ impl Life {
                 (act, to) = (Act::Run, (x(0.7), p.y - 2.6 * span));
                 next = near(to) || p.st > 4.;
             }
-            // the first stir of the mouse sends it back behind the edge
+            // the first stir of the mouse sends it away along the edge
             6 => {
                 if fast > 40. && p.st > 0.7 {
                     next = true;
@@ -373,17 +369,20 @@ impl Life {
                 next = p.st > 0.18;
             }
             8 => {
-                (act, to) = (Act::Flee, (x(-0.8), at.1));
+                (act, to) = (
+                    Act::Flee,
+                    (
+                        x(0.6),
+                        if at.1 > whole.1 as f32 / 2. {
+                            1.2 * span
+                        } else {
+                            whole.1 as f32 - 1.2 * span
+                        },
+                    ),
+                );
                 next = near(to) || p.st > 3.;
             }
-            9 => {
-                if p.st < 5. {
-                    to = at;
-                } else {
-                    (act, to) = (Act::Stalk, (x(-0.2), at.1));
-                }
-                next = p.st > 10.;
-            }
+            9 => next = p.st > 3.,
             10 => {
                 (act, to) = (Act::Run, home);
                 next = near(to) || p.st > 9.;
@@ -437,15 +436,12 @@ impl Life {
                 next = p.st > 8.;
             }
             19 => next = p.st > 9.,
-            // once more to the edge, and over it, to look back from there
+            // once more to the edge, to look back from there
             20 => {
                 (act, to) = (Act::Run, (x(0.6), p.y));
                 next = near(to) || p.st > 7.;
             }
-            21 => {
-                (act, to) = (Act::Stalk, (x(-0.2), p.y));
-                next = near(to) || p.st > 5.;
-            }
+            21 => next = true,
             22 => next = p.st > 5.,
             23 => {
                 (act, to) = (Act::Run, home);

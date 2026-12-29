@@ -597,8 +597,13 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         if SIZE.load(Relaxed) != size || want != whole || cell(kind, size as f32) != s.cw {
             size = SIZE.load(Relaxed);
+            // it stays where it is seen, it does not drift to or from the middle
+            if s.unit > 0. && size > 0 && whole == want && s.unit != size as f32 {
+                b.resized(s.unit / size as f32);
+            }
             whole = want;
             s.size(whole.0, whole.1, cell(kind, size as f32), size as f32);
+            s.jump(b);
             let (w, h) = s.sheet();
             pet.canvas(w, h);
             (whole_at, masked) = (-9., -9.);

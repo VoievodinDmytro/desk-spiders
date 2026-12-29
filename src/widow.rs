@@ -1844,6 +1844,27 @@ impl Animal for Widow {
         self.balls = bs;
         self.fresh = false;
     }
+    fn resized(&mut self, k: f32) {
+        let by = V(self.body.0 * (k - 1.), self.body.1 * (k - 1.), 0.);
+        self.body = self.body + by;
+        (self.x, self.len, self.want, self.ep, self.aim) = (
+            self.x * k,
+            self.len * k,
+            self.want * k,
+            self.ep * k,
+            self.aim * k,
+        );
+        self.goal = V(self.goal.0 * k, self.goal.1 * k, self.goal.2);
+        self.room = self.room * k;
+        for q in [&mut self.then, &mut self.later, &mut self.seat] {
+            *q = q.map(|g| V(g.0 * k, g.1 * k, g.2));
+        }
+        for i in 0..8 {
+            self.feet[i] = self.feet[i] + by;
+            self.hold[i] = self.hold[i] + by;
+            self.from[i] = self.from[i] + by;
+        }
+    }
     fn place(&self) -> V {
         out(&basis(), self.body + self.shift) /* the picture follows her, or the dart is cut at its edge */
     }
