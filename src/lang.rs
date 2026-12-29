@@ -11,7 +11,7 @@ pub fn by_id(id: u16) -> i32 {
         _ => EN,
     }
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub fn by_tag(tag: &str) -> i32 {
     match tag.split(['-', '_']).next().unwrap_or("") {
         "uk" => UK,
@@ -154,6 +154,11 @@ const UKRAINIAN: &[(&str, &str)] = &[
     ("Language", "Мова"),
     ("As in Windows", "Як у Windows"),
     ("As in macOS", "Як у macOS"),
+    ("As in the system", "Як у системі"),
+    (
+        "By itself: a dark body behind the letters",
+        "Сама: темне тіло за літерами",
+    ),
     ("Українська", "Українська"),
     ("English", "English"),
     (
@@ -217,6 +222,8 @@ mod tests {
             "Show",
             "As in Windows",
             "As in macOS",
+            "As in the system",
+            "By itself: a dark body behind the letters",
             "By itself: a dark body on light places",
             "By itself: a dark body in the light theme",
         ];

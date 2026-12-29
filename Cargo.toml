@@ -3,7 +3,7 @@ name = "desk-spiders"
 version = "0.2.1"
 edition = "2021"
 license = "MIT"
-description = "Spiders made of characters that live on the desktop of Windows and macOS"
+description = "Spiders made of characters that live on the desktop of Windows, macOS and Linux"
 
 [profile.release]
 opt-level = 3

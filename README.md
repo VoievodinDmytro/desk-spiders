@@ -1,6 +1,6 @@
 # desk-spiders
 
-Spiders made of plain characters that live on your desktop, over your windows. For Windows and macOS. They walk, hunt the mouse, get frightened, sleep and dance.
+Spiders made of plain characters that live on your desktop, over your windows. For Windows, macOS and Linux (X11). They walk, hunt the mouse, get frightened, sleep and dance.
 
 ![A jumping spider drawn with characters steals up to a fly on a light desktop, crouches, leaps in an arc and catches it.](docs/hunt.gif)
 
@@ -38,6 +38,8 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 
 **macOS 11 or later:** build it yourself, see [below](#build), and open `target/desk-spiders.app`.
 
+**Linux:** build it yourself, see [Linux](#linux).
+
 Clicks go through the spider, so it does not get in the way of your work. On Windows, click the spider near the clock to open the settings window; a right click gives a short menu. On a Mac everything is in the menu: any click on the spider in the menu bar. Both are in English and Ukrainian: they follow your system, or you choose the language there.
 
 - **Six animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman, a jumping spider and a huntsman.
@@ -58,7 +60,21 @@ Clicks go through the spider, so it does not get in the way of your work. On Win
 
 The settings are kept in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`. It never goes online.
 
-To know how light the place under the spider is, on Windows it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and needs no leave for that.
+To know how light the place under the spider is, on Windows and Linux it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and needs no leave for that.
+
+## Linux
+
+**Needs:** an X11 session, or Wayland with XWayland; OpenGL 3.3; libX11, libXext and libXft (there on an ordinary desktop). A compositor makes the window see-through; without one it is cut to the shape of the spider, with hard edges and no half-transparency. libXi (clicks), libXinerama (several monitors) and libpulse-simple or ALSA (sound) are used when they are there.
+
+**Run:** `cargo build --release`, then `target/release/desk-spiders`. To make a program that also starts on older systems (Ubuntu 22.04 and later), use `sh tools/linux-old-glibc.sh`.
+
+There is no icon near the clock. A right click on the spider opens the menu, and in it the settings; a second start brings a hidden spider back and opens the settings. The settings are kept in `$XDG_CONFIG_HOME/desk-spiders`, or `~/.config/desk-spiders`.
+
+**Not there:** no icon in the tray and no autostart; it does not notice that you are typing, for it never reads the keyboard (only its own menu and windows take keys).
+
+**Under Wayland** it sees the mouse and full-screen windows only of the programs that run through XWayland, and staying over everything is up to the compositor.
+
+It has been tried in a virtual X server with Openbox, not yet on a real desktop.
 
 ## What it costs
 
@@ -81,7 +97,7 @@ cargo build --release
 
 On a Mac this makes a program for the terminal; `tools/mac-app.sh` builds it and puts it into `target/desk-spiders.app`. It is signed only for this Mac.
 
-What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else is common.
+What the system has to do is in `src/win.rs`, `src/mac.rs` and `src/linux.rs`, everything else is common.
 
 The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best.
 
@@ -90,6 +106,8 @@ The film is made by the program itself, without recording the screen: `tools/fil
 ## Українською
 
 Павуки із символів, які живуть поверх робочого столу: гуляють, полюють на мишку, лякаються, сплять, танцюють і звикають до тебе. На Windows: завантажити `desk-spiders.exe` у [Releases](../../releases) і запустити. На Mac: зібрати через `tools/mac-app.sh` і відкрити `target/desk-spiders.app`. На Windows лівий клац по значку павука біля годинника відкриває вікно налаштувань, правий дає коротке меню; на Mac усе в меню, за будь-яким клацанням по павуку в рядку меню. Покликати павука можна подвійним клацанням.
+
+**Linux (X11):** зібрати `cargo build --release` і запустити `target/release/desk-spiders` (для старіших систем: `sh tools/linux-old-glibc.sh`). Потрібні X11 або XWayland, OpenGL 3.3, libX11, libXext, libXft; з композитором вікно прозоре, без нього обрізане по формі павука. Значка біля годинника немає: правий клац по павуку відкриває меню та налаштування, другий запуск повертає схованого. Налаштування лежать у `~/.config/desk-spiders`. Немає автозапуску й значка в треї; друкування не помічає, бо клавіатуру не читає. Під Wayland бачить мишку й повноекранні вікна лише тих програм, що працюють через XWayland. Випробуваний лише у віртуальному X-сервері, на справжньому робочому столі ще ні.
 
 Звідки вони: перший жив у терміналі, по сусідству з [оком і безоднею](https://github.com/VoievodinDmytro/terminal-scenes). Одного разу хтось лишив вікно відчиненим. Якщо боїшся павуків, цього краще не впускай.
 

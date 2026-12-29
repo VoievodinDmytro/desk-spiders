@@ -5,22 +5,27 @@
 mod audio;
 mod beast;
 mod debut;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod desk;
 mod fly;
 mod gl;
 mod huntsman;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod keep;
 mod lang;
 mod math;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod menu;
 mod mind;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod mode;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod panel;
 #[cfg(windows)]
 mod settings;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod sound;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod soundout;
 mod stage;
 mod trial;
@@ -34,6 +39,10 @@ use win as sys;
 mod mac;
 #[cfg(target_os = "macos")]
 use mac as sys;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as sys;
 fn kind(s: &str) -> i32 {
     if s.contains("hunts") {
         5

@@ -8,7 +8,7 @@ use crate::{
 };
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 // the long menu is shown on a Mac; on Windows only its short one and the settings window
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Item {
     Set(u32, &'static str),
     Order(u32, &'static str, bool),
@@ -26,7 +26,7 @@ pub fn is_setting(id: u32) -> bool {
 fn row(first: u32, names: &[&'static str]) -> Vec<Item> {
     names.iter().zip(first..).map(|(n, i)| Set(i, n)).collect()
 }
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn tree() -> Vec<Item> {
     let mut how = vec![Set(39, "Alive: gets used to you")];
     if MODE.load(Relaxed) == ALIVE {
@@ -144,7 +144,7 @@ pub fn tree() -> Vec<Item> {
     all
 }
 /// the short menu of Windows: the rest is in the settings window
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn brief() -> Vec<Item> {
     let hidden = HIDE.load(Relaxed) == 1;
     let mut all = vec![Order(1, "Settings…", false)];

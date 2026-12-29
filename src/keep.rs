@@ -381,6 +381,7 @@ mod tests {
     /// a file of 15 numbers says nothing of the sound: it stays off and at its volume
     #[test]
     fn a_file_without_the_sound_leaves_it_off() {
+        let _alone = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
         let read = saved("4 20 90 4 1 2 100 75 15 0 3 1 1 3 1");
         assert_eq!(read.len(), 15);
         assert!(read
@@ -538,6 +539,9 @@ mod tests {
                 assert_eq!(SIZE.load(Relaxed), 70 + kind as i32, "{round} {kind}");
             }
         }
+        // the files above had the sound in them: the other tests expect it as at a first start
+        SOUND.store(0, Relaxed);
+        LOUD.store(60, Relaxed);
         act(42);
         act(12);
         act(40);
