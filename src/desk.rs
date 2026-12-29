@@ -194,6 +194,22 @@ fn asks_again(hidden: bool, now: f32, last: Option<f32>) -> bool {
 fn away(hidden: bool, full: bool, testing: bool) -> bool {
     hidden || full && !testing
 }
+/// a kind picked in the settings begins anew: whatever pose and goal it was left with is gone. The cellar spider is only
+/// carried over: its first minutes are inside it
+fn newcomer(kind: i32, zoo: &mut [Option<Box<dyn Animal>>; 8], units: &mut [f32; 8]) {
+    if kind != crate::pholcus::KIND {
+        zoo[kind as usize] = None;
+        units[kind as usize] = 0.;
+    }
+}
+/// sets it down in the middle of the screen; the stage has its size already
+fn appear(b: &mut dyn Animal, s: &mut Stage, whole: (i32, i32)) {
+    s.camera();
+    if let Some(at) = s.world(whole.0 as f32 / 2., whole.1 as f32 / 2.) {
+        b.put(at, b.face());
+        s.jump(b);
+    }
+}
 /// the part of the screen to look at, in pixels: only when the body decides for itself; cell0 is the first letter of the picture
 fn watched(back: i32, cell0: (i32, i32), cw: i32, sheet: (i32, i32)) -> Option<Place> {
     (back == ITSELF).then_some((cell0.0 * cw, cell0.1 * cw * 2, sheet.0, sheet.1))
@@ -507,6 +523,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
     let (mut size, mut whole, mut shown, mut full, mut held) = (0, (0, 0), false, false, true);
     let (mut near, mut thin_near): (Option<Stage>, Option<Stage>) = (None, None);
     let (mut born, mut fled) = (-1, false);
+    let (mut chosen, mut came) = (false, false);
     let (mut looked, mut painted, mut ran, mut drawn) = ([0i32; 6], 0f32, 0f32, 0);
     let mut minds = Minds::default();
     let mut kept = -25f32;
@@ -542,6 +559,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         if kind != now_kind {
             if now_kind >= 0 {
                 debut = Debut::new(seed(), true);
+                mind = crate::mode::Mode::default();
+                chosen = true;
+                newcomer(kind, &mut zoo, &mut units);
             }
             now_kind = kind;
             size = 0;
@@ -623,6 +643,10 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             whole = want;
             s.size(whole.0, whole.1, cell(kind, size as f32), size as f32);
             s.jump(b);
+            if std::mem::take(&mut chosen) {
+                appear(b, s, whole);
+                came = true;
+            }
             let (w, h) = s.sheet();
             pet.canvas(w, h);
             (whole_at, masked) = (-9., -9.);
@@ -722,6 +746,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     keeps(&minds);
                 }
                 let m = minds[who][own].as_mut().unwrap();
+                if came {
+                    m.arrive();
+                }
                 m.real = JERKS.load(Relaxed) == 1;
                 m.busy = hunts;
                 m.only = if mode == ALIVE { 0 } else { mode };
@@ -752,6 +779,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             }
             m => mind.step(m, b, s, at, whole, click, dt),
         };
+        came = false;
         let living = MODE.load(Relaxed) == ALIVE;
         let own = OWN.load(Relaxed).clamp(0, 6);
         let mut click = click;

@@ -1898,6 +1898,11 @@ impl Animal for Widow {
     fn nest(&mut self, n: Option<(V, V)>) {
         self.nest = n;
     }
+    fn put(&mut self, at: V, _: f32) {
+        self.x = at.0;
+        self.body.0 = at.0;
+        self.goal.0 = at.0;
+    }
     fn harp(&self) -> Option<([V; 2], [(f32, usize); 2])> {
         if self.kd != 11
             || self.dance < 0.02

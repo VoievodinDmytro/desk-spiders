@@ -209,6 +209,7 @@ pub struct Pholcus {
     own: usize,
     only: i32,
     pub placed: bool,
+    came: bool,
     /// seconds till it moves to another corner by itself
     stay: f32,
     /// how tired each of the places has grown, and which it is in
@@ -301,6 +302,7 @@ impl Pholcus {
             own: 0,
             only: 0,
             placed: false,
+            came: false,
             stay: 240.,
             wear: [0.; 5],
             spot: 2,
@@ -832,7 +834,9 @@ impl Pholcus {
         let open = matches!(self.act, Act::Hang | Act::Fiddle | Act::Settle | Act::Walk)
             || self.act == Act::Hunt && self.meal.map_or(false, |m| !m.real)
             || busy;
-        let felt = if click {
+        let felt = if self.came && self.stay > 0. {
+            None /* the hand that has just picked it lies beside it */
+        } else if click {
             Some(TOUCH)
         } else if w.only == 3 {
             if touch {
@@ -988,7 +992,7 @@ impl Pholcus {
                 self.go(Act::Settle, 0.6);
             }
             Act::Settle if self.left <= 0. => {
-                self.moving_off = false;
+                (self.moving_off, self.came) = (false, false);
                 let long = self.dice.from(8., 30.);
                 self.stay = self.dice.from(600., 1500.);
                 self.go(Act::Hang, long);
@@ -1049,6 +1053,15 @@ impl Pholcus {
         // told to do one thing only: that is done, not the show
         if self.only != 0 {
             self.show = None;
+            return;
+        }
+        // picked in the settings: it walks up from the middle by itself, the show goes on from the place it gets to
+        if self.came {
+            if p.step < 2 {
+                p.step = 2;
+                p.st = 0.;
+            }
+            self.show = Some(p);
             return;
         }
         p.t += dt;
@@ -1615,6 +1628,21 @@ impl Pholcus {
 }
 
 impl Animal for Pholcus {
+    fn put(&mut self, at: V, _: f32) {
+        let head = -FRAC_PI_2;
+        (
+            self.pos,
+            self.goal,
+            self.head,
+            self.rest_head,
+            self.spot,
+            self.placed,
+        ) = (at, at, head, head, 2, true);
+        (self.meal, self.moving_off, self.web, self.swing, self.whirl) = (None, false, 0., 0., 0.);
+        self.go(Act::Hang, 100.);
+        (self.stay, self.came) = (2., true);
+        self.stand();
+    }
     fn step(&mut self, dt: f32, _: Option<V>) {
         // the stage quickens the time of the small ones; this one is slow by nature
         let dt = dt / self.tempo;

@@ -310,6 +310,8 @@ pub fn status() -> String {
     )
 }
 pub struct Mind {
+    /** just picked in the settings */
+    picked: bool,
     /** the real program, not a check: the first minutes may be shown */
     pub show: bool,
     /** they have been begun */
@@ -566,6 +568,7 @@ impl Mind {
 impl Mind {
     pub fn new(seed: u64) -> Mind {
         Mind {
+            picked: false,
             show: false,
             shown: false,
             silk: 1.,
@@ -709,6 +712,11 @@ impl Mind {
         self.wants(0, 4, None);
         self.think = 0.;
     }
+    /// picked in the settings: what it was after before is forgotten
+    pub fn arrive(&mut self) {
+        self.free();
+        self.picked = true;
+    }
     /// frightened or called: not the time to show anything
     pub fn uneasy(&self) -> bool {
         self.alarm > 0.4 || matches!(self.want, 2 | 8)
@@ -756,6 +764,9 @@ impl Mind {
         // only one that has never lived here before
         if self.show && !std::mem::replace(&mut self.shown, true) && self.age < 3. {
             l.debut();
+        }
+        if std::mem::take(&mut self.picked) {
+            l.arrive();
         }
         if self.fresh {
             self.fresh = false;

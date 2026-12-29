@@ -116,6 +116,9 @@ pub enum Act {
 }
 
 pub struct Life {
+    /// picked in the settings: seconds it still sits in the middle, and whether it is on its way from there
+    came: f32,
+    off: bool,
     pub act: Act,
     left: f32,
     to: (f32, f32),
@@ -189,6 +192,8 @@ impl Life {
         let mut dice = Dice(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
         let left = dice.from(2., 8.);
         Life {
+            came: 0.,
+            off: false,
             act: Act::Sit,
             left,
             to: (0., 0.),
@@ -250,6 +255,91 @@ impl Life {
         self.go(Act::Sit, wait);
     }
     /// something sudden: a start, then away
+    /// picked in the settings: it has just been set down in the middle of the screen
+    pub fn arrive(&mut self) {
+        (
+            self.came,
+            self.off,
+            self.was,
+            self.peek,
+            self.temper,
+            self.tt,
+        ) = (2., false, None, None, 0, 0.);
+        self.go(Act::Sit, 2.);
+    }
+    /// from the middle: true while this moves the body. A mouse near by turns the leaving into a flight
+    fn leave_middle(
+        &mut self,
+        b: &mut dyn Animal,
+        s: &Stage,
+        whole: (i32, i32),
+        at: (f32, f32),
+        dist: f32,
+        dt: f32,
+    ) -> bool {
+        if self.came <= 0. && !self.off {
+            return false;
+        }
+        let span = self.span;
+        // the hand that has just picked it lies in the middle too: first it lets itself be seen
+        let near = self.off && dist < 2.5 * span;
+        // its funnel, or the edge where the first minutes go on from
+        let home = self.home.unwrap_or((span * 0.55, whole.1 as f32 - span));
+        let x = if home.0 < whole.0 as f32 / 2. {
+            0.7 * span
+        } else {
+            whole.0 as f32 - 0.7 * span
+        };
+        let to = if self.show.is_some() || self.home.is_none() {
+            (
+                x,
+                (whole.1 as f32 * 0.55)
+                    .min(whole.1 as f32 - 2. * span)
+                    .max(3.5 * span),
+            )
+        } else {
+            home
+        };
+        let there = self.off && ((to.0 - at.0).hypot(to.1 - at.1) < 0.2 * span || self.left <= 0.);
+        // told to do one thing only, it does it from where it sits
+        let stays = !self.off && self.only != 0 && self.came <= dt;
+        if near || there || stays {
+            (self.came, self.off) = (0., false);
+            // the first minutes go on past the scene that would set it down at the edge
+            if let Some(p) = self.show.as_mut().filter(|p| p.step < 4) {
+                (p.step, p.st) = (4, 0.);
+            }
+            if near {
+                self.scare();
+            } else if there {
+                self.sit(3., 8.);
+            } else {
+                self.go(Act::Sit, 0.);
+            }
+            return false;
+        }
+        if !self.off {
+            self.came -= dt;
+            if self.came <= 0. {
+                self.off = true;
+                self.go(Act::Run, 12.);
+            }
+        }
+        let body = s.world_of(b);
+        let h = b.face();
+        b.tuck(0.);
+        b.jig(0);
+        if self.off {
+            self.to = to;
+            if let Some(w) = s.world(to.0, to.1) {
+                b.drive(w, RUN, w, 0.04);
+            }
+        } else {
+            self.act = Act::Sit;
+            b.drive(body, 0., body + V(h.cos(), h.sin(), 0.), 0.04);
+        }
+        true
+    }
     pub fn scare(&mut self) {
         if !matches!(self.act, Act::Flinch | Act::Rear | Act::Flee) {
             let wait = self.dice.from(0.08, 0.20);
@@ -929,6 +1019,9 @@ impl Life {
         self.was = mouse;
         self.still = if fast > 5. { 0. } else { self.still + dt };
         self.left -= dt;
+        if self.leave_middle(b, s, whole, at, dist, dt) {
+            return;
+        }
         if self.temper(b, s, whole, at, dist, fast, mouse, hunting, dt) {
             return;
         }
