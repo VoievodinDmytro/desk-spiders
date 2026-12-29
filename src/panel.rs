@@ -477,7 +477,7 @@ fn middle(p: &Seen, kind: usize, size: f32) -> (f32, f32) {
 fn paint(s: &mut Sheet<'_>) {
     let kind = KIND.load(Relaxed).clamp(0, 7) as usize;
     let house = kind as i32 == crate::house::KIND;
-    // neither of the two has permissions, a cartoon of itself or, the thin one, anything under the letters to choose
+    // neither of the two has permissions or a cartoon of itself
     let thin = kind as i32 == crate::pholcus::KIND;
     let real_only = house || thin;
     let hidden = HIDE.load(Relaxed) == 1;
@@ -691,22 +691,18 @@ fn paint(s: &mut Sheet<'_>) {
                 }
             }
             s.text(x, 270., 0, PLAIN, &name);
-            let y = if thin {
-                294.
-            } else {
-                s.head(x, 308., say("під літерами", "behind the letters"));
-                s.words(
-                    x,
-                    328.,
-                    &[
-                        (say("само", "by itself").into(), 24),
-                        (say("нічого", "nothing").into(), 20),
-                        (say("обведення", "outline").into(), 21),
-                        (say("темне тіло", "dark body").into(), 22),
-                        (say("кольорове тіло", "coloured body").into(), 23),
-                    ],
-                )
-            };
+            s.head(x, 308., say("під літерами", "behind the letters"));
+            let y = s.words(
+                x,
+                328.,
+                &[
+                    (say("само", "by itself").into(), 24),
+                    (say("нічого", "nothing").into(), 20),
+                    (say("обведення", "outline").into(), 21),
+                    (say("темне тіло", "dark body").into(), 22),
+                    (say("кольорове тіло", "coloured body").into(), 23),
+                ],
+            );
             s.head(x, y + 14., say("ефекти", "effects"));
             s.words(
                 x,

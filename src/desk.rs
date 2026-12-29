@@ -1020,7 +1020,9 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         {
             let mut w = wall.lock().unwrap();
-            w.want = watched(BACK.load(Relaxed), s.cell0, s.cw, s.sheet());
+            // the cellar spider chooses its letters by the wall, whatever is behind the letters of the others
+            let looks = if b.thin() { ITSELF } else { BACK.load(Relaxed) };
+            w.want = watched(looks, s.cell0, s.cw, s.sheet());
             w.calm = b.calm();
             if let Some(l) = w.seen.take() {
                 s.behind(l);
@@ -1132,7 +1134,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 }
             }
             // the eyes look three times a second
-            if BACK.load(Relaxed) == ITSELF && now - masked > 0.25 {
+            if (BACK.load(Relaxed) == ITSELF || b.thin()) && now - masked > 0.25 {
                 masked = now;
                 let me = covers(pet.px(), (w, h));
                 wall.lock().unwrap().me = Some(me);

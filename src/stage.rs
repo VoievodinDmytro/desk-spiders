@@ -46,6 +46,10 @@ pub struct Stage {
     picture: (u32, u32),
     lit: f32,
     mid: f32,
+    /** dark letters on a light wall or light ones on a dark: asked for and now; it turns only past a margin, and by degrees */
+    flip: [f32; 2],
+    /** how light the wall really is (lit saturates early): asked for, half way there, now */
+    wall: [f32; 3],
     pub day: f32,
     hangs: bool,
     gloss: bool,
@@ -198,6 +202,8 @@ impl Stage {
                 picture: (0, 0),
                 lit: 0.,
                 mid: 0.,
+                flip: [-1.; 2],
+                wall: [-1.; 3],
                 day: -1.,
                 lean: None,
                 plain: false,
@@ -426,6 +432,11 @@ impl Stage {
         if self.day >= 0. {
             self.mid += (self.lit - self.mid) * ez(dt, 7.);
             self.day += (self.mid - self.day) * ez(dt, 7.);
+            self.wall[1] += (self.wall[0] - self.wall[1]) * ez(dt, 7.);
+            self.wall[2] += (self.wall[1] - self.wall[2]) * ez(dt, 7.);
+            if self.flip[1] >= 0. {
+                self.flip[1] += (self.flip[0] - self.flip[1]) * ez(dt, 9.);
+            }
         } // twice, so that it also begins softly
         let (u, w) = (self.unit, self.full);
         let mut at = click.and_then(|c| self.world(c.0, c.1));
@@ -526,7 +537,8 @@ impl Stage {
         window: Option<(i32, i32)>,
     ) {
         unsafe {
-                let back = if b.thin() && self.unit > 0. && !self.plain {
+            let under = back; /* what was chosen as "behind the letters": the thin one heeds it in its own way */
+            let back = if b.thin() && self.unit > 0. && !self.plain {
                 5
             } else {
                 back
@@ -766,6 +778,18 @@ impl Stage {
                 };
                 (g.Uniform3f)(g.at(p, "silk"), silk[0], silk[1], silk[2]);
                 let ring = b.ring().filter(|_| back == 5);
+                if b.thin() {
+                    let c = SKINS[self.skin].on([0.50, 0.53, 0.62], false);
+                    (g.Uniform3f)(g.at(p, "silk"), c[0], c[1], c[2]);
+                }
+                (g.Uniform1f)(g.at(p, "rwall"), self.wall[2].max(0.));
+                (g.Uniform1i)(g.at(p, "under"), under);
+                (g.Uniform1f)(g.at(p, "flip"), self.flip[1].max(0.));
+                (g.Uniform2f)(
+                    g.at(p, "home"),
+                    self.cell0.0 as f32,
+                    (self.cell0.1 + self.rows - 1) as f32,
+                );
                 let mut rt = [0.; 4];
                 if let Some([c, a, bb, t, l]) = ring {
                     let px = |q: V| {
@@ -909,7 +933,8 @@ impl Stage {
         }
     }
     pub fn changing(&self) -> bool {
-        self.day >= 0. && (self.lit - self.day).abs() > 0.01
+        (self.flip[0] - self.flip[1]).abs() > 0.02
+            || self.day >= 0. && (self.lit - self.day).abs() > 0.01
     }
     /// a point of the animal's own world as `pixel` takes it: the one that hangs lives in the plane of the thread
     pub fn laid(&self, p: V) -> V {
@@ -934,6 +959,17 @@ impl Stage {
     /// how light it is behind the animal, 0..1: the body comes out as much as it is light there, with no threshold to jump over
     pub fn behind(&mut self, light: f32) {
         self.lit = smooth(((light - 0.08) / 0.24).clamp(0., 1.));
+        self.wall[0] = light;
+        if self.flip[1] < 0. {
+            self.flip = [if light > 0.46 { 1. } else { 0. }; 2];
+        } else if light > 0.52 {
+            self.flip[0] = 1.
+        } else if light < 0.40 {
+            self.flip[0] = 0.
+        }
+        if self.wall[2] < 0. {
+            self.wall = [light; 3];
+        }
         if self.day < 0. {
             self.day = self.lit;
             self.mid = self.lit;

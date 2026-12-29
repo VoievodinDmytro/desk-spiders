@@ -1,5 +1,5 @@
 #version 330
-uniform sampler2D cells,font,tone,dark;uniform vec2 cell,off;uniform float bright,clear;uniform int back;uniform float day,torn,tick;uniform vec2 open;uniform vec3 night,silk;out vec4 o;
+uniform sampler2D cells,font,tone,dark;uniform vec2 cell,off;uniform float bright,clear;uniform int back;uniform float day,torn,tick;uniform vec2 open;uniform vec3 night,silk;uniform int under;uniform float flip;uniform vec2 home;uniform float rwall;out vec4 o;
 float rnd(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec2 F;
 float ink(ivec2 p){vec2 q=vec2(p)-off;ivec2 c=ivec2(floor(q/cell)),n=textureSize(cells,0);if(c.x<0||c.y<0||c.x>=n.x||c.y>=n.y)return 0.;vec4 v=texelFetch(cells,c,0);ivec2 i=ivec2(q-vec2(c)*cell);return (v.a<0.?min(1.,max(v.r,max(v.g,v.b))*1.7):1.)*texelFetch(font,ivec2(int(abs(v.a)+.5)*int(cell.x)+i.x,int(cell.y)-1-i.y),0).r;}
@@ -21,6 +21,35 @@ void look(){F=gl_FragCoord.xy;float R=floor((F.y-off.y)/cell.y),slip=0.;if(torn>
   float c=n/m,isb=smoothstep(.0,.5,body/m);vec3 col=n>0.?clamp(s/n,0.,1.):vec3(0);col*=mix(mix(1.40,.90,isb),mix(1.,1.,isb),day);
   float a=min(1.,c*mix(1.5,1.35,isb))*mix(.90,.98,isb)*mix(.44+1.0*g,.52+.82*g,isb);col*=mix(.85+.40*g,.58+.85*g,isb);float e=(1.-min(1.,c*1.5))*near*mix(.07,.55,far)*day;float back_=max(e,.08*sh/m*day);if(torn>0.){float k=min(1.,torn);vec3 lc=min(col*1.4+vec3(.16,.13,.09),vec3(1));if(abs(slip)>.5)lc=mix(lc,slip>0.?vec3(.25,1.,.85):vec3(1.,.25,.45),.5);a=mix(a,min(1.,g*2.4)*max(near*.85,smoothstep(0.,.12,c)),k);col=mix(col,lc,k);back_*=1.-k;} /* a fright, or coming out of letters: it falls apart into the signs it is made of */
   o=vec4(col*a+vec3(.20,.14,.09)*(1.-a)*e,a+(1.-a)*back_);}
+ // the cellar spider: a thin chain of small letters along every hair, with a rim of one point; "under" 3 leaves the drawing below
+ if(back==5&&under!=3){vec2 px=vec2(3.,6.)/cell;ivec2 at=ivec2(floor(u));vec3 s=vec3(0),silkc=vec3(0);float n=0.,body=0.,hair=0.,side=0.,band=0.,rim=0.,thread=0.,sh=texelFetch(dark,at,0).r;
+  for(int y=-2;y<3;y++)for(int x=-2;x<3;x++){int far_=abs(x)+abs(y);if(far_>2)continue;vec4 t=texelFetch(tone,ivec2(floor(u+vec2(x,y)*px)),0);if(t.a<=.028)continue;
+   float w=1.;if(t.r>1.5){t.r-=2.;w=.3;}bool isb=t.g>1.5;if(isb)t.g-=2.;
+   if(!isb&&distance(t.rgb,silk)<.03){if(far_==0)thread=1.;continue;}
+   if(far_==0)hair=max(hair,w);
+   if(far_<=1){if(isb)band=max(band,w);else side=max(side,w*(far_==0?1.:x==1||y==1?.34:.16));n+=w;s+=w*t.rgb;if(isb)body+=w;}else if(isb)rim=max(rim,w);}
+  // the body is not spread: its own outline is what tells the abdomen
+  float isb=n>0.?smoothstep(.2,.6,body/n):0.;vec3 col=n>0.?clamp(s/n,0.,1.):vec3(0);
+  ivec2 cc=ivec2(floor(p/cell)),ii=ivec2(p-vec2(cc)*cell);vec2 key=vec2(home.x+float(cc.x),home.y-float(cc.y));
+  if(torn>0.&&rnd(key+tick*7.)<torn*.7)key+=vec2(tick,3.);
+  float h=rnd(key*1.37+11.);int g=(rnd(key+5.)<.5?33:65)+int(h*26.);
+  float ink_=min(1.,texelFetch(font,ivec2(g*int(cell.x)+ii.x,int(cell.y)-1-ii.y),0).r*1.9);
+  float f=under==4||under==0?flip:0.,pale=smoothstep(.62,.85,rwall);
+  vec3 inkd=min(vec3(1),mix(vec3(1.,.92,.70),col*1.7,.3)),inkl=mix(vec3(.17,.09,.04),col*.3,.4);
+  vec3 gapd=col*mix(.55,.98,smoothstep(.14,.30,rwall)),gapl=mix(vec3(.38,.27,.17),vec3(.72,.60,.43),pale);
+  inkd=mix(inkd,min(vec3(1),col*1.55+vec3(.14,.11,.07)),isb);gapd=mix(gapd,col*mix(.58,.90,smoothstep(.14,.30,rwall)),isb);gapl=mix(gapl,col*mix(.52,1.02,pale),isb);inkl=mix(inkl,col*.22,isb);
+  // a leg is a hair one point wide: solid, and the letters are only its lighter and darker beads
+  float leg=1.-isb;gapl=mix(gapl,mix(vec3(.30,.19,.10),vec3(.46,.33,.20),pale),leg);gapd=mix(gapd,min(vec3(1),col*1.12+vec3(.05,.04,.02)),leg);if(band<=0.){band=side;rim=0.;if(f>0.)rim=side<1.&&side>0.?.55:0.;}
+  vec3 ink=mix(inkd,inkl,f),gap=mix(gapd,gapl,f),edge=mix(vec3(.86,.76,.56),vec3(.09,.05,.03),f);
+  if(under==2){gap=vec3(.07,.055,.045);edge=gap;}
+  float body_=band,a_=0.;vec3 c_=vec3(0);
+  if(band>0.){if(under==0){a_=ink_*band;c_=ink;}else if(under==1){float near_=0.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ivec2 q_=ii+ivec2(x,y);if(q_.x>=0&&q_.y>=0&&q_.x<int(cell.x)&&q_.y<int(cell.y))near_=max(near_,texelFetch(font,ivec2(g*int(cell.x)+q_.x,int(cell.y)-1-q_.y),0).r);}
+      a_=max(ink_,min(1.,near_*2.)*.9)*band;c_=mix(vec3(.04,.03,.02),ink,ink_);}
+    else{a_=band*(under==2?.96:.93);c_=mix(gap,ink,ink_);}}
+  if(under==4||under==2){float b_=(1.-band)*rim*(under==2?.9:mix(.17,.78,f));c_=(c_*a_+edge*b_*(1.-a_));a_=a_+(1.-a_)*b_;c_/=max(a_,.001);}
+  if(torn>0.){float k=min(1.,torn);if(rnd(key+tick*13.)<k*.45)a_*=ink_;if(abs(slip)>.5)c_=mix(c_,slip>0.?vec3(.25,1.,.85):vec3(1.,.25,.45),.55*k);}
+  if(thread>0.&&a_<.5){a_=.8;c_=mix(vec3(.80,.86,.95),vec3(.30,.33,.42),f);}
+  float back_=under==4?.06*sh*f:0.;o=vec4(c_*a_,a_+(1.-a_)*back_);}
  if(back==3){vec3 s=vec3(0);float n=0.,m=0.;ivec2 k=ivec2(floor(u));for(int y=-2;y<3;y++)for(int x=-1;x<2;x++){vec4 t=texelFetch(tone,k+ivec2(x,y),0);float w=exp(-float(x*x)*.9-float(y*y)*.35);m+=w;if(t.a>.015){n+=w;s+=w*t.rgb*(.13+.62*t.a);}}
   if(n>0.)s/=n;float a=smoothstep(.22,.62,n/m);vec3 h=q.rgb/max(max(q.r,max(q.g,q.b)),.01);h=mix(vec3(dot(h,vec3(.3,.6,.1))),h,1.25);vec3 e=mix(s,max(s,h*(.30+.85*max(q.r,max(q.g,q.b)))),g*.62);o=vec4(clamp(e,0.,1.)*a,a+(1.-a)*d*.85);}
 }
