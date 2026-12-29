@@ -101,7 +101,7 @@ English and Ukrainian: it follows your system, or you choose.
 
 **What it looks at.** It never goes online. To know how light the place under the spider is, on Windows and Linux it looks at the brightness of the screen around it and keeps no pictures. On a Mac it never looks at the screen and goes by the light or dark theme.
 
-**What it keeps.** The settings are in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`, on Linux in `~/.config/desk-spiders`.
+**What it keeps.** The settings are in `spiders.txt` next to the program, what it remembers in `spiders-memory-*.txt`; on a Mac both are in `~/Library/Application Support/desk-spiders`, on Linux in `~/.config/desk-spiders`. If nothing can be written there, they are kept in `%LOCALAPPDATA%\desk-spiders`.
 
 ## Linux
 
@@ -179,7 +179,7 @@ The films and pictures are made by the program itself, without recording the scr
 
 ![Вікно налаштувань із живим павуком.](docs/settings-uk.png)
 
-**Налаштування** (Windows, Linux): вид, розмір (у кожного свій), розмір літер, яскравість, прозорість, дев'ять кольорів, ефекти, звук (спочатку вимкнений). Кожен повзунок можна повернути окремо, усе разом скинути, а павука попросити забути тебе.
+**Налаштування** (Windows, Linux): вид, розмір (у кожного свій), розмір літер, яскравість, прозорість, дев'ять кольорів, ефекти, звук (спочатку вимкнений). Кожен повзунок можна повернути окремо, усе разом скинути, а павука попросити забути тебе. На Windows налаштування й пам'ять лежать поруч із програмою. Якщо туди не можна писати, вони лежать у `%LOCALAPPDATA%\desk-spiders`.
 
 У мережу програма не виходить. Під павуком дивиться лише на яскравість екрана, знімків не зберігає; на Mac на екран не дивиться зовсім.
 

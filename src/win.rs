@@ -328,8 +328,26 @@ unsafe fn tray(name: &'static str) -> H {
     });
     b.recv().unwrap() as H
 }
+/// where the settings would lie beside the program
+fn beside() -> Option<std::path::PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("spiders.txt"))
+}
+/// where they are written: chosen once, see place.rs
 pub fn folder() -> Option<std::path::PathBuf> {
-    Some(std::env::current_exe().ok()?.parent()?.into())
+    static CHOSEN: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    CHOSEN
+        .get_or_init(|| {
+            let local = std::env::var_os("LOCALAPPDATA").map(Into::into);
+            Some(crate::place::choose(&beside()?, local).parent()?.into())
+        })
+        .clone()
+}
+/// what is read for a file that is written
+pub fn read_from(f: &std::path::Path) -> std::path::PathBuf {
+    match beside() {
+        Some(b) => crate::place::read_from(f.into(), &b),
+        None => f.into(),
+    }
 }
 pub fn tongue() -> i32 {
     by_id(unsafe { GetUserDefaultUILanguage() })
@@ -466,6 +484,47 @@ unsafe fn dc(h: H) -> (H, Gl) {
     wglMakeCurrent(d, c);
     (d, Gl::load(|n| find(n)))
 }
+/// the functions of the current context; None: it lacks some
+pub(crate) fn functions() -> Option<Gl> {
+    Gl::try_load(|n| unsafe { find(n) })
+}
+/// a hidden window for a context made anew; nothing that happens to it ends the program
+pub(crate) fn bare() -> H {
+    unsafe extern "system" fn plain(h: H, m: u32, w: W, l: L) -> L {
+        DefWindowProcW(h, m, w, l)
+    }
+    let c = wide("beasts-card");
+    unsafe {
+        RegisterClassW(&WC {
+            style: 0x20,
+            f: plain,
+            a: 0,
+            b: 0,
+            inst: null_mut(),
+            icon: null_mut(),
+            cur: null_mut(),
+            brush: null_mut(),
+            menu: null(),
+            name: c.as_ptr(),
+        });
+        CreateWindowExW(
+            0,
+            c.as_ptr(),
+            c.as_ptr(),
+            0x80000000,
+            0,
+            0,
+            16,
+            16,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        )
+    }
+}
+/// for the check: so many pictures are refused
+pub static REFUSED: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 pub fn pump() {
     unsafe {
         let mut m: MSG = std::mem::zeroed();
@@ -688,7 +747,12 @@ impl Tray {
         }
     }
 }
+/// a null picture: Windows gave none
 pub unsafe fn picture(d: H, w: i32, h: i32) -> (H, *mut u8) {
+    if REFUSED.load(Relaxed) > 0 {
+        REFUSED.fetch_sub(1, Relaxed);
+        return (null_mut(), null_mut());
+    }
     let i = BI {
         size: 40,
         w,
@@ -790,6 +854,8 @@ pub struct Pet {
     mem: H,
     bmp: H,
     bits: (*mut u8, usize),
+    /// the size the picture was made for
+    of: (i32, i32),
 }
 impl Pet {
     pub fn new() -> Pet {
@@ -802,12 +868,20 @@ impl Pet {
                 mem,
                 bmp: null_mut(),
                 bits: (std::ptr::NonNull::dangling().as_ptr(), 0),
+                of: (0, 0),
             }
         }
     }
     pub fn canvas(&mut self, w: i32, h: i32) {
         unsafe {
             let (n, bits) = picture(self.screen, w, h);
+            if n.is_null() || bits.is_null() {
+                // the picture before stays; has() says that this size is not there
+                if !n.is_null() {
+                    DeleteObject(n);
+                }
+                return;
+            }
             SelectObject(self.mem, n);
             if !self.bmp.is_null() {
                 DeleteObject(self.bmp);
@@ -815,10 +889,15 @@ impl Pet {
             self.bmp = n;
             // a negative height: the rows go from the top
             self.bits = (bits, (w * h.abs() * 4) as usize);
+            self.of = (w, h.abs());
         }
     }
     pub fn px(&mut self) -> &mut [u8] {
         unsafe { std::slice::from_raw_parts_mut(self.bits.0, self.bits.1) }
+    }
+    /// is the picture of this size there
+    pub fn has(&self, w: i32, h: i32) -> bool {
+        self.of == (w, h.abs())
     }
     /// the picture to the screen; only the dirty part of it is new
     pub fn put(
@@ -868,6 +947,7 @@ impl Guest {
                 mem,
                 bmp: null_mut(),
                 bits: (std::ptr::NonNull::dangling().as_ptr(), 0),
+                of: (0, 0),
             })
         }
     }
@@ -876,6 +956,9 @@ impl Guest {
     }
     pub fn px(&mut self) -> &mut [u8] {
         self.0.px()
+    }
+    pub fn has(&self, w: i32, h: i32) -> bool {
+        self.0.has(w, h)
     }
     /// level: how well the whole of it is seen
     pub fn put(
@@ -918,7 +1001,14 @@ impl Eye {
         unsafe {
             let screen = GetDC(null_mut());
             let feel = CreateCompatibleDC(screen);
-            let (n, dots) = picture(screen, 16, -16);
+            // the eye reads its picture without asking, so it waits for one
+            let (n, dots) = loop {
+                let (n, dots) = picture(screen, 16, -16);
+                if !dots.is_null() {
+                    break (n, dots);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            };
             SelectObject(feel, n);
             SetStretchBltMode(feel, 4);
             Eye { screen, feel, dots }

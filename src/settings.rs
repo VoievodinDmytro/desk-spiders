@@ -133,11 +133,18 @@ pub struct Ink {
 }
 impl Ink {
     pub fn new(k: f32) -> Ink {
+        Ink::try_new(k).expect("no picture for the settings")
+    }
+    /// None: Windows gave no picture, the next tick asks again
+    fn try_new(k: f32) -> Option<Ink> {
         unsafe {
             let (w, h) = panel::size(k);
             let dc = CreateCompatibleDC(null_mut());
             let (bmp, px) = crate::win::picture(dc, w, -h);
-            assert!(!px.is_null(), "no picture for the settings");
+            if px.is_null() {
+                DeleteDC(dc);
+                return None;
+            }
             SelectObject(dc, bmp);
             SetBkMode(dc, 1);
             let face = wide("Consolas");
@@ -145,13 +152,13 @@ impl Ink {
                 let tall = -(size * k).round() as i32;
                 CreateFontW(tall, 0, 0, 0, bold, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr())
             });
-            Ink {
+            Some(Ink {
                 dc,
                 bmp,
                 px,
                 len: (w * h * 4) as usize,
                 fonts,
-            }
+            })
         }
     }
 }
@@ -212,10 +219,12 @@ unsafe fn show(h: H) {
     CANVAS.with(|c| {
         let mut c = c.borrow_mut();
         let k = scale();
-        let ink = c.get_or_insert_with(|| {
+        if c.is_none() {
             panel::spoil();
-            Ink::new(k)
-        });
+            *c = Ink::try_new(k);
+        }
+        // no picture from Windows: the next tick asks again
+        let Some(ink) = c.as_mut() else { return };
         panel::draw(ink, k);
         GdiFlush();
         let [l, t, r, b] = p.r;

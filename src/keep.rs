@@ -243,6 +243,12 @@ fn file(name: &str) -> Option<std::path::PathBuf> {
     Some(crate::sys::folder()?.join(name))
 }
 const SETTINGS: &str = "spiders.txt";
+/// what is read for a file that is written; on Windows it may still lie beside the program, see place.rs
+pub fn text(f: &std::path::Path) -> Option<String> {
+    #[cfg(windows)]
+    let f = &crate::sys::read_from(f);
+    std::fs::read_to_string(f).ok()
+}
 /// every kind with every character is an animal of its own, with its own memory
 pub fn memory(kind: usize, own: usize) -> Option<std::path::PathBuf> {
     file(&memory_name(kind, own))
@@ -310,7 +316,7 @@ fn saved(s: &str) -> Vec<(&'static AtomicI32, i32)> {
 }
 pub fn recall() {
     factory();
-    if let Some(s) = file(SETTINGS).and_then(|f| std::fs::read_to_string(f).ok()) {
+    if let Some(s) = file(SETTINGS).and_then(|f| text(&f)) {
         restore(&s);
     }
 }

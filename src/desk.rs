@@ -449,7 +449,11 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         return;
     }
     sys::humble();
-    let g = sys::card();
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut g = sys::card();
+    // a context that the system takes away is made again
+    #[cfg(windows)]
+    let (mut card, mut broken) = (crate::card::Card::watch(), false);
     let tray = sys::Tray::new();
     let mut tongue = LANG.load(Relaxed);
     let mut pet = sys::Pet::new();
@@ -525,6 +529,67 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         }
         let b = zoo[kind as usize].get_or_insert_with(|| beast(kind, seed()));
         let b: &mut dyn Animal = &mut **b;
+        #[cfg(windows)]
+        {
+            // a check: breaks the card at LOSE_AT seconds (LOSE=context, buffers or silent), refuses MEND_FAILS new
+            // ones and DIB_FAILS pictures
+            if test > 0. && !broken && now > told("LOSE_AT").unwrap_or(3) as f32 {
+                broken = true;
+                let how = std::env::var("LOSE").unwrap_or_default();
+                if let Some((_, s)) = &mut stage {
+                    card.sabotage(&g, &how, s);
+                }
+                card.refuse = told("MEND_FAILS").unwrap_or(0) as u32;
+                let pictures = told("DIB_FAILS").unwrap_or(0);
+                sys::REFUSED.store(pictures, Relaxed);
+                if pictures > 0 {
+                    size = 0;
+                }
+                if !how.is_empty() {
+                    sys::say(&format!("{now:.1}s broken on purpose: {how}"));
+                }
+            }
+            if let Some(why) = card.sick(&g, now, stage.as_ref().map(|x| &x.1)) {
+                if test > 0. {
+                    sys::say(&format!("{now:.1}s the card is lost: {why}"));
+                }
+            }
+            if card.lost {
+                // what stands still on the screen is taken off it
+                if shown {
+                    pet.show(false);
+                    bug.show(false);
+                    net.show(false);
+                    web = None;
+                    fly = None;
+                    hunts = false;
+                    shown = false;
+                }
+                stage = None;
+                (near, thin_near) = (None, None);
+                sound.hush();
+                if card.due(now) {
+                    let new = card.mend(&mut g, now, b);
+                    if test > 0. {
+                        let how = if new.is_some() { "made" } else { "not yet" };
+                        sys::say(&format!("{now:.1}s a new context: {how}"));
+                    }
+                    if let Some(s) = new {
+                        stage = Some((kind, s));
+                        size = 0;
+                    }
+                }
+                if card.lost {
+                    if test > 0. && now > test {
+                        sys::say("the card did not come back");
+                        break;
+                    }
+                    sys::rest(250);
+                    last = Instant::now();
+                    continue;
+                }
+            }
+        }
         let s = stage_for(&mut stage, &g, kind, b);
         // a cobweb hangs in the corners of the screen it was spun on
         if want != whole && web.take().is_some() {
@@ -537,6 +602,20 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             let (w, h) = s.sheet();
             pet.canvas(w, h);
             (whole_at, masked) = (-9., -9.);
+            // no picture from Windows: this one is left out, and it is asked again a little later
+            #[cfg(windows)]
+            if !pet.has(w, h) {
+                size = 0;
+                if test > 0. {
+                    sys::say(&format!("{now:.1}s no picture {w}x{h}, again later"));
+                    if now > test {
+                        break;
+                    }
+                }
+                sys::rest(500);
+                last = Instant::now();
+                continue;
+            }
         }
         let hidden = HIDE.load(Relaxed) == 1;
         if asks_again(hidden, now, look) {
@@ -604,7 +683,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     m.unspun = mode == ALIVE;
                     if let (true, Some(t)) = (
                         test == 0.,
-                        memory(who, own).and_then(|f| std::fs::read_to_string(f).ok()),
+                        memory(who, own).and_then(|f| crate::keep::text(&f)),
                     ) {
                         m.read(&t);
                     }
@@ -762,7 +841,11 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     weave_due = true;
                 }
             }
-            if weave_due && now - woven > 0.03 {
+            #[cfg(windows)]
+            let fits = net.has(q.w as i32, q.h as i32);
+            #[cfg(not(windows))]
+            let fits = true;
+            if fits && weave_due && now - woven > 0.03 {
                 weave_due = false;
                 woven = now;
                 let d = q.draw(net.px());
@@ -781,7 +864,8 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                     pet.raise();
                 }
             }
-            if q.over() {
+            // no picture for it: it is spun again a little later
+            if q.over() || !fits {
                 web = None;
                 net.show(false);
             }
@@ -858,11 +942,21 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
             if f.moves() || !still {
                 still = !f.moves();
                 let n = crate::fly::SIZE as i32;
-                let c = f.draw(s.unit, bug.px());
-                bug.put(c, (n, n), 255, None);
-                if !bug.visible() {
-                    bug.show(true);
-                    bug.raise();
+                #[cfg(windows)]
+                if !bug.has(n, n) {
+                    bug.canvas(n, n);
+                }
+                #[cfg(windows)]
+                let fits = bug.has(n, n);
+                #[cfg(not(windows))]
+                let fits = true;
+                if fits {
+                    let c = f.draw(s.unit, bug.px());
+                    bug.put(c, (n, n), 255, None);
+                    if !bug.visible() {
+                        bug.show(true);
+                        bug.raise();
+                    }
                 }
             }
             if f.does == Does::Gone {
@@ -1055,6 +1149,15 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
                 part = [0.; 3];
             }
             Lap::Done(cost) => {
+                // the check of a broken card: is there a picture after it
+                #[cfg(windows)]
+                if ["LOSE", "DIB_FAILS"]
+                    .iter()
+                    .any(|n| std::env::var_os(n).is_some())
+                {
+                    let lit = pet.px().chunks_exact(4).filter(|p| p[3] > 0).count();
+                    sys::say(&format!("at the end: {lit} points in the picture"));
+                }
                 sys::say(&format!(
                     "draw, read, put on the screen, ms: {:.1?}",
                     part.map(|x| x / (drawn as f32).max(1.))

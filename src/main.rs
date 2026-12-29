@@ -4,6 +4,8 @@
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod audio;
 mod beast;
+#[cfg(windows)]
+mod card;
 mod debut;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod desk;
@@ -25,6 +27,8 @@ mod mode;
 mod panel;
 mod pholcheck;
 mod pholcus;
+#[cfg(windows)]
+mod place;
 #[cfg(windows)]
 mod settings;
 #[cfg_attr(target_os = "macos", allow(dead_code))]

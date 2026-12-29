@@ -1,11 +1,17 @@
 // The part of OpenGL that is used here, taken straight from the driver.
 #![allow(non_snake_case)]
 use std::ffi::{c_char, c_void, CStr, CString};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 macro_rules! gl { ($($n:ident($($a:ty),*) $(-> $r:ty)?;)*) => {
     #[derive(Clone)]
     pub struct Gl { $(pub $n: unsafe extern "system" fn($($a),*) $(-> $r)?,)* }
     impl Gl { pub fn load(find: impl Fn(&CStr) -> *const c_void) -> Gl { unsafe { let get = |n: &str| { let p = find(&CString::new(n).unwrap()); if p.is_null() { panic!("OpenGL has no {n}"); } p };
-        Gl { $($n: std::mem::transmute(get(concat!("gl", stringify!($n)))),)* } } } } } }
+        Gl { $($n: std::mem::transmute(get(concat!("gl", stringify!($n)))),)* } } }
+        /// the same for a context made anew, where a missing function is not the end of the program
+        #[cfg(windows)]
+        pub fn try_load(find: impl Fn(&CStr) -> *const c_void) -> Option<Gl> { unsafe { let get = |n: &str| { let p = find(&CString::new(n).unwrap()); (!p.is_null()).then_some(p) };
+        Some(Gl { $($n: std::mem::transmute(get(concat!("gl", stringify!($n)))?),)* }) } } } } }
 type U = u32;
 type I = i32;
 type F = f32;
@@ -66,7 +72,7 @@ impl Gl {
                 (self.GetShaderiv)(h, 0x8B81, &mut ok);
                 if ok == 0 {
                     (self.GetShaderInfoLog)(h, 3999, &mut 0, log.as_mut_ptr() as _);
-                    panic!("{name}: {}", String::from_utf8_lossy(&log));
+                    fail(name, &log);
                 }
                 (self.AttachShader)(p, h);
                 // only marked: it goes together with the program
@@ -76,7 +82,7 @@ impl Gl {
             (self.GetProgramiv)(p, 0x8B82, &mut ok);
             if ok == 0 {
                 (self.GetProgramInfoLog)(p, 3999, &mut 0, log.as_mut_ptr() as _);
-                panic!("{name}: {}", String::from_utf8_lossy(&log));
+                fail(name, &log);
             }
             Prog(p)
         }
@@ -133,6 +139,24 @@ impl Gl {
                 })
         })
     }
+}
+/// a new context numbers its programs from the start: what was asked of the old ones is forgotten
+#[cfg(windows)]
+pub fn forget() {
+    KNOWN.with(|m| m.borrow_mut().clear());
+}
+/// set while the context is made anew: a program that cannot be made then is told, not fatal
+#[cfg(windows)]
+pub static MENDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+pub static BROKEN: AtomicBool = AtomicBool::new(false);
+fn fail(name: &str, log: &[u8]) {
+    #[cfg(windows)]
+    if MENDING.load(Relaxed) {
+        BROKEN.store(true, Relaxed);
+        return;
+    }
+    panic!("{name}: {}", String::from_utf8_lossy(log));
 }
 pub struct Prog(pub u32);
 type Places = std::collections::HashMap<(u32, *const u8, usize), i32>;

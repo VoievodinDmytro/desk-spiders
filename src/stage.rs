@@ -48,6 +48,9 @@ pub struct Stage {
     hangs: bool,
     gloss: bool,
     post: [u32; 2],
+    /// the last pictures could not be read back: the context is in trouble
+    #[cfg(windows)]
+    pub deaf: u8,
     sent: Option<(i32, i32)>,
     odd: usize,
     here: (V, f32, f32),
@@ -186,6 +189,8 @@ impl Stage {
                 hangs: kind.hangs(),
                 gloss: kind.glossy(),
                 post: [0; 2],
+                #[cfg(windows)]
+                deaf: 0,
                 sent: None,
                 odd: 0,
                 here: (z, 0., 0.),
@@ -782,6 +787,13 @@ impl Stage {
         }
     }
     /// the picture of the frame before this one and its place in cells: nobody waits for the video card
+    /// for the check: takes away the buffers it reads through
+    #[cfg(windows)]
+    pub fn wipe(&mut self) {
+        unsafe {
+            (self.g.DeleteBuffers)(2, self.post.as_ptr());
+        }
+    }
     pub fn earlier(&mut self, to: &mut [u8]) -> Option<(i32, i32)> {
         unsafe {
             let (w, h) = self.sheet();
@@ -804,6 +816,14 @@ impl Stage {
             if was.is_some() {
                 (g.BindBuffer)(0x88EB, self.post[self.odd]);
                 let p = (g.MapBuffer)(0x88EB, 0x88B8);
+                #[cfg(windows)]
+                {
+                    self.deaf = if p.is_null() {
+                        self.deaf.saturating_add(1)
+                    } else {
+                        0
+                    };
+                }
                 if !p.is_null() {
                     let skip = self.left[self.odd];
                     // carry() writes through a pointer: the canvas must be of this very size
