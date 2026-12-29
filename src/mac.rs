@@ -1015,8 +1015,8 @@ unsafe fn question(words: &str, title: &str) -> Id {
     }
     a
 }
-fn ask() -> bool {
-    sure(|words, title| unsafe {
+fn ask(text: &str) -> bool {
+    sure(text, |words, title| unsafe {
         let a = Owned(question(words, title));
         come_forward();
         send!(a.0, c"runModal" => isize) == 1001

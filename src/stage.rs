@@ -69,6 +69,8 @@ pub struct Stage {
     cut: i32,
     /** how wide the canvas is, in units: all the legs must fit */
     span: f32,
+    /// Animal::tiny
+    tiny: u8,
 }
 impl Stage {
     /// part: how much of the fur to grow
@@ -191,6 +193,7 @@ impl Stage {
                 left: [0; 2],
                 cut: 0,
                 span: kind.span(),
+                tiny: kind.tiny(),
             }
         }
     }
@@ -295,6 +298,7 @@ impl Stage {
         self.hairs = self.fur.len() as i32;
         self.worn = 0;
         (self.hangs, self.gloss, self.span) = (kind.hangs(), kind.glossy(), kind.span());
+        self.tiny = kind.tiny();
         let z = V(0., 0., 0.);
         (self.pos, self.tap) = (z, V(0., 0., -99.));
         (self.t, self.aged, self.speed, self.torn) = (0., 0., 0., 0.);
@@ -484,7 +488,7 @@ impl Stage {
                 }
                 self.g.fill(self.vb[2], &f, 0x88E4);
             }
-            let limbs: Vec<Limb> = b
+            let mut limbs: Vec<Limb> = b
                 .limbs()
                 .iter()
                 .map(|l| Limb {
@@ -493,7 +497,7 @@ impl Stage {
                     ..*l
                 })
                 .collect();
-            let balls: Vec<Ball> = b
+            let mut balls: Vec<Ball> = b
                 .balls()
                 .iter()
                 .map(|l| Ball {
@@ -505,6 +509,50 @@ impl Stage {
                     ..*l
                 })
                 .collect();
+            /* under 42 pixels in a unit a heavy spider runs into one dark lump: the drawing alone is opened up, more and more down to 24; the animal itself stays as it was */
+            let m = if self.unit > 0. && self.tiny > 0 {
+                smooth(((42. - self.unit) / 18.).clamp(0., 1.))
+            } else {
+                0.
+            }; /* legs thinner and set wider, less body, warmer knees and bigger eyes, all by m */
+            let (thin, wide, edge, lift, knee, eye, trim, fur) =
+                (0.33, 0.36, 1.0, 0.12, 1.0, 0.35, 0.26, 1.0);
+            if m > 0. {
+                let c = b.balls()[0].at; /* only the knees go wide: the claws stay where they really stand, or planted feet would slide as it walks */
+                let out = |p: V, joint: usize| {
+                    let k = 1. + wide * m * [1., 1.2, 1.35, 1.0, 0.45, 0.][joint];
+                    V(c.0 + (p.0 - c.0) * k, c.1 + (p.1 - c.1) * k, p.2)
+                };
+                for (i, l) in limbs.iter_mut().enumerate() {
+                    if i < 40 {
+                        l.a = out(l.a, i % 5);
+                        l.b = out(l.b, i % 5 + 1);
+                    }
+                    l.ra *= 1. - thin * m;
+                    l.rb *= 1. - thin * m;
+                    if self.tiny == 1 && i < 40 {
+                        let j = i % 5;
+                        let warm: C = [1.0, 0.55, 0.18];
+                        let mix = |a: C, k: f32| -> C {
+                            std::array::from_fn(|q| a[q] + (warm[q] - a[q]) * k)
+                        };
+                        if j == 1 {
+                            l.cb = mix(l.cb, knee * m);
+                        }
+                        if j == 2 {
+                            l.ca = mix(l.ca, knee * m);
+                            l.cb = mix(l.cb, 0.45 * knee * m);
+                        }
+                    }
+                }
+                for l in balls.iter_mut() {
+                    if l.kind == 7. {
+                        l.half = l.half * (1. + eye * m);
+                    } else if l.kind != 2. && l.kind != 13. {
+                        l.half = l.half * (1. - trim * m * if l.kind == 9. { 0. } else { 1. });
+                    }
+                }
+            }
             let g = &self.g;
             let (sw, sh) = (self.cols * 3, self.rows * 6);
             let desk = self.unit > 0.;
@@ -530,6 +578,7 @@ impl Stage {
             }
             self.eye(&self.hair, 0);
             let h = &self.hair;
+            (g.Uniform1f)(g.at(h, "bare_"), fur * m);
             let lim =
                 |f: fn(&Limb) -> [f32; 4]| -> Vec<f32> { b.limbs().iter().flat_map(f).collect() };
             let n = b.limbs().len() as i32;
@@ -619,6 +668,21 @@ impl Stage {
                 (g.Uniform1f)(g.at(p, "bright"), self.bright);
                 (g.Uniform1f)(g.at(p, "clear"), self.clear);
                 (g.Uniform1i)(g.at(p, "back"), back);
+                (g.Uniform2f)(g.at(p, "open"), edge * m, lift * m);
+                /* any kind under 42: see night in veil.glsl */
+                let small = if self.unit > 0. {
+                    smooth(((42. - self.unit) / 10.).clamp(0., 1.))
+                } else {
+                    0.
+                };
+                (g.Uniform3f)(g.at(p, "night"), small, 0.29, 0.62);
+                /* silk gets no ground: a thread would turn into a strip */
+                let silk = if self.hangs {
+                    SKINS[self.skin].on([0.80, 0.86, 0.95], false)
+                } else {
+                    [-1.; 3]
+                };
+                (g.Uniform3f)(g.at(p, "silk"), silk[0], silk[1], silk[2]);
                 self.bind(
                     p,
                     &[

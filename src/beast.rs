@@ -95,6 +95,10 @@ pub trait Animal {
     fn planted(&self) -> u8 {
         255
     }
+    /// which help a tiny one needs to be read: 1 the tarantula, 2 the jumper
+    fn tiny(&self) -> u8 {
+        0
+    }
     fn dancing(&self) -> Option<(usize, f32)> {
         None
     }
@@ -187,6 +191,14 @@ pub trait Animal {
     /// how far before the middle of its body the prey is, at the jaws
     fn bite(&self) -> f32 {
         1.2
+    }
+    /// from how far it strikes at a fly on the floor
+    fn strike(&self) -> f32 {
+        8.6
+    }
+    /// takes the prey with its four front legs
+    fn grabs(&self) -> bool {
+        false
     }
     /// cleans itself now: draws the legs through the mouth
     fn wash(&mut self) {}
@@ -800,7 +812,13 @@ pub struct Ball {
     pub col: C,
     pub kind: f32,
 }
+/// how long the legs take from the mouth back to their places
+const SNATCH_BACK: f32 = 0.22;
 pub struct Beast {
+    /** seconds since a snatch began, negative: none */
+    snatch: f32,
+    /** where the snatched prey is */
+    quarry: V,
     hidden: bool,
     waving: bool,
     aim: f32,
@@ -917,6 +935,8 @@ pub struct Beast {
     /** this turn is one big step; the stand after a turn */
     broad: bool,
     poise: f32,
+    /** this stretch the huntsman walks instead of running */
+    stroll: bool,
     /** the strokes of the real one, legs and palps; the time of this frame */
     legs: [Stroke<5>; 8],
     palps: [Stroke<3>; 2],
@@ -960,6 +980,17 @@ impl Animal for Beast {
             self.from = self.p;
             self.to = to;
             self.hop = 1.;
+        } else if self.grabs() {
+            let way = (to - self.p).flat().unit();
+            self.quarry = to + way * self.bite();
+            self.snatch = 0.;
+            let slow = if self.jerks { 1. } else { 1.8 };
+            self.dash = Some((
+                self.p,
+                to,
+                -0.08 * slow, /* the legs go first */
+                0.16 * slow,
+            ));
         } else {
             let far = (to - self.p).flat().len();
             self.dash = Some((
@@ -967,7 +998,7 @@ impl Animal for Beast {
                 to,
                 0.,
                 if crate::huntsman::flat(&self.k) {
-                    0.05 + far / 60.
+                    0.02 + far / 30.
                 } else if self.jerks {
                     0.07 + far / 30.
                 } else {
@@ -977,7 +1008,9 @@ impl Animal for Beast {
         }
     }
     fn lunging(&self) -> bool {
-        self.dash.is_some() || self.hop >= 1.
+        self.dash.is_some()
+            || self.hop >= 1.
+            || self.snatch >= 0. && self.snatch < self.snatch_long()
     }
     fn jerks(&self) -> bool {
         self.jerks
@@ -1006,6 +1039,18 @@ impl Animal for Beast {
             self.go(Mood::Rest);
         } /* no rearing up: it is gone at once */
     }
+    fn grabs(&self) -> bool {
+        !self.k.leap && !self.k.probe && !self.k.gloss && !crate::huntsman::flat(&self.k)
+    }
+    fn strike(&self) -> f32 {
+        if self.grabs() {
+            3.3 /* from ambush, short and straight: the body goes less than its length */
+        } else if self.k.probe {
+            5.6 /* a harvestman only pounces */
+        } else {
+            8.6
+        }
+    }
     fn bite(&self) -> f32 {
         if self.k.leap {
             1.25
@@ -1028,6 +1073,15 @@ impl Animal for Beast {
     }
     fn fur(&self) -> Vec<[f32; 11]> {
         fur(&self.k)
+    }
+    fn tiny(&self) -> u8 {
+        if self.k.leap {
+            2
+        } else if self.k.probe || self.k.gloss || crate::huntsman::flat(&self.k) {
+            0
+        } else {
+            1
+        }
     }
     fn calm(&self) -> bool {
         self.still()
@@ -1234,6 +1288,8 @@ impl Beast {
             soft: 1.,
         };
         let mut s = Beast {
+            snatch: -1.,
+            quarry: V(0., 0., 0.),
             hidden: false,
             waving: false,
             aim: 0.,
@@ -1330,6 +1386,7 @@ impl Beast {
             patient: false,
             broad: false,
             poise: 0.,
+            stroll: false,
             cause: [0; 8],
             tempo: 1.,
             gone: 0.,
@@ -1448,6 +1505,24 @@ impl Beast {
         self.coil += (wound - self.coil) * ez(dt, if wound > self.coil { 14. } else { 30. });
         if self.coil < 0.01 {
             self.coil = 0.;
+        }
+        if self.snatch >= 0. {
+            self.snatch += dt;
+            if self.snatch > self.snatch_long() + SNATCH_BACK
+                || self.mood == Mood::Threat
+                || self.over > 0.
+            {
+                self.snatch = -1.;
+            } else {
+                for i in 0..4 {
+                    let at = self.home(i, 0.);
+                    let f = &mut self.feet[i];
+                    f.at = at;
+                    f.old = at;
+                    f.new = at;
+                    f.u = 1.;
+                }
+            }
         }
         match self.held.take() {
             Some(at) => {
@@ -1844,7 +1919,10 @@ impl Beast {
                                 };
                 }
                 self.rest = if crate::huntsman::flat(&self.k) {
-                    self.fast = hurried || self.dice.one() < 0.85;
+                    self.fast = hurried;
+                    if self.run {
+                        self.stroll = self.dice.one() < 0.4;
+                    } /* it runs or walks evenly; it bursts only when frightened, called or after prey */
                     crate::huntsman::rest(self.run, hurried, &mut self.dice)
                 } else {
                     match (self.run, long) {
@@ -1881,8 +1959,14 @@ impl Beast {
                 if let Some(g) = goal {
                     let l = (g - self.p).flat().len();
                     want = if self.run {
-                        self.k.quick[self.fast as usize].min(l * 8.)
-                            * turn.cos().max(0.).powi(2)
+                        (self.k.quick[self.fast as usize]
+                            * if self.stroll && !self.fast { 0.45 } else { 1. })
+                        .min(l * 8.)
+                            * if crate::huntsman::flat(&self.k) && turn.abs() > 0.45 {
+                                0. /* first it faces the way: at a run it could not come round any more and would go askew */
+                            } else {
+                                turn.cos().max(0.).powi(2)
+                            }
                             * if calm {
                                 /* brisk over a long way, slower towards the end of it; stealing up to the mouse it is quicker than a creep too */
                                 (if self.hurry < 0.5 {
@@ -1904,7 +1988,11 @@ impl Beast {
                         }
                     } else if self.run {
                         if crate::huntsman::flat(&self.k) {
-                            24. /* off at once */
+                            if self.fast {
+                                24. /* off at once */
+                            } else {
+                                12.
+                            }
                         } else {
                             11.
                         }
@@ -2190,8 +2278,14 @@ impl Beast {
         }
         if let Some((from, to, t, long)) = self.dash {
             let t = t + dt;
-            let u = (t / long).min(1.);
-            let next = from + (to - from) * smooth(u);
+            let u = (t / long).clamp(0., 1.);
+            let next = from
+                + (to - from)
+                    * if crate::huntsman::flat(&self.k) {
+                        u * (1.5 - 0.5 * u) /* it comes in running: no standing start */
+                    } else {
+                        smooth(u)
+                    };
             self.v = (next - was_at).dot(V(self.h.cos(), self.h.sin(), 0.)) / dt.max(1e-3);
             self.p = next;
             self.dash = if u < 1. {
@@ -2855,6 +2949,34 @@ impl Beast {
             }
         }
     }
+    fn snatch_long(&self) -> f32 {
+        if self.jerks {
+            0.30
+        } else {
+            0.55
+        }
+    }
+    /// a tarantula's grab, filmed at 500 frames a second: the two front pairs go up, come down BEHIND the prey and rake it to the mouth.
+    /// `rest`: where the foot would be otherwise. The first pair stays inside the second, so they never cross
+    fn snatched(&self, i: usize, rest: V) -> V {
+        let (k, sd) = (i / 2, side(i));
+        let wide = if self.jerks { 1. } else { 1.3 };
+        let fwd = V(self.h.cos(), self.h.sin(), 0.);
+        let out = V(-self.h.sin(), self.h.cos(), 0.) * sd;
+        let q = V(self.quarry.0, self.quarry.1, 0.);
+        let behind = q + fwd * [0.75, 0.25][k] + out * ([0.50, 1.35][k] * wide) + V(0., 0., 0.05);
+        let mouth = q + fwd * [0.10, -0.25][k] + out * [0.28, 1.0][k] + V(0., 0., [0.14, 0.08][k]);
+        let t = self.snatch / self.snatch_long();
+        if t < 0.6 {
+            let u = t / 0.6;
+            rest + (behind - rest) * smooth(u) + V(0., 0., [1.05, 0.95][k] * wide * (PI * u).sin())
+        } else if t < 1. {
+            behind + (mouth - behind) * smooth((t - 0.6) / 0.4)
+        } else {
+            let u = smooth(((self.snatch - self.snatch_long()) / SNATCH_BACK).clamp(0., 1.));
+            mouth + (rest - mouth) * u
+        }
+    }
     /// how high the foot is in its step
     fn height(&self, i: usize) -> f32 {
         let f = &self.feet[i];
@@ -3455,6 +3577,9 @@ impl Beast {
             let g = smooth(self.grab);
             tip = tip + (q - tip) * g + V(0., 0., 0.45 * (PI * g).sin());
         } // the front legs come down on the prey from above
+        if self.snatch >= 0. && k < 2 {
+            tip = self.snatched(i, tip);
+        }
         let flat = (tip - root).flat().unit();
         let toe = (flat * (1. - 0.55 * r - if self.film { 0. } else { 1.75 * dead })
             + V(
@@ -3736,6 +3861,7 @@ impl Beast {
                     || self.upright > 0. && k == 0
                     || self.coil > 0. && k < 2
                     || self.grab > 0. && k == 0
+                    || self.snatch >= 0. && k < 2
                     || self.k.probe && k == 1 && (self.reach > 0.01 || self.idle[i % 2] > 0.));
             /* the feeling pair of a harvestman stands on nothing, so a slow turn of the body would drag it round: held by the world, not by the body */
             let free = self.k.probe && k == 1;

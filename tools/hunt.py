@@ -1,22 +1,22 @@
-# Makes the film of a hunt: the program gives the frames and the sound (--promo), this puts them on the drawn desktop of film.py.
-# hunt.py <the program> <ffmpeg> <folder for hunt.mp4 and hunt.gif> [seed] [a second mp4 with the sound]
-# KIND=5 hunt.py ...: the huntsman's film, huntsman.mp4 and huntsman.gif, on a light desktop
+# Makes the films of the hunts: the program gives the frames and the sound (--promo), this puts them on a drawn light desktop.
+# hunt.py <the program> <ffmpeg> <folder> [seed] [a second mp4 with the sound]
+# KIND=4 (the default): the jumper's leap, hunt.mp4 and hunt.gif. KIND=0: the tarantula's grab and once more four times slower, grab.*
+# KIND=5: the huntsman freezes, crouches, runs and takes it, huntsman.*
 import os, subprocess, sys, tempfile
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-from film import desktop, ARROW, LOW_PRIORITY
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from film import LOW_PRIORITY
 EXE, FF, OUT = sys.argv[1:4]
-HUNTSMAN = os.environ.get('KIND') == '5'
-NAME = 'huntsman' if HUNTSMAN else 'hunt'
-SEED = sys.argv[4] if len(sys.argv) > 4 else '12' if HUNTSMAN else '20'
+KIND = int(os.environ.get('KIND', '4'))
+# name, seed of the take, pixels in one unit: all of the spider and of its leap fits the picture
+NAME, TAKE, UNIT, SKIP = {0: ('grab', '34', '70', 190), 4: ('hunt', '40', '48', 0), 5: ('huntsman', '39', '50', 0)}[KIND]
+SEED = sys.argv[4] if len(sys.argv) > 4 else TAKE
+SKIP = int(os.environ.get('SKIP', SKIP))  # frames at the start left out: the fly only flies about
 W, H, FPS = 1280, 720, 60
-LOOK = dict(os.environ, UNIT='100', SKIN='5')  # big enough to be read in a small window; a bone coloured one shows on the night sky
-if HUNTSMAN:
-    LOOK = dict(os.environ, UNIT='56', SKIN='0')  # all of it with its long legs fits the picture; its own colours show on a light desktop
+GIF = 15 if KIND == 0 else 20  # the longest one has to stay under 3 MB
+LOOK = dict(os.environ, KIND=str(KIND), UNIT=UNIT, SKIN='0')  # its own colours show on a light desktop
 def run(*a):
     subprocess.run([FF, '-y', '-loglevel', 'error', *a], check=True, creationflags=LOW_PRIORITY)
-# the part of the desktop where the white window only shows its edge
-base = desktop()[250:250 + H, 0:W].astype(np.uint16)
 wav = os.path.join(tempfile.mkdtemp(), 'hunt.wav')
 mp4 = os.path.join(OUT, NAME + '.mp4')
 def light():
@@ -34,20 +34,27 @@ def light():
         if i % 6 != 5:
             q.rounded_rectangle([912, 162 + i * 27, 912 + (180 if i == 0 else 130 if i % 6 == 4 else 236 + i * 37 % 40), 170 + i * 27], 4, (150, 150, 148) if i == 0 else (214, 214, 210))
     return np.asarray(im)
-# when the huntsman takes fright and where it stands then: the program says so before the film is made
-startle = None
-if HUNTSMAN:
-    base = light().astype(np.uint16)
-    said = subprocess.run([EXE, '--promo', wav, SEED], env=dict(LOOK, PROBE='1'), capture_output=True, text=True, check=True, creationflags=LOW_PRIORITY).stdout
-    startle = [float(x) for x in next(l for l in said.split('\n') if l.startswith('flee ')).split()[1:]]
-def mouse(im, i):
-    # it lies still in a corner, then rushes at the spider: the fright is at the frame of startle[0]
-    at, x, y = startle
-    go = min(1, max(0, (i - at + 14) / 17))
-    go = go * go * (3 - 2 * go)
-    px, py = 1120 + (x + 30 - 1120) * go, 650 + (y + 40 - 650) * go
-    q = ImageDraw.Draw(im)
-    q.polygon([(px + u * 1.5, py + v * 1.5) for u, v in ARROW], (250, 250, 250), (20, 20, 20))
+base = light().astype(np.uint16)
+# when things happen and where: the program says so before the film is made
+said = subprocess.run([EXE, '--promo', wav, SEED], env=dict(LOOK, PROBE='1'), capture_output=True, text=True, check=True, creationflags=LOW_PRIORITY).stdout
+def told(word):
+    return next(([float(x) for x in l.split()[1:4] if x.replace('.', '').isdigit()] for l in said.split('\n') if l.startswith(word + ' ')), None)
+# the tarantula's grab is over in a third of a second: the frames of it are kept and shown again, nearer and slower
+grab = told('grab') if KIND == 0 else None
+first = int(told('lunge')[0]) - 10 if grab else 0
+kept = []
+reach = [W, H, 0, 0]  # what the spider takes up over those frames
+def again():
+    w = min(max(reach[2] - reach[0] + 80, (reach[3] - reach[1] + 80) * W // H, 700), W)
+    h = w * H // W
+    x, y = min(max((reach[0] + reach[2] - w) // 2, 0), W - w), min(max((reach[1] + reach[3] - h) // 2, 0), H - h)
+    for im in kept:
+        big = Image.fromarray(im).crop((x, y, x + w, y + h)).resize((W, H), Image.LANCZOS)
+        ImageDraw.Draw(big).text((40, 34), '4x slower', fill=(70, 74, 90), font=ImageFont.load_default(40))
+        data = big.tobytes()
+        for _ in range(4):
+            v.stdin.write(data)
+    return 4 * len(kept)
 p = subprocess.Popen([EXE, '--promo', wav, SEED], env=LOOK, stdout=subprocess.PIPE, creationflags=LOW_PRIORITY)
 v = subprocess.Popen([FF, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4], stdin=subprocess.PIPE, creationflags=LOW_PRIORITY)
 n = 0
@@ -58,16 +65,19 @@ while len(data := p.stdout.read(W * H * 4)) == W * H * 4:
     s = q[at].astype(np.uint16)
     im[at] = np.minimum(im[at] * (255 - s[:, 3:]) // 255 + s[:, 2::-1], 255)
     im = im.astype(np.uint8)
-    if startle:
-        im = Image.fromarray(im)
-        mouse(im, n)
-        im = np.asarray(im)
-    v.stdin.write(im.tobytes())
+    if n >= SKIP:
+        v.stdin.write(im.tobytes())
+    if grab and first <= n < first + 44:
+        kept.append(np.array(im))
+        ys, xs = np.nonzero(q[..., 3] > 200)
+        reach[:] = min(reach[0], xs.min()), min(reach[1], ys.min()), max(reach[2], xs.max()), max(reach[3], ys.max())
     n += 1
+if grab:
+    n += again()
 v.stdin.close()
 if v.wait() or p.wait():
     sys.exit('the film was not made')
-run('-i', mp4, '-filter_complex', 'fps=20,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', os.path.join(OUT, NAME + '.gif'))
+run('-i', mp4, '-filter_complex', f'fps={GIF},scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', os.path.join(OUT, NAME + '.gif'))
 if len(sys.argv) > 5:
     run('-i', mp4, '-i', wav, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', sys.argv[5])
-print(n, 'frames,', n / FPS, 's')
+print(n - SKIP, 'frames,', (n - SKIP) / FPS, 's')

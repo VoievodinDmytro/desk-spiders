@@ -21,6 +21,10 @@ pub struct Fly {
     /** let out by the hand: the spider remembers who feeds it */
     pub gift: bool,
     pub eaten: f32,
+    /** how far from the spider it sits down, in units */
+    keep: f32,
+    /** the distance of this leap of a jumper */
+    reach: f32,
     h: f32,
     aim: f32,
     z: f32,
@@ -132,6 +136,8 @@ impl Fly {
         let y = dice.from(0.15, 0.6) * whole.1 as f32;
         let h = if left { 0.2 } else { PI - 0.2 };
         Fly {
+            keep: 6.5,
+            reach: 0.,
             p: (if left { -30. } else { whole.0 as f32 + 30. }, y),
             does: Does::Air,
             gift,
@@ -178,6 +184,7 @@ impl Fly {
     }
     fn up(&mut self, from: P) {
         self.does = Does::Air;
+        self.reach = 0.;
         self.aim = (self.p.1 - from.1).atan2(self.p.0 - from.0) + self.dice.from(-0.7, 0.7);
         self.h = self.aim;
         self.left = self.dice.from(1.2, 3.0);
@@ -269,7 +276,7 @@ impl Fly {
                         || self.p.1 > h - 90.
                     {
                         let a = self.dice.from(0., TAU);
-                        let r = self.dice.from(5., 8.) * unit;
+                        let r = self.dice.from(self.keep + 1.5, self.keep + 6.5) * unit;
                         (
                             (near.0 + a.cos() * r).clamp(w * 0.12, w * 0.88),
                             (near.1 + a.sin() * r * 0.7).clamp(h * 0.15, h * 0.82),
@@ -298,7 +305,7 @@ impl Fly {
                     && self.p.0 < w * 0.94
                     && self.p.1 > h * 0.08
                     && self.p.1 < h * 0.88;
-                if landing && self.z < 3. && inside && far(self.p, near) > unit * 4.4 {
+                if landing && self.z < 3. && inside && far(self.p, near) > unit * self.keep {
                     self.z = 0.;
                     self.does = Does::Sit;
                     self.sits = self.dice.from(8., 18.);
@@ -551,7 +558,7 @@ impl Fly {
             );
             return (true, None);
         }
-        if b.hangs() || self.does == Does::Gone || d > sight {
+        if b.hangs() || self.does == Does::Gone || d > sight && !b.ambushes() {
             self.sent = None;
             self.leap = 0.;
             self.gaze.drop();
@@ -575,7 +582,11 @@ impl Fly {
                 self.does = Does::Sit;
                 self.left = 0.4;
             } /* startled, it stops dead */
-            if ground && d * off.cos() < jaws + 0.18 && d * off.sin() < 0.45 {
+            if ground
+                && !(b.grabs() && b.lunging())
+                && d * off.cos() < jaws + 0.18
+                && d * off.sin() < 0.45
+            {
                 self.does = Does::Held;
                 self.proud = 1.6;
                 self.h = -f;
@@ -596,8 +607,20 @@ impl Fly {
             return (true, None);
         }
         self.rest -= dt;
-        let real_ = real;
-        let range = if jumps { 7.6 } else { 5.6 };
+        let real_ = real; /* a jumper leaps 2.5 to 5 of its own lengths, mostly 3 to 4; the others have each their own distance */
+        if jumps && self.reach == 0. {
+            let far = if self.dice.one() < 0.7 {
+                self.dice.from(6.9, 9.2)
+            } else {
+                self.dice.from(5.8, 11.5)
+            };
+            self.reach = far + jaws;
+            self.keep = 7.5; /* the fly sits down far enough to be leapt at */
+        }
+        let range = if jumps { self.reach } else { b.strike() };
+        if b.ambushes() {
+            self.keep = 7.5;
+        } /* far enough for a run to be seen */
         /* where the fly will be in a moment, for a snap at one on the wing */
         let lead = if ground {
             q
@@ -618,7 +641,12 @@ impl Fly {
         if !ground {
             self.take = -1.;
             self.sent = None;
-            /* after a miss: a short rush after it */
+            if b.ambushes() {
+                b.drive(body, 0., body + ahead * 3., 0.04);
+                b.alert(0.8);
+                return (true, None);
+            }
+            // it does not run after one that flew off: it freezes; after a miss the others rush a little
             if self.after > 0. {
                 self.after -= dt;
                 if d > 3. {
@@ -632,27 +660,63 @@ impl Fly {
             return (true, None);
         }
         self.after = 0.;
-        /* an ambusher does not creep: it waits, and strikes once when the fly is within reach */
+        /* a huntsman sees it wherever it sat down, turns and freezes. From far off it first gets closer in one or two quick dashes (take below -2.5, `run` is how near to
+        stop) with a freeze after each; from 14 units it crouches and runs the whole way low in one go that ends in the grab (take -2) */
         if b.ambushes() && d >= jaws + 0.45 {
-            self.take = -1.;
-            if d > 7.5 {
-                self.pause += dt;
-                if self.pause > 5. {
-                    /* too long: one dash to a new place */
-                    b.drive(q - way * 5., 12., q, 0.03);
+            self.pause -= dt;
+            if self.take < -2.5 {
+                if d > self.run + 0.5 {
+                    b.drive(q - way * (self.run - 0.5), 21., q, 0.08);
                 } else {
-                    b.drive(body, 0., look, 0.04);
-                    b.alert(0.8);
+                    self.take = -1.;
+                    self.pause = self.dice.from(0.3, 0.8);
+                    b.drive(body, 0., q, 0.04);
                 }
                 return (true, None);
             }
-            self.pause = 0.;
-            b.drive(body, 0., look, 0.03);
+            if self.take < -1.5 {
+                if d > jaws + 3. {
+                    b.drive(stand, 21., q, 0.20);
+                } else {
+                    self.take = -1.;
+                    self.leap = 1.5;
+                    self.wary = false;
+                    b.lunge(stand);
+                }
+                return (true, None);
+            }
+            if off >= 0.3 || self.rest > 0. || self.pause > 0. {
+                self.take = -1.;
+                b.drive(
+                    body,
+                    0.,
+                    if self.pause > 0. {
+                        body + ahead * 3.
+                    } else {
+                        look
+                    },
+                    0.04,
+                );
+                b.alert(1.);
+                return (true, None);
+            }
+            if d > 14. {
+                self.run = if d > 22. {
+                    (d + 12.) / 2.
+                } else {
+                    self.dice.from(10., 13.)
+                };
+                self.take = -3.;
+                return (true, None);
+            }
+            if self.take < 0. {
+                self.take = self.dice.from(0.2, 0.3);
+            }
+            self.take -= dt;
+            b.drive(body, 0., q, 0.22);
             b.alert(1.);
-            if off < 0.3 && self.rest <= 0. {
-                self.leap = 1.5;
-                self.wary = false;
-                b.lunge(stand);
+            if self.take <= 0. {
+                self.take = -2.;
             }
             return (true, None);
         }
@@ -690,8 +754,14 @@ impl Fly {
                 .map_or(way, |p| (p - q).unit());
             let bend = around(tail.1.atan2(tail.0) - way.1.atan2(way.0)).clamp(-0.6, 0.6)
                 * ((d - range) / 2.).min(1.);
-            let goal = q - way.turn(bend) * range;
-            if d > range + 2.2 {
+            let goal = q - way.turn(bend) * (range - if b.grabs() { 0.25 } else { 0. });
+            if b.grabs() {
+                self.pause = 0.;
+                b.drive(goal, if real_ { 3.6 } else { 3. }, q, 0.08);
+                b.alert(0.3);
+            }
+            // walks up to it briskly
+            else if d > range + 2.2 {
                 self.pause -= dt;
                 if self.pause <= -self.run {
                     self.pause = self.dice.from(0.10, 0.18);
@@ -727,7 +797,9 @@ impl Fly {
             return (true, None);
         }
         if self.take < 0. {
-            self.take = if real {
+            self.take = if b.grabs() {
+                self.dice.from(0.08, 0.16)
+            } else if real {
                 self.dice.from(0.3, 0.42)
             } else {
                 self.dice.from(0.38, 0.5)
@@ -739,7 +811,12 @@ impl Fly {
         if self.take <= 0. {
             self.take = -1.;
             self.leap = 1.5;
-            self.wary = self.dice.one() < 0.18;
+            self.wary = self.dice.one()
+                < if b.strike() < 6. && !b.grabs() {
+                    0.10 /* a short quick pounce is seldom dodged */
+                } else {
+                    0.16
+                };
             b.lunge(stand);
         }
         (true, None)

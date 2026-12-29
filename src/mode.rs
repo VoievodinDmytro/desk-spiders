@@ -207,11 +207,17 @@ impl Mode {
                     }
                     return None;
                 }
-                b.rush(0.15);
+                /* the huntsman does not creep: it freezes with its face to the mouse, and once that stands still, covers half the screen in one dash */
+                let ambush = b.ambushes();
+                b.rush(if ambush { 1. } else { 0.15 });
                 if self.wait > 0. || near < 1.9 {
                     return None;
                 }
-                let pounce = self.still > 1.2 && near < 4.6;
+                let pounce = self.still > if ambush { 0.6 } else { 1.2 }
+                    && near < if ambush { 14. } else { 4.6 };
+                if ambush && !pounce && near < 14. {
+                    return None;
+                }
                 if !pounce && !b.calm() && self.sent.map_or(false, |q| far(q, mouse) < 70.) {
                     return None;
                 }

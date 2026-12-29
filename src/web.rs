@@ -10,6 +10,10 @@ struct Thread {
     laid: f32,
     cut: f32,
     straight: (P, P),
+    /** 1 whole, 0 breaks; it comes back by itself */
+    hold: f32,
+    /** seconds until the next blow counts, so that one sweep is one blow */
+    numb: f32,
 }
 pub struct Web {
     pub w: usize,
@@ -118,6 +122,8 @@ impl Web {
             line,
             laid: if old { 9. } else { -1. },
             cut: -1.,
+            hold: 1.,
+            numb: 0.,
         };
         // from the upper edge to the side one, sagging to the corner; then threads across; then a few that go anywhere, for the widow is not a tidy weaver
         let n = 9;
@@ -563,11 +569,8 @@ impl Web {
         let mut hit = false;
         let had = self.threads.iter().filter(|t| t.laid >= 0.).count();
         let mut news = std::mem::take(&mut self.again);
-        if !first
-            && far(a, b) / dt.max(1e-3) > 1500.
-            && b.0.min(a.0) < self.w as f32
-            && b.1.min(a.1) < self.h as f32
-        {
+        let swift = far(a, b) / dt.max(1e-3);
+        if !first && swift > 1500. && b.0.min(a.0) < self.w as f32 && b.1.min(a.1) < self.h as f32 {
             for t in &mut self.threads {
                 if t.laid < 0. {
                     continue;
@@ -577,21 +580,30 @@ impl Web {
                     let p = (a.0 + (b.0 - a.0) * q, a.1 + (b.1 - a.1) * q);
                     t.line.windows(2).any(|s| off(p, s[0], s[1]) < 5.)
                 }) {
-                    t.laid = -1.;
-                    t.cut = 0.;
-                    hit = true;
+                    self.shake = self.shake.max(0.8); /* silk is tough: one sweep only stretches it, three or so in a row break it, two at full swing */
+                    if t.numb <= 0. {
+                        t.hold -= (swift / 12000.).clamp(0.22, 0.5);
+                        t.numb = 0.15;
+                    }
+                    if t.hold <= 0. {
+                        t.laid = -1.;
+                        t.cut = 0.;
+                        t.hold = 1.;
+                        hit = true;
+                    }
                 }
             }
             if hit {
-                self.shake = 0.8;
                 self.rest = self.rest.max(3.);
                 let left = self.threads.iter().filter(|t| t.laid >= 0.).count();
-                if had > 8 && left < 9 {
+                if had > 5 && left < 6 {
                     self.tear();
                 }
             }
         }
         for t in &mut self.threads {
+            t.numb -= dt;
+            t.hold = (t.hold + dt * 0.08).min(1.);
             if t.cut >= 0. {
                 t.cut += dt;
                 if t.cut > 0.6 {
@@ -1395,4 +1407,44 @@ pub fn weaving(
         }
     }
     crate::fly::bmp(file, w, h, &all);
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// sweeps across the web at so many pixels a second, half a second apart, until the first thread and until the whole web is gone
+    fn sweeps(speed: f32) -> (i32, i32) {
+        let mut q = Web::new(5, (1920, 1080), (false, false), 1040., true);
+        let whole = q.threads.iter().filter(|t| t.laid >= 0.).count();
+        let dt = 1. / 60.;
+        let mut first = 0;
+        q.step((900., 60.), false, dt);
+        for n in 1..60 {
+            let mut x = 900f32;
+            while x > 0. {
+                x -= speed * dt;
+                q.step((x.max(0.), 60. + (900. - x) * 0.2), false, dt);
+            }
+            q.was = (0., 900.);
+            for _ in 0..20 {
+                q.step((0., 900.), false, dt);
+            }
+            q.was = (900., 60.);
+            let left = q.threads.iter().filter(|t| t.laid >= 0.).count();
+            if first == 0 && left < whole {
+                first = n;
+            }
+            if left == 0 {
+                return (first, n);
+            }
+        }
+        (first, 60)
+    }
+    #[test]
+    fn a_web_takes_several_sweeps() {
+        let (slow, quick, wild) = (sweeps(1200.), sweeps(3000.), sweeps(9000.));
+        println!("slow {slow:?} quick {quick:?} wild {wild:?}");
+        assert_eq!(slow.0, 0);
+        assert!(quick.0 >= 3 && quick.0 <= 7, "{quick:?}");
+        assert!(wild.0 >= 2 && wild.0 <= 4, "{wild:?}");
+    }
 }

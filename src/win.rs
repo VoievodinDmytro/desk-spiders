@@ -272,16 +272,16 @@ unsafe fn menu(h: H) {
     if c == 1 {
         crate::settings::open();
     } else {
-        choose(c as u32, || ask(h));
+        choose(c as u32, |t| ask(h, t));
     }
 }
 /// an order of the settings window: the same as in the menu
 pub fn order(h: *mut c_void, id: u32) {
-    choose(id, || ask(h));
+    choose(id, |t| ask(h, t));
 }
 /// yes or no, and no is under the Enter key
-fn ask(h: H) -> bool {
-    sure(|text, title| unsafe {
+fn ask(h: H, text: &str) -> bool {
+    sure(text, |text, title| unsafe {
         MessageBoxW(
             h,
             wide(text).as_ptr(),
@@ -303,7 +303,10 @@ pub fn answer() {
                     }
                 }
             });
-            println!("answer {b}: forget {}", ask(null_mut()));
+            println!(
+                "answer {b}: forget {}",
+                ask(null_mut(), &crate::menu::parting())
+            );
         }
     }
 }

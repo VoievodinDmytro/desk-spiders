@@ -80,11 +80,11 @@ const SENSE: [Sense; 6] = [
         dark: 0.0,
     },
     Sense {
-        sight: 3.0,
-        wide: 2.6,
-        feel: 1.0,
-        sit: 0.40,
-        roam: 0.6,
+        sight: 5.0,
+        wide: 3.0,
+        feel: 1.2,
+        sit: 0.20,
+        roam: 0.9,
         dark: 0.8,
     },
 ];
@@ -244,7 +244,7 @@ pub fn farewell(she: bool, evil: bool) -> String {
             format!("{he} ще придивляється до тебе й запам'ятовує кожен куток.\nДім, тихі місця, ти: усе зникне.")
         };
         format!(
-            "{s}{}\n\nЗабути все?",
+            "{s}{}\n\nНалаштування не зміняться. Хай забуде тебе?",
             if h > 0 {
                 format!("\n\nПрожито разом: {h} год.")
             } else {
@@ -264,7 +264,7 @@ pub fn farewell(she: bool, evil: bool) -> String {
             "It is still looking closely at you and learning every corner.\nIts home, the quiet places, you: all will be gone."
         };
         format!(
-            "{s}{}\n\nForget everything?",
+            "{s}{}\n\nThe settings stay as they are. Let it forget you?",
             if h > 0 {
                 format!("\n\nLived together: {h} h.")
             } else {
@@ -677,7 +677,7 @@ impl Mind {
             self.reached += dt;
         }
         let done = match self.want {
-            0 => self.since > if kind == 5 { 30. } else { 5. },
+            0 => self.since > if kind == 5 { 10. } else { 5. },
             1 => self.sure <= 0. || self.since > 25.,
             2 => self.since > 6. && self.alarm < 0.75 || self.since > 14.,
             3 => self.tired < 0.05 || self.sure > 0.9 && self.alarm > 0.3,
@@ -748,7 +748,7 @@ impl Mind {
                 0.30 + if self.real { 0.22 * (1.6 - k.roam) } else { 0. }
                     + if at_home { k.sit + own.sit } else { 0. }
                     + 0.2 * self.tired,
-                if self.sure > 0. && q < 6. {
+                if self.sure > 0. && q < if kind == 5 { 14. } else { 6. } {
                     bold * self.hunger * (1.6 - 0.7 * self.trust.max(0.))
                 } else {
                     0.
@@ -853,7 +853,9 @@ impl Mind {
             return None;
         } /* something rushes about near by: it turns there and follows it with its face, and in the end gets used to it and looks away */
         self.bored -= dt;
-        let quick = self.speed > 150. && d < 7. && self.bored <= 0.;
+        let quick = self.speed > if kind == 5 { 90. } else { 150. }
+            && d < if kind == 5 { 10. } else { 7. }
+            && self.bored <= 0.;
         self.eye = if quick {
             (self.eye.max(0.) + dt).min(1.2)
         } else {
@@ -899,6 +901,9 @@ impl Mind {
             None,
             dt,
         );
+        if kind == 5 && self.want == 8 && self.reached <= 0. {
+            b.rush(3.); /* called, it comes at a run */
+        }
         b.stay(true);
         if c.is_some() {
             return c;

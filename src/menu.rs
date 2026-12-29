@@ -159,6 +159,7 @@ pub fn brief() -> Vec<Item> {
 enum Choice {
     Setting(u32),
     Forget,
+    Reset,
     Fly,
     Tear,
     Hide,
@@ -172,16 +173,22 @@ fn chosen(id: u32) -> Choice {
         4 => Choice::Forget,
         5 => Choice::Fly,
         6 => Choice::Tear,
+        7 => Choice::Reset,
         id if is_setting(id) => Choice::Setting(id),
         _ => Choice::Nothing,
     }
 }
-pub fn choose(id: u32, sure: impl FnOnce() -> bool) {
+pub fn choose(id: u32, sure: impl FnOnce(&str) -> bool) {
     match chosen(id) {
         Choice::Setting(id) => act(id),
         Choice::Forget => {
-            if sure() {
+            if sure(&parting()) {
                 FORGET.store(1, Relaxed);
+            }
+        }
+        Choice::Reset => {
+            if reset(|| sure(&reset_words())) {
+                keep();
             }
         }
         Choice::Fly => GIFT.store(1, Relaxed),
@@ -196,14 +203,44 @@ pub fn choose(id: u32, sure: impl FnOnce() -> bool) {
 pub fn doubt() -> &'static str {
     crate::lang::pick("Точно?", "Are you sure?")
 }
-pub fn sure(ask: impl FnOnce(&str, &str) -> bool) -> bool {
+/// the kind by its full name, for the questions
+fn named(kind: usize) -> &'static str {
+    use crate::lang::pick;
+    [
+        pick("тарантул", "tarantula"),
+        pick("чорна вдова", "black widow"),
+        pick("вдова на нитці", "widow on a thread"),
+        pick("косарик", "harvestman"),
+        pick("скакун", "jumping spider"),
+        pick("мисливець", "huntsman"),
+    ][kind]
+}
+/// what is asked before it forgets: whom, and then the farewell
+pub fn parting() -> String {
+    let k = KIND.load(Relaxed);
+    let mut c = named(k as usize).chars();
+    let who: String = c
+        .next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default();
+    let farewell = crate::mind::farewell(k == 1 || k == 2, OWN.load(Relaxed) == 1);
+    format!("{who}\n\n{farewell}")
+}
+fn reset_words() -> String {
+    let who = named(KIND.load(Relaxed) as usize);
+    if crate::lang::speaks_ukrainian() {
+        format!("Скинути налаштування павука?\n\nЗараз вибрано павука: {who}. Заводський розмір повернеться лише в нього.\nВ усіх павуків одразу: вигляд, вдача, танець, павутина, мухи, клацання, звук та решта.\n\nПам'ять, довіра й мова залишаться.")
+    } else {
+        format!("Reset the spider's settings?\n\nThe chosen spider: {who}. Only this one gets its factory size back.\nAll the spiders at once: look, character, dance, cobweb, flies, clicks, sound and the rest.\n\nMemory, trust and the language stay.")
+    }
+}
+/// yes or no to a question, and while it is asked it is not asked again
+pub fn sure(text: &str, ask: impl FnOnce(&str, &str) -> bool) -> bool {
     static BUSY: AtomicI32 = AtomicI32::new(0);
     if BUSY.swap(1, Relaxed) == 1 {
         return false;
     }
-    let k = KIND.load(Relaxed);
-    let t = crate::mind::farewell(k == 1 || k == 2, OWN.load(Relaxed) == 1);
-    let yes = ask(&t, doubt());
+    let yes = ask(text, doubt());
     BUSY.store(0, Relaxed);
     yes
 }
@@ -276,9 +313,9 @@ mod tests {
     #[test]
     fn it_forgets_only_when_you_are_sure() {
         FORGET.store(0, Relaxed);
-        choose(4, || false);
+        choose(4, |_| false);
         assert_eq!(FORGET.load(Relaxed), 0);
-        choose(4, || true);
+        choose(4, |_| true);
         assert_eq!(FORGET.swap(0, Relaxed), 1);
     }
     #[test]
@@ -291,6 +328,7 @@ mod tests {
             (4, Choice::Forget),
             (5, Choice::Fly),
             (6, Choice::Tear),
+            (7, Choice::Reset),
             (9, Choice::Nothing),
             (10, Choice::Setting(10)),
             (133, Choice::Setting(133)),
@@ -301,11 +339,11 @@ mod tests {
     #[test]
     fn it_is_not_asked_twice_at_once() {
         let mut inner = None;
-        assert!(sure(|_, _| {
-            inner = Some(sure(|_, _| true));
+        assert!(sure("", |_, _| {
+            inner = Some(sure("", |_, _| true));
             true
         }));
         assert_eq!(inner, Some(false));
-        assert!(!sure(|_, _| false));
+        assert!(!sure("", |_, _| false));
     }
 }

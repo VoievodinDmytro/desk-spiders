@@ -39,7 +39,7 @@ pub fn huntsman() -> Kind {
         high: 0.30,
         speed: 1.6,
         turn: 2.0,
-        lift: 0.36,
+        lift: 0.20,
         pace: 0.14,
         up: 3,
         legs: [
@@ -125,7 +125,7 @@ pub fn huntsman() -> Kind {
         jaw: 0.55,
         probe: false,
         leap: false,
-        quick: [3.5, 15.],
+        quick: [12., 20.],
     }
 }
 const DUN_BALL: C = [0.76, 0.60, 0.42];
@@ -170,11 +170,15 @@ pub fn eyes(o: V, m: &M, balls: &mut Vec<Ball>) {
 /// how long it runs and how long it then stands like a stone: a short dash, a long wait
 pub fn rest(run: bool, hurried: bool, d: &mut Dice) -> f32 {
     if run {
-        d.from(0.18, 0.55)
+        if hurried {
+            d.from(1.2, 2.5) /* one dash all the way */
+        } else {
+            d.from(1.0, 2.6)
+        }
     } else if hurried {
-        d.from(0.12, 0.45)
+        d.from(0.08, 0.30)
     } else {
-        d.from(0.6, 2.4)
+        d.from(0.7, 2.0)
     }
 }
 

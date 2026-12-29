@@ -147,6 +147,7 @@ fn also(id: u32) -> Vec<(&'static AtomicI32, i32)> {
 }
 /// a setting of the menu by its number: do it; is it on
 pub fn act(id: u32) {
+    factory();
     turn(id);
     for (a, v) in also(id) {
         a.store(v, Relaxed);
@@ -155,6 +156,7 @@ pub fn act(id: u32) {
 }
 /// as the settings window does it: nothing else changes with the one that is pressed
 pub fn turn(id: u32) {
+    factory();
     let Some((a, how)) = setting(id) else { return };
     a.store(how.next(a.load(Relaxed)), Relaxed);
     sized();
@@ -172,6 +174,30 @@ pub fn state() -> String {
         MAY.load(Relaxed),
         BENT.load(Relaxed)
     )
+}
+/// what a first start has: the statics as they were born, taken before a file or a press can change them
+fn factory() -> &'static ([i32; 17], [i32; 6]) {
+    static FRESH: std::sync::OnceLock<([i32; 17], [i32; 6])> = std::sync::OnceLock::new();
+    FRESH.get_or_init(|| {
+        (
+            std::array::from_fn(|i| KEPT[i].0.load(Relaxed)),
+            std::array::from_fn(|i| BY[i].load(Relaxed)),
+        )
+    })
+}
+/// this spider's size and every setting but the language and which spider it is; memory is for "forget me"
+pub fn reset(yes: impl FnOnce() -> bool) -> bool {
+    let (all, by) = factory();
+    if !yes() {
+        return false;
+    }
+    for ((a, _), v) in KEPT.iter().zip(all) {
+        if !std::ptr::eq(*a, &KIND) && !std::ptr::eq(*a, &LANG) {
+            a.store(*v, Relaxed);
+        }
+    }
+    SIZE.store(by[KIND.load(Relaxed) as usize], Relaxed);
+    true
 }
 fn file(name: &str) -> Option<std::path::PathBuf> {
     Some(crate::sys::folder()?.join(name))
@@ -227,12 +253,14 @@ fn saved(s: &str) -> Vec<(&'static AtomicI32, i32)> {
         .collect()
 }
 pub fn recall() {
+    factory();
     if let Some(s) = file(SETTINGS).and_then(|f| std::fs::read_to_string(f).ok()) {
         restore(&s);
     }
 }
 /// a file without the second line: the size in it is that of the kind in it, the others stay as they are
 fn restore(s: &str) {
+    factory();
     for (a, v) in saved(s) {
         a.store(v, Relaxed);
     }
@@ -413,9 +441,53 @@ mod tests {
             }
         }
     }
-    /// the one test that changes the settings themselves
+    /// held by the tests that change the settings themselves
+    static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[test]
+    fn reset_to_factory() {
+        let _alone = SETTINGS.lock().unwrap();
+        let by_size = || written().split_once("\nsizes ").unwrap().1.to_string();
+        let (fresh, by) = factory();
+        restore("3 12 33 1 0 5 65 50 2 3 4 17 0 2 0 2 15\nsizes 70 71 72 33 74 75");
+        crate::mind::TRUST.store(54, Relaxed);
+        crate::mind::AGE.store(200, Relaxed);
+        for (i, v) in values().into_iter().enumerate() {
+            if i != 0 && i != 13 {
+                assert_ne!(v, fresh[i], "setting {i} was not spoiled");
+            }
+        }
+        let spoiled = written();
+        assert!(!reset(|| false));
+        assert_eq!(written(), spoiled);
+        assert!(reset(|| true));
+        for (i, v) in values().into_iter().enumerate() {
+            let want = match i {
+                0 => 3,
+                2 => by[3],
+                13 => 2,
+                _ => fresh[i],
+            };
+            assert_eq!(v, want, "setting {i}");
+        }
+        assert_eq!(by_size(), format!("70 71 72 {} 74 75", by[3]));
+        assert_eq!(
+            [
+                crate::mind::TRUST.load(Relaxed),
+                crate::mind::AGE.load(Relaxed),
+                FORGET.load(Relaxed)
+            ],
+            [54, 200, 0]
+        );
+        // back to a first start for the other test
+        KIND.store(0, Relaxed);
+        OF.store(0, Relaxed);
+        SIZE.store(by[0], Relaxed);
+        LANG.store(fresh[13], Relaxed);
+        BY.iter().zip(by).for_each(|(b, v)| b.store(*v, Relaxed));
+    }
     #[test]
     fn every_kind_has_its_own_size() {
+        let _alone = SETTINGS.lock().unwrap();
         let fresh = || {
             (KIND.store(0, Relaxed), OF.store(0, Relaxed));
             SIZE.store(SIZE_OF[0], Relaxed);

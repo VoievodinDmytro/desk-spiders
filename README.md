@@ -2,7 +2,9 @@
 
 Spiders made of plain characters that live on your desktop, over your windows. For Windows and macOS. They walk, hunt the mouse, get frightened, sleep and dance.
 
-![A jumping spider drawn with characters watches a fly over a night desktop, leaps, catches it and eats; then a black widow comes down on her thread and does the yo-yo.](docs/hunt.gif)
+![A jumping spider drawn with characters steals up to a fly on a light desktop, crouches, leaps in an arc and catches it.](docs/hunt.gif)
+
+*A jumping spider steals up and leaps.*
 
 ![Eleven spiders made of characters on a drawn desktop: tarantulas, black widows, harvestmen and jumping spiders, bright letters on the dark side and dark bodies on a white window, with a cobweb and flies.](docs/crowd.png)
 
@@ -20,10 +22,10 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 
 ## New in 0.2.1
 
-- **It hunts flies** (Windows). A fly comes by now and then, or you let one out yourself. The spider watches it, stalks it, catches it, eats and washes.
-- **A cobweb** (Windows). The black widows spin it in a corner of the screen. You can choose how well it is seen, tear it, or do without it.
+- **It hunts flies** (Windows). A fly comes by now and then, or you let one out yourself. The spider watches it, stalks it, catches it, eats and washes. A tarantula takes it with its four front legs ([the grab, once more four times slower](docs/grab.gif)).
+- **A cobweb** (Windows). The black widows spin it in a corner of the screen. The silk is tough: the mouse has to sweep across it a few times to break it. You can choose how well it is seen, tear it, or do without it.
 - **The widow on a thread** has dances of her own: a yo-yo, a swing and, on Windows, a harp on her cobweb.
-- **A settings window** (Windows), with the spider itself shown alive in it.
+- **A settings window** (Windows), with the spider itself shown alive in it. From it you can also reset the settings to those of a first start, or have the spider forget you.
 - **Small sizes** (Windows): any size from 14 to 90 on a slider, and every kind keeps its own.
 - **Running and turning** are redone.
 - **Legs in quick strokes.** The real one does not move a leg slowly: it stands, moves it in one quick stroke and stands again.
@@ -39,9 +41,11 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 Clicks go through the spider, so it does not get in the way of your work. On Windows, click the spider near the clock to open the settings window; a right click gives a short menu. On a Mac everything is in the menu: any click on the spider in the menu bar. Both are in English and Ukrainian: they follow your system, or you choose the language there.
 
 - **Six animals:** a tarantula, a black widow that runs about, a black widow on her thread, a harvestman, a jumping spider and a huntsman.
-- **The huntsman** is flat and long-legged. It waits for the fly to come close and strikes once; frightened, it shoots beyond the edge of the screen and peeks out later.
+- **The huntsman** is flat and long-legged. It spots a fly from far off, freezes, gets closer in quick dashes and grabs it at the end of a run; frightened, it shoots beyond the edge of the screen and peeks out later.
 
-  ![A huntsman drawn with characters lies flat on a light desktop, catches a fly in one strike and eats; the mouse rushes at it, it shoots beyond the edge of the screen and peeks out again.](docs/huntsman.gif)
+  ![A huntsman drawn with characters lies flat and still on a light desktop while a fly sits down, crouches, rushes at it and grabs it.](docs/huntsman.gif)
+
+  *It freezes, crouches, rushes and grabs.*
 
 - **A real one or a cartoon.** The real ones keep still for long: the tarantula walks evenly and dashes only when frightened or hunting, the others go in short runs. The speeds and the steps come from papers on [tarantulas](https://cob.silverchair.com/jeb/article-split/218/7/977/14524/Effect-of-temperature-on-leg-kinematics-in) and [harvestmen](https://pmc.ncbi.nlm.nih.gov/articles/PMC7426809); the pauses between the dashes are set by eye. The cartoon one dances and plays the fool.
 - **It remembers you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It also remembers the places where it was frightened.
@@ -81,7 +85,7 @@ What the system has to do is in `src/win.rs` and `src/mac.rs`, everything else i
 
 The body is computed in 3D on the video card, and then for every cell the shader picks the character whose shape fits best.
 
-The film is made by the program itself, without recording the screen: `tools/film.py`, the hunt at the top and the huntsman's by `tools/hunt.py` (both need numpy, Pillow and ffmpeg).
+The film is made by the program itself, without recording the screen: `tools/film.py`, the hunts (the jumper's at the top, the tarantula's grab, the huntsman's) by `tools/hunt.py` (both need numpy, Pillow and ffmpeg).
 
 ## Українською
 
@@ -91,7 +95,7 @@ The film is made by the program itself, without recording the screen: `tools/fil
 
 **Нове в 0.2.1:**
 
-- **Полює на мух** (Windows): муха прилітає час від часу, або випусти її сам. Павук стежить, підкрадається, ловить, їсть і вмивається.
+- **Полює на мух** (Windows): муха прилітає час від часу, або випусти її сам. Павук стежить, підкрадається, ловить, їсть і вмивається. Тарантул хапає її чотирма передніми лапами.
 - **Павутина** (Windows): чорні вдови плетуть її в кутку екрана. Можна вибрати, наскільки її видно, порвати або обійтися без неї.
 - **Вдова на нитці** має власні танці: йо-йо, гойдалку та, на Windows, арфу на павутині.
 - **Вікно налаштувань** (Windows), у ньому видно самого павука, живого.
@@ -100,5 +104,7 @@ The film is made by the program itself, without recording the screen: `tools/fil
 - **Лапи рухаються ривками:** справжній не веде лапу повільно, а стоїть, переставляє її одним швидким рухом і знову стоїть.
 - **Звук** (Windows), за замовчуванням вимкнений: цифровий або натуральний. Увесь синтезований самою програмою, чужих записів немає.
 - **macOS:** тепер є порт, збирається з коду. Мух, павутини та вікна налаштувань на macOS поки немає.
+
+**Полювання на відео:** [стрибун підкрадається й стрибає](docs/hunt.gif), [тарантул хапає, хватка ще раз учетверо повільніше](docs/grab.gif), [мисливець завмирає, припадає, робить ривок і хапає](docs/huntsman.gif).
 
 MIT

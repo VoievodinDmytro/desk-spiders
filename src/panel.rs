@@ -443,6 +443,11 @@ fn paint(s: &mut Sheet<'_>) {
         s.head(28., 490., say("зараз", "now"));
         let want = crate::mind::WANTS[crate::mind::WANT.load(Relaxed).clamp(0, 8) as usize];
         s.text(104., 490., 0, PLAIN, tr(want));
+        /* by the trust, for it is about the trust; the settings have a reset of their own */
+        let t = say("забути мене", "forget me");
+        let w = s.long(0, t);
+        let hot = s.spot(494. - w, 484., w + 12., 26., Does::Order(4));
+        s.text(500. - w, 490., 0, if hot { [255, 90, 70] } else { DIM }, t);
     } else {
         s.head(28., 462., say("зараз", "now"));
         s.text(
@@ -826,15 +831,16 @@ fn paint(s: &mut Sheet<'_>) {
             2,
             540.,
         ),
-        (say("забути все", "forget everything"), 4, 570.),
+        (
+            say("скинути налаштування павука", "reset the spider's settings"),
+            7,
+            570.,
+        ),
         (say("вимкнути", "quit"), 3, 600.),
     ];
     for (t, id, y) in kind_ {
-        if id == 4 && !living {
-            continue;
-        }
         let w = s.long(1, t);
-        let hot = s.spot(946. - w, y - 5., w + 12., 29., Does::Order(id));
+        let hot = s.spot(946. - w, y - 5., w + 12., 27., Does::Order(id));
         s.text(
             952. - w,
             y,
