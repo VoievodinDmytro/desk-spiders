@@ -47,7 +47,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 
 - **Live by themselves.** Nobody has to feed or level them up. The spider decides what to do: walks, looks round, washes, sleeps, hunts, dances.
 - **Remember you.** Be gentle and it grows tame and comes to you; chase it with the mouse and it grows wild. It remembers the places where it was frightened, too.
-- **Have a temper.** Every kind has its own, or choose one: evil, kind, coward, curious, clown, sleepyhead. Each has a memory of its own, and the same temper looks different in different spiders: an evil house spider raises its legs at you, and then runs away all the same.
+- **Have a temper.** Every kind has its own, or choose one: evil, kind, coward, curious, clown, sleepyhead. Each has a memory of its own, and the same temper looks different in different spiders: an evil house spider darts out of its funnel with its front legs up and backs home again, a coward vanishes deep into it.
 - **Hunt flies** (Windows, Linux). A fly comes by now and then, or you let one out. Every kind has its own way: a leap, a grab, a rush, or winding it in silk from the length of its long legs.
 - **Spin silk** (Windows, Linux). The widows make a cobweb, the house spider a small funnel. The widows' silk is tough: the mouse has to sweep across it a few times to tear it. You choose how well it is seen, or do without it.
 - **Notice typing** (Windows). While you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
@@ -171,7 +171,7 @@ The films and pictures are made by the program itself, without recording the scr
 
 - **Живуть самі:** годувати й прокачувати не треба.
 - **Пам'ятають тебе:** з лагідним звикають і приходять, від грубого дичавіють.
-- **Мають вдачу:** свою в кожного виду, або вибери: злий, добрий, боягуз, цікавий, клоун, сонько.
+- **Мають вдачу:** свою в кожного виду, або вибери: злий, добрий, боягуз, цікавий, клоун, сонько. Злий домовик вискакує з лійки з піднятими передніми лапами й задкує додому, боягуз ховається в самій її глибині.
 - **Полюють на мух і плетуть павутину** (Windows, Linux).
 - **Помічають, що ти друкуєш** (Windows): можуть спинитися, повернутися й дивитися здалеку, а з рядка відходять. Клавіатуру не читають: лише питають, де стоїть текстовий курсор, тож у програмах, що малюють курсор самі (більшість браузерів), нічого не помічають.
 - **Танцюють:** від паличника й краб-рейву до мікрохвильовки, щоразу різної довжини.

@@ -1379,7 +1379,13 @@ impl Mind {
     pub fn scene(&self) -> Option<String> {
         self.house.as_ref().map(|l| {
             l.show.map_or_else(
-                || format!("{:?}", l.act),
+                || {
+                    if l.doing.is_empty() {
+                        format!("{:?}", l.act)
+                    } else {
+                        l.doing.to_string()
+                    }
+                },
                 |p| format!("{:?} {}", l.act, p.step),
             )
         })

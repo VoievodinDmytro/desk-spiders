@@ -24,6 +24,7 @@ mod mind;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod mode;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
+mod naturecheck;
 mod panel;
 mod pholcheck;
 mod pholcus;
@@ -77,6 +78,7 @@ fn main() {
     match w(0) {
         "--house" => housecheck::check(w(1), w(2)),
         "--phol" => pholcheck::check(w(1), w(2)),
+        "--nature" => naturecheck::run(w(1), w(2)),
         "--shot"
             if ![
                 "tarantula",

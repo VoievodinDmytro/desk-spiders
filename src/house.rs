@@ -163,6 +163,14 @@ pub struct Life {
     /** where the thread being spun ends, as the web says */
     pub tip: Option<(f32, f32)>,
     knows: Option<(f32, f32)>,
+    /// the moves of an evil one and of a coward: which step, seconds in it, rest before the next, what has gathered up, where it started
+    temper: u8,
+    tt: f32,
+    spent: f32,
+    itch: f32,
+    from: (f32, f32),
+    /// the name of that step for the checks, empty otherwise
+    pub doing: &'static str,
 }
 /// where the show is: which scene, how long in it, how long in all, how long nobody has frightened it
 #[derive(Clone, Copy)]
@@ -213,6 +221,12 @@ impl Life {
             tug: 0.,
             tip: None,
             knows: None,
+            temper: 0,
+            tt: 0.,
+            spent: 0.,
+            itch: 0.,
+            from: (0., 0.),
+            doing: "",
         }
     }
     pub fn nature(&mut self, n: usize) {
@@ -599,6 +613,238 @@ impl Life {
         b.drive(to, pace * RUN * span / s.unit / s.brisk(), look, 0.08);
         true
     }
+    /// what only an evil one and only a coward do, so that they are told apart without a word. True while it has the body
+    fn temper(
+        &mut self,
+        b: &mut dyn Animal,
+        s: &mut Stage,
+        whole: (i32, i32),
+        at: (f32, f32),
+        dist: f32,
+        fast: f32,
+        mouse: Option<(f32, f32)>,
+        hunting: bool,
+        dt: f32,
+    ) -> bool {
+        let span = self.span;
+        self.spent -= dt;
+        let free = self.only == 0
+            && self.show.is_none()
+            && !hunting
+            && self.silk >= 1.
+            && self.typing.is_none();
+        let m = mouse.unwrap_or((at.0 + 9999., at.1));
+        // the corner of the funnel behind its mouth, no nearer the edge than its hind legs can be put down; and the way out of it
+        let (left, up) = self.home.map_or((false, false), |h| {
+            (h.0 < whole.0 as f32 / 2., h.1 < whole.1 as f32 / 2.)
+        });
+        let back = |h: f32, low: bool, size: f32| {
+            if low {
+                (h - 0.5 * span).max((0.58 * span).min(h))
+            } else {
+                (h + 0.5 * span).min((size - 0.58 * span).max(h))
+            }
+        };
+        let deep = self.home.map(|h| {
+            (
+                back(h.0, left, whole.0 as f32),
+                back(h.1, up, whole.1 as f32),
+            )
+        });
+        let door = self
+            .home
+            .map(|h| {
+                (
+                    h.0 + if left { 2. } else { -2. } * span,
+                    h.1 + if up { 2. } else { -2. } * span,
+                )
+            })
+            .unwrap_or(m);
+        if self.temper == 0 {
+            if !free {
+                self.itch = 0.;
+                return false;
+            }
+            let sits = matches!(self.act, Act::Sit | Act::Pause | Act::Feel);
+            if self.nature == EVIL && sits {
+                // something stirs near its door: it bears it a second or two
+                self.itch = if dist < 4.5 * span {
+                    self.itch + dt
+                } else {
+                    (self.itch - dt).max(0.)
+                };
+                if self.itch < 1.5 || self.spent > 0. || dist < 1.3 * span || fast > SUDDEN {
+                    return false;
+                }
+                let k = ((dist - 1.2 * span) / dist).min(2.8 * span / dist);
+                (self.temper, self.tt, self.itch, self.from) = (1, 0., 0., at);
+                self.to = inside(
+                    (at.0 + (m.0 - at.0) * k, at.1 + (m.1 - at.1) * k),
+                    whole,
+                    span,
+                );
+            } else if self.nature == COWARD
+                && !matches!(self.act, Act::Flinch | Act::Rear | Act::Flee)
+            {
+                // a shadow over its door: anything that moves near is one
+                let Some(h) = self.home else { return false };
+                if !(fast > 5.
+                    && dist < 3.2 * span
+                    && (h.0 - at.0).hypot(h.1 - at.1) < 2.5 * span
+                    && self.spent <= 0.)
+                {
+                    return false;
+                }
+                (self.temper, self.tt) = (11, 0.);
+            } else {
+                return false;
+            }
+            self.leave_off(b);
+        }
+        // a touch, or told to do something else: that goes first
+        let ours = match self.temper {
+            1 => Act::Stalk,
+            2 => Act::Rear,
+            3 => Act::Back,
+            11 => Act::Flee,
+            12 => Act::Still,
+            13 => Act::Peek,
+            14 => Act::Feel,
+            _ => self.act,
+        };
+        if !free || self.tt > 0. && self.act != ours {
+            self.quit(b);
+            return false;
+        }
+        self.tt += dt;
+        b.loose(true);
+        b.tuck(0.);
+        b.jig(0);
+        let body = s.world_of(b);
+        let pace = span / s.unit / s.brisk();
+        let spot = |s: &Stage, q: (f32, f32)| s.world(q.0, q.1).unwrap_or(body);
+        let far = |q: (f32, f32)| (q.0 - at.0).hypot(q.1 - at.1);
+        let at_it = spot(s, m);
+        match self.temper {
+            // out it darts
+            1 => {
+                (self.act, self.doing) = (Act::Stalk, "Sally");
+                let to = spot(s, self.to);
+                b.drive(to, BOLT * pace, to, 0.08);
+                if far(self.to) < 0.15 * span || self.tt > 0.7 || dist < 1.1 * span {
+                    (self.temper, self.tt) = (2, 0.);
+                    self.act = Act::Rear;
+                }
+            }
+            // and stands at the edge of its reach with the front legs up, facing it
+            2 => {
+                (self.act, self.doing) = (Act::Rear, "Threat");
+                // up, down a little, up again: it moves, or raised legs are lost from above
+                b.alert(if (self.tt * 1.8).fract() < 0.7 {
+                    1.
+                } else {
+                    0.25
+                });
+                b.drive(body, 0., at_it, 0.);
+                if self.tt > 2.2 {
+                    (self.temper, self.tt) = (3, 0.);
+                    self.act = Act::Back;
+                }
+            }
+            // home backwards, its face still to the mouse
+            3 => {
+                (self.act, self.doing) = (Act::Back, "Retreat");
+                b.drive(spot(s, self.from), 0.45 * RUN * pace, at_it, 0.08);
+                if far(self.from) < 0.2 * span || self.tt > 2.5 {
+                    self.spent = self.dice.from(20., 40.);
+                    self.quit(b);
+                    self.sit(3., 8.);
+                }
+            }
+            // the coward: gone at once, backside first, into the very corner
+            11 => {
+                (self.act, self.doing) = (Act::Flee, "Vanish");
+                let Some(d) = deep else {
+                    self.quit(b);
+                    return false;
+                };
+                b.tuck(0.3);
+                b.drive(spot(s, d), BOLT * pace, spot(s, door), 0.06);
+                if far(d) < 0.15 * span || self.tt > 1. {
+                    (self.temper, self.tt, self.from) = (12, 0., d);
+                    self.act = Act::Still;
+                    self.left = self.dice.from(8., 14.);
+                }
+            }
+            12 => {
+                (self.act, self.doing) = (Act::Still, "Hid");
+                b.tuck(0.55);
+                b.drive(body, 0., spot(s, door), 0.04);
+                if fast > 20. && dist < 3. * span && self.tt < 30. {
+                    self.left = self.left.max(self.tt + 6.);
+                }
+                if self.tt > self.left {
+                    (self.temper, self.tt, self.itch) = (13, 0., 0.);
+                    self.act = Act::Peek;
+                }
+            }
+            // out again in one unhurried go: small steps with stops between them only twitch
+            13 | 14 => {
+                let Some(h) = self.home else {
+                    self.quit(b);
+                    return false;
+                };
+                if fast > 20. && dist < 3. * span {
+                    (self.temper, self.tt) = (11, 0.);
+                    self.act = Act::Flee;
+                    return true;
+                }
+                let k = 1.;
+                let to = (
+                    self.from.0 + (h.0 - self.from.0) * k,
+                    self.from.1 + (h.1 - self.from.1) * k,
+                );
+                let door = spot(s, door);
+                if self.temper == 13 {
+                    (self.act, self.doing) = (Act::Peek, "Creep");
+                    b.drive(spot(s, to), 0.16 * RUN * pace, door, 0.12);
+                    if far(to) < 0.05 * span || self.tt > 3. {
+                        (self.temper, self.tt) = (14, 0.);
+                        self.act = Act::Feel;
+                        self.left = self.dice.from(2., 3.5);
+                    }
+                } else {
+                    // two legs out to try the air, then down again
+                    (self.act, self.doing) = (Act::Feel, "Peep");
+                    b.alert(
+                        0.75 * smooth((self.tt * 1.5).min(1.))
+                            * smooth(((self.left - self.tt) * 1.5).clamp(0., 1.)),
+                    );
+                    b.drive(body, 0., door, 0.);
+                    if self.tt > self.left {
+                        self.itch += 1.;
+                        if self.itch >= 1. {
+                            self.spent = self.dice.from(40., 90.);
+                            self.quit(b);
+                            self.sit(10., 30.);
+                        } else {
+                            (self.temper, self.tt) = (13, 0.);
+                            self.act = Act::Peek;
+                        }
+                    }
+                }
+            }
+            _ => {
+                self.quit(b);
+                return false;
+            }
+        }
+        true
+    }
+    fn quit(&mut self, b: &mut dyn Animal) {
+        (self.temper, self.tt, self.itch, self.doing) = (0, 0., 0., "");
+        b.loose(false);
+    }
     fn leave_off(&mut self, b: &mut dyn Animal) {
         if self.chore == 0 {
             return;
@@ -683,6 +929,9 @@ impl Life {
         self.was = mouse;
         self.still = if fast > 5. { 0. } else { self.still + dt };
         self.left -= dt;
+        if self.temper(b, s, whole, at, dist, fast, mouse, hunting, dt) {
+            return;
+        }
         // it dances only unseen: the mouse far off, or long motionless and not close, and nobody typing
         let asked = self.only >= 24;
         let unseen = self.typing.is_none()
@@ -927,6 +1176,16 @@ impl Life {
             Act::Pause if self.left <= 0. => self.plan(at, whole),
             Act::Flee if left_to_go < 8. || self.left <= 0. => {
                 self.careful = 2;
+                if self.nature == COWARD
+                    && self.only == 0
+                    && self.show.is_none()
+                    && self.silk >= 1.
+                    && self
+                        .home
+                        .map_or(false, |h| (h.0 - at.0).hypot(h.1 - at.1) < 1.2 * span)
+                {
+                    (self.temper, self.tt) = (11, 0.);
+                }
                 match self.nature {
                     CURIOUS => self.sit(2., 5.),
                     COWARD => self.sit(40., 80.),
