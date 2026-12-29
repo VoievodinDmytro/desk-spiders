@@ -5,7 +5,7 @@ use std::{
     cell::RefCell,
     ffi::{c_void, CStr},
     ptr::{null, null_mut},
-    sync::atomic::{AtomicIsize, Ordering::Relaxed},
+    sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed},
 };
 type H = *mut c_void;
 #[repr(C)]
@@ -198,8 +198,10 @@ impl Drop for Ink {
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 // the buffer lives as long as the window
 thread_local! { static CANVAS: RefCell<Option<Ink>> = const { RefCell::new(None) }; }
+/// the scale of the open window, kept from its opening: the buffer and the window are of that size, whatever becomes of the screen
+static SCALE: AtomicU32 = AtomicU32::new(0);
 fn scale() -> f32 {
-    unsafe { panel::scale(GetDpiForSystem(), GetSystemMetrics(1)) }
+    f32::from_bits(SCALE.load(Relaxed))
 }
 unsafe fn again(h: H) {
     InvalidateRect(h, null(), 0);
@@ -324,6 +326,8 @@ pub unsafe fn open() {
         SetForegroundWindow(h);
         return;
     }
+    let k = panel::scale(GetDpiForSystem(), GetSystemMetrics(1));
+    SCALE.store(k.to_bits(), Relaxed);
     let c = wide("spider-settings");
     RegisterClassW(&Class {
         style: 8, /* tells of double clicks */

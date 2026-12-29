@@ -53,7 +53,7 @@ Where they came from: the first one lived in a terminal, next door to [an eye an
 - **Notice typing** (Windows). While you write, it may stop, turn and watch from afar, and it steps off the line. It does not read the keyboard: it only asks where the text cursor is, and in programs that draw their own cursor (most browsers) it notices nothing.
 - **Dance.** The stick bug, the crab rave, the microwave, the nodding cat, press-ups, a death as in a film and more, each of a different length every time. The two tiny ones have a few moves of their own instead.
 - **Come when called.** Double click anywhere.
-- **Keep out of the way.** Clicks go through the spider to your windows, and it hides when a game or a video takes the whole screen.
+- **Keep out of the way.** Clicks go through the spider to your windows (on Linux its body takes them, for the right button opens its menu), and it hides when a game or a video takes the whole screen.
 
 ![Four dances of spiders made of characters.](docs/dances.gif)
 
@@ -175,7 +175,7 @@ The films and pictures are made by the program itself, without recording the scr
 - **Полюють на мух і плетуть павутину** (Windows, Linux).
 - **Помічають, що ти друкуєш** (Windows): можуть спинитися, повернутися й дивитися здалеку, а з рядка відходять. Клавіатуру не читають: лише питають, де стоїть текстовий курсор, тож у програмах, що малюють курсор самі (більшість браузерів), нічого не помічають.
 - **Танцюють:** від паличника й краб-рейву до мікрохвильовки, щоразу різної довжини.
-- **Не заважають:** клацання проходять крізь павука, а коли гра чи відео на весь екран, він ховається.
+- **Не заважають:** клацання проходять крізь павука (у Linux саме тіло їх забирає, бо правий клац відкриває меню), а коли гра чи відео на весь екран, він ховається.
 
 ![Вікно налаштувань із живим павуком.](docs/settings-uk.png)
 

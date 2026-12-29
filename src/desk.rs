@@ -526,6 +526,10 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         let b = zoo[kind as usize].get_or_insert_with(|| beast(kind, seed()));
         let b: &mut dyn Animal = &mut **b;
         let s = stage_for(&mut stage, &g, kind, b);
+        // a cobweb hangs in the corners of the screen it was spun on
+        if want != whole && web.take().is_some() {
+            net.show(false);
+        }
         if SIZE.load(Relaxed) != size || want != whole || cell(kind, size as f32) != s.cw {
             size = SIZE.load(Relaxed);
             whole = want;

@@ -193,8 +193,8 @@ fn plain(at: (i32, i32), size: (i32, i32), over: bool, title: &str) -> (Id, P) {
         let a = Attributes {
             background_pixel: 0x12_1212,
             override_redirect: over as i32,
-            // keys, buttons, enter and leave, motion, exposure
-            event_mask: 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6 | 1 << 15,
+            // keys, buttons, enter and leave, motion, exposure, mapping
+            event_mask: 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6 | 1 << 15 | 1 << 17,
             ..Default::default()
         };
         let w = (x.l.XCreateWindow)(
@@ -580,16 +580,20 @@ pub fn event(e: &mut Event) {
         let p = u.panel.as_mut().unwrap();
         let (a, b) = e.at();
         match e.kind() {
+            // minimized, it is not in the way: the spider takes the right button again, as on Windows
+            UNMAP | MAP => panel::OPEN.store(e.kind() == MAP, Relaxed),
             EXPOSE => {
                 panel::spoil();
                 p.draw(None);
             }
             MOTION => {
                 let (over, anew) = panel::moved(a, b, p.k);
+                // the hand or the usual arrow, made once: the server keeps every cursor it is asked for
+                static CURSORS: OnceLock<[Id; 2]> = OnceLock::new();
+                let c = CURSORS
+                    .get_or_init(|| [60, 68].map(|n| unsafe { (x.l.XCreateFontCursor)(x.d, n) }));
                 unsafe {
-                    // the hand or the usual arrow
-                    let c = (x.l.XCreateFontCursor)(x.d, if over { 60 } else { 68 });
-                    (x.l.XDefineCursor)(x.d, p.w, c);
+                    (x.l.XDefineCursor)(x.d, p.w, c[usize::from(!over)]);
                 }
                 if anew {
                     p.draw(None);
