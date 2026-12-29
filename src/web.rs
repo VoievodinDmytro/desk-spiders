@@ -16,6 +16,8 @@ struct Thread {
     numb: f32,
 }
 pub struct Web {
+    /** how near the mouse has to pass to catch a thread */
+    reach: f32,
     /** how much of the little one's patch is there yet */
     pub grown: f32,
     /** the thread the little one is pulling at, and how far */
@@ -184,6 +186,7 @@ impl Web {
             }
         }
         Web {
+            reach: 5.,
             grown: 1.,
             pull: (0, 0.),
             lost: 0.,
@@ -298,6 +301,8 @@ impl Web {
             ));
         }
         q.patch = true;
+        // its threads are too fine to aim at: a hand that passes near by takes them along
+        q.reach = (w as f32 * 0.2).max(24.);
         q.threads = threads;
         (q.w, q.h, q.old) = (w, h, vec![0.; w * h]);
         q
@@ -808,15 +813,26 @@ impl Web {
         };
         let mut news = std::mem::take(&mut self.again);
         let swift = far(a, b) / dt.max(1e-3);
-        if !first && swift > 1500. && b.0.min(a.0) < self.w as f32 && b.1.min(a.1) < self.h as f32 {
+        let (reach, least) = (self.reach, if self.patch { 1300. } else { 1500. });
+        let n_ = if self.patch {
+            (far(a, b) / (reach * 0.7)).ceil().clamp(8., 200.) as i32
+        } else {
+            8
+        };
+        let edge = if self.patch { reach } else { 0. };
+        if !first
+            && swift > least
+            && b.0.min(a.0) < self.w as f32 + edge
+            && b.1.min(a.1) < self.h as f32 + edge
+        {
             for (n, t) in self.threads.iter_mut().enumerate() {
                 if t.laid < 0. || n >= spun {
                     continue;
                 }
-                if (0..=8).any(|k| {
-                    let q = k as f32 / 8.;
+                if (0..=n_).any(|k| {
+                    let q = k as f32 / n_ as f32;
                     let p = (a.0 + (b.0 - a.0) * q, a.1 + (b.1 - a.1) * q);
-                    t.line.windows(2).any(|s| off(p, s[0], s[1]) < 5.)
+                    t.line.windows(2).any(|s| off(p, s[0], s[1]) < reach)
                 }) {
                     self.shake = self.shake.max(0.8); /* silk is tough: one sweep only stretches it, three or so in a row break it, two at full swing */
                     if t.numb <= 0. {
@@ -1858,5 +1874,48 @@ mod tests {
         assert_eq!(slow.0, 0);
         assert!(quick.0 >= 3 && quick.0 <= 7, "{quick:?}");
         assert!(wild.0 >= 2 && wild.0 <= 4, "{wild:?}");
+    }
+    /// how many sweeps to and fro over the little one's sheet leave less than a third of it; every sweep goes a little elsewhere, as a hand does
+    fn little(span: f32, speed: f32, reach: Option<f32>) -> i32 {
+        let mut q = Web::funnel(5, (1920, 1080), (false, false), 1040., span);
+        if let Some(r) = reach {
+            q.reach = r;
+        }
+        let (w, h, dt) = (q.w as f32, q.h as f32, 1. / 60.);
+        let mut d = Dice(77);
+        for n in 1..60 {
+            let (y0, y1) = (h * d.from(0.1, 0.8), h * d.from(0.1, 0.8));
+            let mut x = w * 1.3;
+            q.was = (x, y0);
+            while x > 0. {
+                x = (x - speed * dt).max(0.);
+                q.step((x, y1 + (y0 - y1) * x / w / 1.3), false, dt);
+            }
+            for _ in 0..12 {
+                q.step((0., y1), false, dt);
+            }
+            if q.grown < 0.34 {
+                return n;
+            }
+        }
+        60
+    }
+    #[test]
+    fn the_small_web_is_easy_to_catch() {
+        let mut all = vec![];
+        for span in [60., 85., 200.] {
+            for speed in [1000., 1600., 3000., 9000.] {
+                let (was, now) = (little(span, speed, Some(5.)), little(span, speed, None));
+                println!("span {span} speed {speed}: {was} -> {now}");
+                all.push((speed, now));
+            }
+        }
+        for (speed, now) in all {
+            if speed < 1100. {
+                assert_eq!(now, 60)
+            } else {
+                assert!((3..=7).contains(&now), "{speed} {now}");
+            }
+        }
     }
 }
