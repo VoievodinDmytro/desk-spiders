@@ -813,6 +813,7 @@ pub fn desk(test: f32, kind: i32, mode: i32) {
         b.nest(web.as_ref().filter(|q| !q.patch).and_then(|q| q.area(s)));
         if let Some(q) = web.as_mut().filter(|q| !q.patch) {
             q.harp(&mut *b, s, dt);
+            q.quiver(&mut *b, s, dt);
         }
         if let Some(q) = web.as_mut().filter(|q| !q.patch) {
             if asked {

@@ -80,6 +80,19 @@ pub struct Ways {
     pub dt: f32,
 }
 pub trait Animal {
+    /// how hard she shakes her web just now, 0..1
+    fn tremor(&mut self) -> f32 {
+        0.
+    }
+    /// while she mends in the web: where her front is, and how high above it the claws work
+    fn mend_from(&mut self) -> Option<(V, f32)> {
+        None
+    }
+    fn mend_to(&mut self, _: V) {}
+    /// told once, when the mending is done
+    fn mended(&mut self) -> bool {
+        false
+    }
     /// set down somewhere else at once, facing that way, feet and all
     fn put(&mut self, _: V, _: f32) {}
     fn loose(&mut self, _: bool) {}

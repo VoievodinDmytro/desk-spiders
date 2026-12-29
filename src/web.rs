@@ -51,6 +51,10 @@ pub struct Web {
     /** the strings of the harp, two for each claw */
     strings: Vec<Str>,
     pub again: bool,
+    /** she shakes the silk: from where on it, how far in pixels, how long ago */
+    quake: (P, f32, f32),
+    /** the torn thread she is at work on */
+    hole: Option<usize>,
     trip: f32,
     out: f32,
     next: f32,
@@ -206,6 +210,8 @@ impl Web {
             old: vec![0.; w * h],
             strings: vec![],
             again: true,
+            quake: ((0., 0.), 0., 0.),
+            hole: None,
             trip: 0.,
             out: 0.,
             next: 90.,
@@ -724,6 +730,56 @@ impl Web {
         }
         b.strung(silk);
     }
+    /// she shakes the silk, or looks for a thread to mend
+    pub fn quiver(&mut self, b: &mut dyn Animal, s: &Stage, dt: f32) {
+        let (from, amp, age) = self.quake;
+        let (drive, level) = (b.tremor() * 0.26 * s.unit, amp * (-2.8 * (age + dt)).exp());
+        if drive > level && drive > 0.6 {
+            self.quake = (self.flat(s.pixel(s.world_of(b))), drive.min(11.), 0.);
+        } else if level > 0.6 {
+            self.quake = (from, amp, age + dt);
+        } else if amp > 0. {
+            self.quake.1 = 0.;
+            self.again = true;
+        }
+        if let Some((front, z)) = b.mend_from() {
+            // a torn thread within reach comes first, else the nearest whole one
+            let p = self.flat(s.seen(front));
+            let mut best: Option<(f32, P, usize)> = None;
+            for (i, t) in self.threads.iter().enumerate() {
+                for seg in t.line.windows(2) {
+                    let (a, c) = (seg[0], seg[1]);
+                    let (dx, dy) = (c.0 - a.0, c.1 - a.1);
+                    let q = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-3))
+                        .clamp(0., 1.);
+                    let at = (a.0 + dx * q, a.1 + dy * q);
+                    let d = far(p, at) - if t.laid < 0. { 2.0 * s.unit } else { 0. };
+                    if best.map_or(true, |x| d < x.0) {
+                        best = Some((d, at, i));
+                    }
+                }
+            }
+            if let Some((_, at, i)) = best {
+                if far(p, at) < 2.5 * s.unit {
+                    b.mend_to(s.under(self.flat(at), z));
+                    self.hole = if self.threads[i].laid < 0. {
+                        Some(i)
+                    } else {
+                        None
+                    };
+                }
+            }
+        }
+        if b.mended() {
+            if let Some(i) = self.hole.take() {
+                let t = &mut self.threads[i];
+                if t.laid < 0. {
+                    (t.laid, t.cut, t.hold) = (0., -1., 1.);
+                    self.again = true;
+                }
+            }
+        }
+    }
     /// tells whether it has to be drawn again
     pub fn step(&mut self, mouse: P, struggle: bool, dt: f32) -> bool {
         self.out -= dt;
@@ -814,7 +870,7 @@ impl Web {
             self.drawn = hand;
             news = true;
         }
-        hit || news || self.shake > 0.
+        hit || news || self.shake > 0. || self.quake.1 > 0.
     }
     /// a place on the screen far out on one of the threads
     pub fn strand(&self, n: usize) -> P {
@@ -935,6 +991,38 @@ impl Web {
                 let k = self.shake * 3.2 * (-far(p, c) / 190.).exp();
                 let s = (self.t * 47. + p.0 * 0.05 + i as f32).sin() * k;
                 (p.0 + s, p.1 + s * 0.8)
+            }; // a wave runs out from under her; what is tied to the edges of the screen stands still
+            let line = if self.quake.1 > 0. {
+                let (from, amp, age) = self.quake;
+                let level = amp * (-2.8 * age).exp();
+                let mut fine = vec![line[0]];
+                for s in line.windows(2) {
+                    let n = (far(s[0], s[1]) / 7.).ceil().max(1.) as usize;
+                    for k in 1..=n {
+                        let q = k as f32 / n as f32;
+                        fine.push((
+                            s[0].0 + (s[1].0 - s[0].0) * q,
+                            s[0].1 + (s[1].1 - s[0].1) * q,
+                        ));
+                    }
+                }
+                fine.iter()
+                    .map(|&p| {
+                        let d = far(p, from).max(1.);
+                        let (rx, ry) = ((p.0 - from.0) / d, (p.1 - from.1) / d);
+                        let k = level
+                            * (-d / 170.).exp()
+                            * (p.0.min(p.1) / 70.).clamp(0., 1.)
+                            * (d / 25.).min(1.)
+                            * (self.t * 32. - d * 0.065).sin();
+                        (
+                            p.0 + (0.5 * rx - 0.85 * ry) * k,
+                            p.1 + (0.5 * ry + 0.85 * rx) * k,
+                        )
+                    })
+                    .collect()
+            } else {
+                line
             };
             let all: f32 = line.windows(2).map(|s| far(s[0], s[1])).sum();
             let half = if t.cut >= 0. {
