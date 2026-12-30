@@ -1,0 +1,30 @@
+# Builds and tests the Windows program with Microsoft's own tools, on a clean machine of GitHub.
+name: windows
+on:
+  push:
+    branches: [msvc-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      # the C runtime goes into the exe: nothing has to be installed beside it
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustc -vV
+      - run: cargo test --release --target x86_64-pc-windows-msvc
+      - run: cargo build --release --target x86_64-pc-windows-msvc
+      - shell: pwsh
+        run: |
+          $e = 'target/x86_64-pc-windows-msvc/release/desk-spiders.exe'
+          Get-FileHash $e | Format-List
+          (Get-Item $e).VersionInfo | Format-List ProductName, ProductVersion, CompanyName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desk-spiders-windows
+          path: target/x86_64-pc-windows-msvc/release/desk-spiders.exe
+          if-no-files-found: error
