@@ -1,6 +1,6 @@
 # desk-spiders
 
-Eight spiders made of plain characters that live on your desktop, over your windows. Each kind moves, hunts, sulks and dances in its own way. For Windows, macOS and Linux (X11).
+Desktop pet spiders made of ASCII characters: eight kinds that live on your desktop, over your windows. Each kind moves, hunts, sulks and dances in its own way. For Windows, macOS and Linux (X11).
 
 ![A jumping spider drawn with characters steals up to a fly on a light desktop, crouches, leaps in an arc and catches it.](docs/hunt.gif)
 
